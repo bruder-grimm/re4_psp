@@ -1,54 +1,45 @@
 #!/usr/bin/env python3
-"""Write port/tools/hot_order.txt: the functions the per-frame loop runs most, in the order link.py places them at the
-start of .text (2026-11-21). Measure the resulting
-layout in the 16 KB two-way I-cache with the normal build.
+"""Write port/tools/hot_order.txt, the functions link.py places first in .text, from PC samples of a PSP run.
 
-usage: hotorder.py FNPROF_TABLE.txt [--elf build/link/re4.elf] [--kb 32]
-FNPROF_TABLE.txt = fnprof.py output (--sort excl). Picks functions with >= 20 calls/frame or >= 0.3 ms/frame exclusive,
-most I-misses per frame and byte first (the code that keeps falling out of the cache), until KB of code."""
-import argparse, os, subprocess
-ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+usage: hotorder.py SAMPLES.bin BASE_HEX ELF [OUT]     (SAMP=600 port/tools/device/spot.sh SNAP TAG -> build/run/samp_TAG.bin / .base)
+The functions are grouped by the part of the frame they run in (the sampler's phase tags), the most samples per byte first, so what
+runs together does not push itself out of the 16 KB instruction cache. Measured 2026-12-25, r101, two views: -1.0 and -1.1 ms a frame
+against the list of November, of which only 11 % of the samples were left. Half the budget gave -0.6, twice as much -0.5."""
+import bisect, collections, os, struct, subprocess, sys
+
 NM = os.path.expanduser("~/pspdev/bin/psp-nm")
-SKIP = ("glue_unlock", "fnprof_", "me_clip_run", "<outside")
+GROUPS = [((111, 113, 116, 118, 119, 20), 64),      # models: phase tags, KB of code
+          ((117,), 16),                             # effects
+          ((6,), 16),                               # objTrans
+          ((14,), 32),                              # EmMgr.move
+          ((15, 13, 5, 16, 17, 18, 2, 7), 32)]      # Leon, scenario, camera, the rest
 
-ap = argparse.ArgumentParser()
-ap.add_argument("table")
-ap.add_argument("--elf", default=os.path.join(ROOT, "build", "link", "re4.elf"))
-ap.add_argument("--kb", type=int, default=32)
-a = ap.parse_args()
 
-def nm(*f):   # (address, size, name) in nm order: the same line order with and without -C
-    out = []
-    for l in subprocess.run([NM, "-S", *f, a.elf], capture_output=True, text=True).stdout.splitlines():
-        p = l.split(" ", 3)
-        if len(p) == 4 and p[0] and p[1] and p[2] in "tT":
-            out.append((int(p[1], 16), p[3], int(p[0], 16)))
-    return out
-raw, dem = nm(), nm("-C")
-assert len(raw) == len(dem)
-by_dem = {}
-at = {}
-for sz, m, ad in raw:
-    at.setdefault(ad, []).append(m)
-for (sz, n, ad), (_, m, _) in zip(dem, raw):
-    by_dem.setdefault(n, (sz, " ".join(at[ad])))   # aliases (PSMTXConcat = C_MTXConcat): the section carries the target's name
-rows = []
-for l in open(a.table):
-    p = l.split(None, 14)
-    if len(p) < 15 or not p[0].endswith("%") or p[0] == "excl%":
-        continue
-    excl, calls, imiss, fn = float(p[1]), float(p[3]), float(p[10]), p[14].strip()
-    if fn.startswith(SKIP) or "+" in fn or (calls < 20 and excl < 0.3):
-        continue
-    if fn in by_dem:
-        rows.append((imiss, fn, *by_dem[fn]))
-rows.sort(key=lambda r: r[0] / max(r[2], 64), reverse=True)   # I-misses per byte: small hot helpers first
-tot, out = 0, []
-for imiss, fn, sz, mangled in rows:
-    if tot + sz > a.kb * 1024:
-        continue
-    tot += sz
-    out.append(mangled)
-open(os.path.join(ROOT, "port", "tools", "hot_order.txt"), "w").write(
-    "# hotorder.py: hot functions, placed first in .text by link.py (%d functions, %d bytes)\n" % (len(out), tot) + "\n".join(out).replace(" ", "\n") + "\n")
-print("hot_order.txt: %d functions, %d bytes" % (len(out), tot))
+def main():
+    samples, base, elf = sys.argv[1], int(sys.argv[2], 16), sys.argv[3]
+    out = sys.argv[4] if len(sys.argv) > 4 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "hot_order.txt")
+    lines = [l.split(" ", 3) for l in subprocess.run([NM, "-S", elf], capture_output=True, text=True, check=True).stdout.splitlines()]
+    functions = sorted((int(p[0], 16), int(p[1], 16), p[3]) for p in lines if len(p) == 4 and p[0] and p[1] and p[2] in "tT")
+    starts, data = [f[0] for f in functions], open(samples, "rb").read()
+    count = [collections.Counter() for _ in GROUPS]
+    for pc, tag in struct.iter_unpack("<II", data[:len(data) & ~7]):
+        k = bisect.bisect_right(starts, pc - base) - 1
+        if k >= 0 and pc - base < sum(functions[k][:2]):
+            for c, (tags, _) in zip(count, GROUPS):
+                c[k] += tag >> 24 in tags
+    order = []
+    for c, (_, kb) in zip(count, GROUPS):
+        size = 0
+        for k in sorted(c, key=lambda k: (c[k] / max(functions[k][1], 64), k), reverse=True):
+            if c[k] >= 8 and c is max(count, key=lambda q: q[k]) and size + functions[k][1] <= kb * 1024:
+                size += functions[k][1]
+                order.append(functions[k][2])
+    if not order:
+        sys.exit("no function has 8 samples: is BASE_HEX that of this run?")
+    order = [n for n in order if n.replace("_", "").replace(".", "").replace("$", "").isalnum()]
+    open(out, "w").write("# hotorder.py: %d functions, placed first in .text by link.py\n" % len(order) + "\n".join(order) + "\n")
+    print("%s: %d functions" % (out, len(order)))
+
+
+if __name__ == "__main__":
+    main()

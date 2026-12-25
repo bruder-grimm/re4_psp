@@ -798,7 +798,7 @@ int nr_draw(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4], const voi
  * of its far list (nr_packet_build). Same lists as nr_submit_rigid would draw, in the game's order (coplanar ground and the
  * edges of alpha-tested parts depend on it). nofar.txt: off.
  * nr_far_level, pass A (trans.cpp ModelBatchAdd): 0 = not such a model (normal path), -1 = not visible, else the level for
- * nr_draw_far in pass D. */
+ * nr_draw_run_model in pass D. */
 int nr_far_level(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4], void *mesh, f32 *depth)
 {
     NrMesh *m = mesh;
@@ -827,14 +827,38 @@ int nr_far_level(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4], void
     *depth = nr_far_depth;
     return nr_packet_build(m, level) ? level : 0;
 }
-void nr_draw_far(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4], void *mesh, u32 color, int cull, int level)
+/* The same short way for the other opaque rigid models (2026-12-25): their parts are chosen one by one, but their state is that
+ * of the model before them. Of 133 us a model 80 were state, matrices and lights (r101, PSP). 1: baked colours, needs no
+ * lights; 2: the game's lights; 0: nr_draw. */
+int nr_run_ready(const void *mesh)
+{
+    const NrMesh *m = mesh;
+    if (nr_far_off || m->skin || m->dyn || m->crown || m->bb || projection_type != 0 || nr_nostatic ||
+        nr_light_probe || ge_probe_mode || (gx_dbg & (0x400 | 0x40000)) || nr_dumping() || !nr_switches_loaded) {
+        return 0;
+    }
+    return m->col & 2 ? 1 : 2;
+}
+/* the scenery lights that reach a baked model (scenery_lights.inl), asked for a whole batch in one loop like nr_shadow_reaches */
+u32 nr_scenery_lights(const void *mesh, const f32 pm[3][4])
+{
+    const NrMesh *m = mesh;
+    return scenery_light_count && projection_type == 0 && (m->col & 2) ? scenery_lights_reaching(m, pm) : 0;
+}
+/* level 0: part by part, else the far list. depth: the nearest corner. lit: 0, or the colour factor (nr_draw's scale) of a
+ * model with the game's lights, which the caller has sent. lights: nr_scenery_lights */
+void nr_draw_run_model(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4], void *mesh, u32 color, int cull, int level,
+                       f32 depth, int lit, u32 lights)
 {
     static const u32 *run_end; /* the GE list right after the last model here: its state still stands */
     static int run_cull, run_baked;
+    static u32 run_color; /* 0: that of a model with lights */
+    const u32 tint = lit || lights ? 0 : color | 0xFF000000u;
     NrMesh *m = mesh;
     frame_begin();
     imm_leave();
-    if (gu_list->current != run_end || run_cull != cull || (color & 0xFFFFFFu) != 0xFFFFFFu) {
+    int same = gu_list->current == run_end && run_cull == cull;
+    if (!same) {
         if (nr_billboard_queue_count) {
             nr_billboard_flush();
         }
@@ -847,11 +871,19 @@ void nr_draw_far(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4], void
             apply_view_slow();
         }
         dl_matrices(m->frac); /* the view matrix */
+    }
+    if (lit) {
+        glue_gx_view_model(v, pm); /* the lights are chosen in the world */
+        GXLoadPosMtxImm(mv, 0);
+        GXSetCurrentMtx(0);
+        nr_setup_lighting(m, pm, color, lit * 0.25f, lit >= 4, 0, depth);
+        run_baked = 0;
+    } else if (!same || run_color != tint || lights) { /* half of r101's scenery is tinted: only the colour changes within a run */
         ge_light_count = -1;
         ge_lighting_on = -1;
         ge_ambient = 0x12345678u;
         ge_diff_bad = 1;
-        nr_baked_lighting(color, 0);
+        nr_baked_lighting(color, lights);
         ge_tex_modulate();
         run_baked = nr_color_material_on;
     } else if (run_baked) { /* switched off after the model before: without it the baked colours are ignored */
@@ -863,16 +895,41 @@ void nr_draw_far(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4], void
     ScePspFMatrix4 g;
     dl_model_matrix(&g, ge_view_id ? mv : pm, power_of_two(15 - m->frac));
     ge_matrix43(0x3A, GU_MODEL, &g);
-    m->packet_seen = geometry_stamp(level);
-    sceGuCallList(m->packet[level].list);
-    ge_tex_dxt = m->dxt;
-    if (csh_model(m, pm, mv)) {
-        for (u32 i = 0; i < m->np; i++) {
-            if (m->ent[i]) {
-                csh_part(m, i, level, m->draw[NR_LEVELS * i + level], 0);
+    u32 tris = stat_tris;
+    if (level) {
+        m->packet_seen = geometry_stamp(level);
+        sceGuCallList(m->packet[level].list);
+        ge_tex_dxt = m->dxt;
+        if (csh_model(m, pm, mv)) {
+            for (u32 i = 0; i < m->np; i++) {
+                if (m->ent[i]) {
+                    csh_part(m, i, level, m->draw[NR_LEVELS * i + level], 0);
+                }
             }
+            csh_model_end();
         }
+        stat_tris += m->packet[level].tris;
+        nr_level_draws[level] += m->packet[level].parts;
+        nr_level_tris[level] += m->packet[level].tris;
+        nr_level_own_parts[level] += m->packet[level].own;
+        nr_far_models++;
+    } else {
+        GXLoadPosMtxImm(mv, 0); /* the box tests and the clipper read it */
+        GXSetCurrentMtx(0);
+        near_scenery_hit = 0;
+        if (nr_part_phase != 2) {
+            csh_model(m, pm, mv);
+        }
+        nr_dxt_bound = m->dxt;
+        nr_occ_v = re4_occl_scenery_on() ? v : 0;
+        nr_occ_pm = pm;
+        nr_submit_rigid(m, mv, depth, power_of_two(-m->frac));
+        nr_occ_v = 0;
         csh_model_end();
+        near_pass_wanted |= near_scenery_hit;
+    }
+    if (scenery_lights_used) {
+        scenery_lights_clear();
     }
     if (nr_color_material_on) {
         sceGuColorMaterial(0);
@@ -884,20 +941,30 @@ void nr_draw_far(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4], void
     matrix_epoch++;
     nr_model_done();
     kick();
-    run_end = (color & 0xFFFFFFu) == 0xFFFFFFu ? gu_list->current : 0;
+    run_end = gu_list->current;
     run_cull = cull;
-    u32 tris = m->packet[level].tris;
-    nr_level_draws[level] += m->packet[level].parts;
-    nr_level_tris[level] += tris;
-    nr_level_own_parts[level] += m->packet[level].own;
-    stat_tris += tris;
+    run_color = tint;
+    if (__builtin_expect(!level && near_scenery_hit && near_pass_on, 0)) { /* as in nr_draw */
+        nr_model_state(0, cull, -1);
+        nr_model_blend(0);
+        nr_cull_put(m, depth);
+        near_pass_drawing = proj_dirty = 1;
+        stat_near_draws++;
+        nr_draw_run(v, pm, mv, 0, 0, 0, color, lit, 0);
+        near_pass_drawing = 0;
+        proj_dirty = 1;
+        nr_model_done();
+        run_end = 0;
+    }
+    tris = stat_tris - tris;
     nr_frame_tris += tris;
     nr_frame_tri_total += tris;
     osd_model_tri_count += tris;
     nr_instances++;
-    nr_far_models++;
     stat_draws++;
-    sun_shadow_record(m, pm, mv);
+    if (nr_part_phase != 2) {
+        sun_shadow_record(m, pm, mv);
+    }
 }
 
 /* Foot shadow blob (game/foot_shadow.cpp drawShadowParts): one flat textured quad on the floor, black, alpha = the

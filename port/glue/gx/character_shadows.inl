@@ -229,9 +229,12 @@ static u32 csh_screen(int r[4])
     return seen;
 }
 
-/* before a model's parts are drawn: 1 = note its parts (csh_recording) */
-static int csh_model(const NrMesh *m, const f32 w[3][4], const f32 mv[3][4])
+/* Is the model near a shadow (box against box)? trans.cpp asks for a whole batch in one loop before the first draw: between the
+ * draws the test cost 12 us a model, nearly all of it cache misses (r101, PSP, 2026-12-25). */
+int nr_near_shadow = 1; /* the answer for the model that is drawn next */
+int nr_shadow_reaches(const void *mesh, const f32 w[3][4])
 {
+    const NrMesh *m = mesh;
     if (csh_map_frame != stat_frames) {
         csh_map_frame = stat_frames;
         csh_model_n = csh_run_n = csh_map_drawn = 0;
@@ -240,11 +243,11 @@ static int csh_model(const NrMesh *m, const f32 w[3][4], const f32 mv[3][4])
             csh_corners(csh_map);
         }
     }
-    if (!csh_map || projection_type != 0 || !m->pbox || m->skin || m->dyn || csh_model_n == CSH_MODELS) {
+    if (!csh_map || projection_type != 0 || !m->pbox || m->skin || m->dyn) {
         return 0;
     }
-    f32 k = power_of_two(-m->frac);
-    if (m->box.nv) { /* most models are nowhere near: box against box first */
+    if (m->box.nv) { /* most models are nowhere near */
+        f32 k = power_of_two(-m->frac);
         for (int j = 0; j < 3; j++) {
             f32 c = w[j][3], h = 0.0f;
             for (int x = 0; x < 3; x++) {
@@ -257,6 +260,15 @@ static int csh_model(const NrMesh *m, const f32 w[3][4], const f32 mv[3][4])
             }
         }
     }
+    return 1;
+}
+/* before a model's parts are drawn: 1 = note its parts (csh_recording) */
+static int csh_model(const NrMesh *m, const f32 w[3][4], const f32 mv[3][4])
+{
+    if (!nr_near_shadow || !nr_shadow_reaches(m, w) || csh_model_n == CSH_MODELS) {
+        return 0;
+    }
+    f32 k = power_of_two(-m->frac);
     csh_tested++;
     if (csh_map->point) {
         csh_planes(csh_map, w, k, csh_volume);

@@ -1424,14 +1424,18 @@ extern "C" int glue_nat_light(void);
 extern "C" void* nr_cull_take(f32* depth);
 extern "C" void nr_cull_put(void* mesh, f32 depth);
 extern "C" int nr_far_level(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4], void* mesh, f32* depth);
-extern "C" void nr_draw_far(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4], void* mesh, u32 color, int cull, int level);
+extern "C" void nr_draw_run_model(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4], void* mesh, u32 color, int cull, int level, f32 depth, int lit, u32 lights);
+extern "C" u32 nr_scenery_lights(const void* mesh, const f32 pm[3][4]);
+extern "C" int nr_run_ready(const void* mesh);
+extern "C" int nr_shadow_reaches(const void* mesh, const f32 w[3][4]);
+extern "C" int nr_near_shadow;
 #define NB_M 256   // nb_ord and late hold their numbers in a u8
 #define NB_I 512
 #define NB_LB (384 * 64)   // 118 lit models of 4 lights: r209 has more than the 78 that fit in 16 KB
 // Pass A already calculates both matrices for prepared-mesh culling. Keep them
 // with the culled record so pass D does not repeat the same two matrix concats.
-struct __attribute__((aligned(16))) NbInfo { cModelInfo* info; void* mesh; f32 depth; u8 sk; Mtx pm; Mtx mv; };
-struct NbMod { cModel* m; u16 i0, ni; u32 l0; u32 mask; GXColor amb, mat; s8 lit; u8 mode, self; };   // mode 0 split, 1 skip, 2 whole, 3 distant scenery (self: its level)
+struct __attribute__((aligned(16))) NbInfo { cModelInfo* info; void* mesh; f32 depth; u8 sk, shadow; u16 lights; Mtx pm; Mtx mv; };   // shadow: a character's shadow may reach it; lights: the scenery lights that do
+struct NbMod { cModel* m; u16 i0, ni; u32 l0; u32 mask; GXColor amb, mat; s8 lit; u8 mode, self, run; };   // mode 0 split, 1 skip, 2 whole, 3 distant scenery (self: its level); run: nr_draw_run_model draws it, 1 baked scenery, 2 with lights
 static NbInfo nb_i[NB_I];
 static NbMod nb_m[NB_M];
 static u8 nb_l[NB_LB] __attribute__((aligned(16)));
@@ -1530,7 +1534,7 @@ int ModelBatchAdd(void* pm_)
     }
     u32 tm0 = RE4_TM();
     NbMod* r = &nb_m[nb_nm];
-    r->m = m; r->i0 = (u16) nb_ni; r->ni = 0; r->lit = -2; r->mode = 0;
+    r->m = m; r->i0 = (u16) nb_ni; r->ni = 0; r->lit = -2; r->mode = 0; r->run = 0;
     glue_tm[4]++;
     if (m->invisible_factor * m->invisible_factor2 == 0.0f) {
         r->mode = 1;
@@ -1588,7 +1592,8 @@ int ModelBatchAdd(void* pm_)
         q->info = info; q->sk = (u8) sk;
         nb_mats(m, info, d, sk, q->pm, q->mv);
         // PSP: distant opaque room scenery, one call (gx/mesh_draw.inl)
-        if (m->kindid == 2 && !sk && info == m->pModelInfo && !info->pList && info->blend_mode == 0 && m->z_mode == 0 && !m->pTexChg && !m->pFsdTbl && !(info->flagsDC & 4)) {
+        int plain = !sk && info == m->pModelInfo && !info->pList && info->blend_mode == 0 && m->z_mode == 0 && !m->pTexChg && !m->pFsdTbl && !(info->flagsDC & 4);
+        if (plain && m->kindid == 2) {
             int level = nr_far_level(pG->Camera.v_mat, q->pm, q->mv, mesh, &q->depth);
             if (level < 0) {
                 r->mode = 1;
@@ -1608,6 +1613,9 @@ int ModelBatchAdd(void* pm_)
         q->mesh = nr_cull_take(&q->depth);
         nb_ni++;
         r->ni++;
+        if (plain && info->color[3] == 0xFF && targetNo(info) < 0 && (r->run = (u8) nr_run_ready(q->mesh)) == 1) {
+            break;
+        }
         if (r->lit == -2 && !(re4_r2off & 0x8000)) {   // the lights later, all models in one loop (nb_lights_all)
             r->lit = -3;
             nb_nlr += nb_light_room(m);
@@ -1782,6 +1790,14 @@ void ModelBatchDraw()
 {
     if (nb_cur == 0) {
         nb_lights_all();
+        for (int i = 0; i < nb_nm; i++) {
+            const NbMod* r = &nb_m[i];
+            for (int k = 0; k < (r->mode == 3 ? 1 : r->mode ? 0 : r->ni); k++) {
+                NbInfo* q = &nb_i[r->i0 + k];
+                q->shadow = !q->sk && nr_shadow_reaches(q->mesh, q->pm);
+                q->lights = r->run == 1 ? (u16) nr_scenery_lights(q->mesh, q->pm) : 0;
+            }
+        }
         nb_order();
     }
     int last = nb_cur + 1 >= nb_nm;
@@ -1792,6 +1808,11 @@ void ModelBatchDraw()
     } while (last && nb_cur < nb_nord);
     nr_part_phase = 0;
 }
+static inline int nb_scale(const cModel* m)   // PS2 calc_src_col, x 4
+{
+    int g = m->TevScaleGroup;
+    return (int) ((g == 0 || g == 1 ? re4_cs_fac[g] : g == 5 ? 1.0f : g == 6 ? 2.0f : 0.5f) * 4.0f);
+}
 static void nb_draw(int e)
 {
     NbMod* r = &nb_m[e];
@@ -1800,14 +1821,28 @@ static void nb_draw(int e)
         return;
     }
     u32 tm0 = RE4_TM();
-    if (r->mode == 3) {   // distant scenery (ModelBatchAdd)
+    if (r->mode == 3 || r->run) {   // in a run (ModelBatchAdd)
         NbInfo* q = &nb_i[r->i0];
         if (!nb_proj) {
             CameraCurrentProjection();
             nb_proj = 1;
         }
-        nr_draw_far(pG->Camera.v_mat, q->pm, q->mv, q->mesh, q->info->colorWord,
-                    DbgFlagChk(pG, DBG_BACK_CLIP) ? 1 : m->CullMode == 0 ? 1 : m->CullMode == 1 ? 2 : 0, r->self);
+        int lit = 0;
+        if (r->run == 2) {
+            if (r->lit == 1) {
+                LightModelSend(nb_l + r->l0, r->mask, r->amb, r->mat, r->self);
+            } else {
+                LightDisable();
+            }
+            lit = nb_scale(m);
+        }
+        nr_near_shadow = q->shadow;
+        nr_draw_run_model(pG->Camera.v_mat, q->pm, q->mv, q->mesh, q->info->colorWord,
+                          DbgFlagChk(pG, DBG_BACK_CLIP) ? 1 : m->CullMode == 0 ? 1 : m->CullMode == 1 ? 2 : 0, r->run ? 0 : r->self, q->depth, lit, r->run == 1 ? q->lights : 0);
+        nr_near_shadow = 1;
+        if (lit) {
+            glue_model_end(1);
+        }
         glue_tm[0] += RE4_TM() - tm0;
         return;
     }
@@ -1825,8 +1860,7 @@ static void nb_draw(int e)
         CameraCurrentProjection();
         nb_proj = 1;
     }
-    int g = m->TevScaleGroup;
-    int scale = (int) ((g == 0 || g == 1 ? re4_cs_fac[g] : g == 5 ? 1.0f : g == 6 ? 2.0f : 0.5f) * 4.0f);   // PS2 calc_src_col
+    int scale = nb_scale(m);
     int cull = DbgFlagChk(pG, DBG_BACK_CLIP) ? 1 : m->CullMode == 0 ? 1 : m->CullMode == 1 ? 2 : 0;
     nr_set_texchg(m->pTexChg ? m->pTexChg->tbl : 0, m->pTexChg ? m->pTexChg->num : 0);
     nr_pvs_cur = 0;
@@ -1853,11 +1887,13 @@ static void nb_draw(int e)
         u32 rgba = c.r | (u32) c.g << 8 | (u32) c.b << 16 | (u32) c.a << 24;
         nr_model_blend(info->blend_mode <= 5 ? info->blend_mode : 0);   // PSP: 5 = multiply (shadow decals)
         nr_cull_put(q->mesh, q->depth);
+        nr_near_shadow = q->shadow;
         const u32* pal = q->sk ? (const u32*) info->pNrmBuf[pG->DblBufIdx] : 0;
         nr_show_target(targetNo(info));
         nr_draw(pG->Camera.v_mat, q->pm, q->mv, d, info->tpl_addr, info->pAddTpl, rgba, scale, pal);
         nr_show_target(-1);
     }
+    nr_near_shadow = 1;
     glue_model_end(1);
     nr_model_done();
     if (!StaFlagChk(pG, STA_PROC_SHD_TEX)) {
