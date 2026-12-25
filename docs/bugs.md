@@ -94,8 +94,6 @@ Ganados 29.6 (2 %), r103 29.8 (1 %), r107 29.9 (0.5 %), r208 with enemies 29.0 (
 - Freeze after the r101 bell cutscene (once, 2026-12-21): the game thread stayed suspended. Not reproduced since; the freeze
   dump now names the stuck task.
 - r103: shooting a medallion showed no popup. Fixed in the code, not checked on a PSP yet.
-- The PS2's ambient sound emitters, door sounds and reverb tables (ESE, DSE, STB entries) are dropped by the converter; r106: one short effect
-  repeats about every 0.7 s (`selog.txt` logs the requests). Both much less noticeable since sounds get quieter with distance (user, 2026-12-23).
 - r101 house at x -5878 z -13142: 24 fps, 42 ms CPU in a simple view.
 - r10d: the boat's sound after getting off has a fix that nobody has listened to yet.
 - Partner prompts, quick-time prompts and the merchant's buy list need a check.

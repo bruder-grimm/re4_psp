@@ -51,6 +51,9 @@ The map of the repository is in the [README](../README.md#find-your-way-around).
   game's own fog, and the sky takes the PS2's own sky fog, as stages 2 to 5 did already. Out: `draw_distance_follow`, `fog_fit`, `re4_w1_on`,
   `glue_fog_solid`, `worldoff.txt`, `fogramp.txt`, `fogvar.txt`, `far.txt`. Entries below about W1 or the 18 m cut are history.
   PSP, village walk, 2,089 frames: 29.5 to 29.1 fps, slow frames 15 to 63, triangles 20,300 to 22,800. The still view into the village: 31.7 ms.
+  All 29 rooms of stage 1 looked at on the PSP: no fog wall, no black sky. Tower r227: picture and speed unchanged (it never had the limit), 27.6 fps at worst.
+- r106's effect every 0.2 to 9 s is the closet Luis is locked in, shaking (`r106_setCloset`), as in the original. The sound tables ESE, DSE and STB are in
+  the converted rooms since 2026-12-22; the note in bugs.md was old.
 - **Menu pictures had 16 colours.** `ps2swap.gc_tpl` cut every opaque 256-colour picture of the menu files to 16, except the codec's. Error 8 to 14
   of 255, and the title lost its green and brown. `ps2body.T8_MENUS` names the files that keep 256: title, chapter ends, results, `omk_*`, item, puzzle,
   bottle cap and merchant screens. Up to 190 KB more in a menu opened in a room, 1.7 MB on the title (10 MB free there). Data: `build/disc_r15`.
