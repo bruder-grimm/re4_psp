@@ -69,6 +69,13 @@ The map of the repository is in the [README](../README.md#find-your-way-around).
   What is left over 33.3 ms has 30 to 45 character parts on screen.
   Pictures of 40 rooms and 18 places against walls: the same but for smoke, rain and moving characters.
   A model with an effect of its own in `nr_draw` / `nb_draw` must be kept out of the runs (`nr_run_ready`, `ModelBatchAdd`).
+- **Released state, village walk (PSP):** with the shine 29.6 fps, 38 to 47 slow frames of 1689, mean work 27.8 to 28.3 ms; `specular.txt=0`: 29.82 fps, 17 slow
+  frames, 26.4 ms. The shine costs 1.5 to 1.9 ms and takes back most of the gain above.
+- **Test switches removed** (their questions are answered in performance.md): immtime, gxcall, scopeperf, locktime, noround, cachedlist, tp0, tpv, ltabv,
+  litfast, fdelay, sceneryfar, bbtexlist, bbfast, bbrunstate, stripprobe, mekick, musthread, kbench. 900 lines, 28 KB of memory. PPSSPP: 157 rooms run,
+  40 compared with the build before: only mist, rain and moving characters differ. PSP walk: 0 to 0.5 ms slower, not explained (code layout is the guess;
+  `hot_order.txt` made again from this build changed nothing beyond the spread).
+- r333: the ride starts, runs, ends in the crash without steering and starts again (PPSSPP). The room sweep stands Leon on the open sea there: no real place.
 - Scenery occlusion outdoors, tried again without the draw limit (`occlforce.txt`): hides 35 of 85 tested parts and costs 1.5 ms more than it saves. Stays off.
 - r101 at x -30964 z 10393: neither the water in the fog nor the black sky is there any more (four directions, PPSSPP).
 - Finished A/B switches are gone (perfbaseline, perfcombo, stategroups, scratchconcat, viewepoch, lightrecip, posevfpu, rotvfpu, posefuse,

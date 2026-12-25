@@ -1,4 +1,5 @@
-# On every push to main: build the EBOOT (code only, no game data) and publish release.sh's zip as a GitHub release.
+# On every push to main: build the EBOOT (code only, no game data) and publish release.sh's zip as a GitHub release
+# with docs/release_notes.md as its text: rewrite that file before a push.
 name: build
 
 on:
@@ -48,6 +49,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: re4-psp-${{ needs.build.outputs.version }}
@@ -56,5 +58,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           V: ${{ needs.build.outputs.version }}
         run: |
+          { sed 1d docs/release_notes.md
+            printf '\n---\nAutomatic build of %s. Code only: run build.sh with your own PS2 disc image. ' "${GITHUB_SHA::7}"
+            echo "Special thanks to Discord user .milk for extensive alpha testing and countless bug reports."
+          } > notes.md
           gh release create "v$V" "re4-psp-$V.zip" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "re4-psp $V" --notes "Automatic build of ${GITHUB_SHA::7}. Code only: run build.sh with your own PS2 disc image. Special thanks to Discord user .milk for extensive alpha testing and countless bug reports."
+            --title "re4-psp $V" --notes-file notes.md

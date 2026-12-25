@@ -77,7 +77,7 @@ missing. If it stops, run the same two lines again: it goes on where it stopped.
 On the PSP: Game, Memory Stick, "Resident Evil 4 (PSP port)". Save at a typewriter.
 
 To update to a new release: unpack the new zip, move the folder `build` from the old folder into the new one, and do steps 3 and 4
-again. Only the files that changed are converted, which takes a few minutes. Copy over the old folder on the stick. Your saves
+again. Only the files that changed are converted. Copy over the old folder on the stick. Your saves
 (`PSP/GAME/RE4PSP/save.bin`) stay.
 
 ### If something goes wrong
@@ -112,12 +112,11 @@ Options, Screen Adjust, Sharpness: 0 is the soft picture, 10 the sharp one (5 at
 The full list is [docs/bugs.md](docs/bugs.md). The ones you will notice:
 
 - **Progress:** not played from start to end. Save often, in more than one slot. Separate Ways is not included (its rooms are
-  there, its story code is not). The other extra modes are untested; the Mercenaries characters show wrong models.
+  there, its story code is not). The other extra modes are hardly tested.
 - **Freezes:** rare. If the PSP freezes, hold the power switch up for ten seconds and start again from your last save.
-- **Speed:** below 30 fps in the heaviest rooms: the castle hall with the water (r208) about 20 with enemies, the tower (r227) 19
-  to 25, r205 about 23, the island's r31c about 25.
-- **Picture:** lower texture resolution than the PS2; single rooms have wrong or missing pieces (list in docs/bugs.md).
-  Lights that flicker or move do not light the rooms.
+- **Speed:** below 30 fps in the heaviest rooms: the castle hall with the water (r208) 25 to 29 with enemies, the tower (r227)
+  about 28, the island's r31c 24 to 30, the lake merchant's cave 20 to 23.
+- **Picture:** enemies' textures have half the PS2's size; single rooms have wrong or missing pieces (list in docs/bugs.md).
 - **Sound:** an effect can keep playing after its cause is gone.
 - The game runs the PSP at 333 MHz, so the battery runs down faster than in other games. Sleep mode while playing is untested.
 
@@ -222,6 +221,7 @@ After a change to a converter, convert again into a new folder: `port/tools/ps2b
 #### Documents
 
 - [docs/bugs.md](docs/bugs.md): all open defects
+- [docs/release_notes.md](docs/release_notes.md): the text of the next release. A push to `main` publishes it with the build.
 - [docs/performance.md](docs/performance.md): measurements on the PSP, what helped and what did not. Read it before you optimise.
 - [docs/locked_doors.md](docs/locked_doors.md): doors the story keeps shut, and what opens them
 - [docs/me.md](docs/me.md): rules for code on the Media Engine

@@ -23,12 +23,12 @@ The single list of open defects. A line goes away only after a check on a real P
 - PSP only: strands of Leon's hair vanished for single frames. Fixed 2026-12-25; PSP: 0 bad of 1,561 frames.
 - PSP: one run hung on leaving the game after about 800 screenshots in a row (2026-12-25). Not seen again.
 - The second colour glow (effect 0x46, `filter03`) is still not drawn (r101, r308 and others; weak and warm).
-- A hole in Leon's nape: fixed 2026-12-24 (hair opacity and draw order, devlog.md), seen fixed on the PSP; not published. Characters stored in room files need the room conversion.
+- A hole in Leon's nape: fixed 2026-12-24 (hair opacity and draw order, devlog.md), seen fixed on the PSP. Characters stored in room files need the room conversion.
 - r10b (lake): the water was missing on the PSP (its bed showed as seams). Fixed in the code, seen right on a PSP-2000 2026-12-22 at one
   place; r214 and other water not checked.
 - r117: the rain's streaks are stronger than on the PS2. r100: the light pool in front of the house.
 - Scopes: jagged outline, black surroundings; infrared scope without heat colours. Fixed 2026-12-24 in code and converter, seen right on the PSP.
-  The new enemy and weapon files (`build/disc_r9`) are not in the released data yet. Open: hot rooms use a second heat palette on the PS2.
+  The new enemy and weapon files (`build/disc_r9`) are in the release of 2026-12-25. Open: hot rooms use a second heat palette on the PS2.
 - r208: textures flicker. r102 well: the rock is blurry. Enemies' textures are half the PS2's size.
 - Movies look coarse. avconv.py encodes them better now (convert the movies again); the new files have not run on a PSP yet.
 - Character shape shadows: on since 2026-12-22 (PSP: +0.7 ms village, +0.8 ms tower r227). Faint on dark ground.
@@ -40,8 +40,7 @@ The single list of open defects. A line goes away only after a check on a real P
   (devlog.md "near haze"), seen in PPSSPP at 151 rooms; PSP: +0.2 to 0.3 ms.
 - r51e: the PS2 has rain, the port none.
 - Rooms whose base light changes with the camera use one value (31 rooms, `ps2body.py` lit_amb).
-- Lights that flicker, move or belong to effects do not light rooms and characters (a speed decision).
-- Enemies' textures are 128 pixels at most (half the PS2's). Rooms have the PS2's 256 since 2026-12-24 (`build/disc_r10`, not released).
+- Enemies' textures are 128 pixels at most (half the PS2's). Rooms have the PS2's 256 since 2026-12-24.
 - Ground shimmers while walking (r118, user, PSP). Weaker since 2026-12-25 (`mipbias` 5); to be confirmed by eye.
 - r504: the big tree by the start was far whiter than on the PS2. Fixed 2026-12-25 (scenery light direction, devlog.md; r100, r101, r20e, r22b, r400, r500, r506, r533 use it too).
 - Thin layers flicker on their surface (PSP; r118 door emblem). Fixed in the converter 2026-12-25, PSP: r118. All rooms converted 2026-12-25.
@@ -64,7 +63,8 @@ Measured on a PSP-2000, 2026-12-19:
 - Island rooms (st5) had textures without mip levels (r514 11 to 19 fps). Fixed and converted again 2026-12-23; not measured on the PSP yet.
 - Short dips after a room has loaded.
 
-Village walk 2026-12-25, without the port's fog: 29.87 fps, 12 slow frames of 1689 (0.7 %); two standing views need 30.7 and 33.4 ms.
+Village walk 2026-12-25, without the port's fog: 29.87 fps, 12 slow frames of 1689 (0.7 %); two standing views need 30.7 and 33.4 ms. With the shine
+(`specular.txt`), as released: 29.6 fps, 38 to 47 slow frames; without it 29.82 and 17. Next lever: the shine's cost, then the villagers.
 
 Measured again 2026-12-23, walks of 800 to 2000 frames, share of frames over two vertical blanks: village 29.6 fps (3 %), village centre with 12
 Ganados 29.6 (2 %), r103 29.8 (1 %), r107 29.9 (0.5 %), r208 with enemies 29.0 (6 %), r205 30.0 (0 %, a 10 m walk only), r227 tower with enemies 28.5 (10 %).
@@ -111,18 +111,18 @@ Ganados 29.6 (2 %), r103 29.8 (1 %), r107 29.9 (0.5 %), r208 with enemies 29.0 (
 
 ## Tester report 2026-12-23 / 24 (.milk, PSP-2000 and PSP-3000)
 
-Build unknown. The fixes of 2026-12-23 are not published yet, so "fixed, not published" means: test again with the next build. Nothing here
+Build unknown. The fixes are in the release of 2026-12-25: "fixed" means test again with that build. Nothing here
 was reproduced by us. "Suspects" is the tester's guess, not a cause. Many weapons came from the hidden attache case swap (see the end of this
 section): repeat weapon defects with a weapon bought or found the normal way.
 
 Crashes and freezes:
 
 - T1. Weapons with a stock or scope (TMP stock named): black screen on leaving the inventory, no error text. The mine thrower without its
-  scope works. Fixed, not published (`SHARED_MODULE`). Every weapon with every part works on the PSP (2026-12-24).
+  scope works. Fixed (`SHARED_MODULE`). Every weapon with every part works on the PSP (2026-12-24).
 - T2. Red9: showed the Blacktail's model, black screen on use. Not repeatable with the current code (2026-12-24, PPSSPP and PSP): the Red9 and the Matilda show
   their own model in the case, the portrait and the hand, and fire. Not checked: the Examine view.
 - T3. r11c (the siege with Luis): crash, the PSP switches off. With the current code it runs to its end on a PSP (2026-12-24, 28.8 fps).
-  Fixed, not published.
+  Fixed.
 - T4. The first transition at a merchant froze once; fine after loading the save. Perhaps the known freeze at room changes (above).
 - T5. Leaving through the HOME menu sometimes crashes. Open; HOME exit was never tested on a PSP (devlog.md).
 
@@ -165,10 +165,10 @@ Weapons, items, menus:
 Picture:
 
 - T20. Floors, walls and moss flicker and are corrupted after a while; the floor vanishes under feet and bodies. Floors with holes and z-fighting are
-  fixed, not published; the flicker under feet and the later corruption may be something else. Suspects: distances of the detail levels, culling.
+  fixed; the flicker under feet and the later corruption may be something else. Suspects: distances of the detail levels, culling.
 - T21. The lantern's light stayed after the lantern was destroyed. Fixed 2026-12-24 for r102, r112 (the only rooms with such lights) and the flicker of
   broken torches; PPSSPP.
-- T22. The fog is too thick, thicker than the original's. Fixed, not published: the port's own fog and draw limit are gone (2026-12-25), only the game's
+- T22. The fog is too thick, thicker than the original's. Fixed: the port's own fog and draw limit are gone (2026-12-25), only the game's
   fog is left.
 
 Sound and speed:
