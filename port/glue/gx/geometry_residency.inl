@@ -2,11 +2,11 @@
  *
  * Vertices in main RAM share the bus with the CPU, whose cache misses get 2 to 3 times as dear while the GE fetches
  * (docs/performance.md, r208). The arena is smaller than a room's geometry, and filled in the order of first draws it
- * kept what the loading camera saw. So it is a ring of slots: draws leave a time stamp (geometry_stamp), and at the start
- * of a frame, with the GE idle, what was drawn lately from RAM is copied in over what has not been drawn for a while.
- * The CPU copies. Block transfers by the GE at the list's start hung it (PSP, 2026-12-22): after a transfer the GE runs past the
- * stall address, and sceGuTexSync does not hold back what follows in the list (devtest/gelist).
- * A slot belongs to one draw list and is entered by patching the vertex address in it; the CPU keeps its own copy. */
+ * kept what the loading camera saw. So it is a ring of slots: draws leave a time stamp (geometry_stamp), and at the
+ * start of a frame, with the GE idle, what was drawn lately from RAM is copied in over what has not been drawn for a
+ * while. The CPU copies. Block transfers by the GE at the list's start hung it (PSP, 2026-12-22): after a transfer the
+ * GE runs past the stall address, and sceGuTexSync does not hold back what follows in the list (devtest/gelist). A slot
+ * belongs to one draw list and is entered by patching the vertex address in it; the CPU keeps its own copy. */
 #define GV_SLOTS 1536
 #define GV_FRAME_BYTES (16u * 1024u) /* copied per frame */
 #define GV_KEEP 8                    /* stamps (8 frames each) a slot outlives its last draw */
@@ -21,6 +21,7 @@ static struct GvSlot {
     u8 levels; /* rigid: bit per detail level that draws this list */
 } gv_slot[GV_SLOTS];
 static u16 gv_first = GV_NONE, gv_free = GV_NONE, gv_ready;
+static u16 gv_last = GV_NONE; /* the slot placed last: the next one goes behind it */
 static u32 gv_pause_until, gv_scan;
 static struct {
     GeometryEntry *e;
@@ -42,7 +43,7 @@ static int gv_lately_drawn(const struct GvSlot *s, int stamps)
     if (s->e) {
         return gv_age(s->e->skin_seen[s->index]) <= stamps;
     }
-    u8 part = s->mesh->pbox[s->index / NR_LEVELS].seen;
+    u8 part = part_box(s->mesh, s->index / NR_LEVELS)->seen;
     return ((s->levels >> (part >> 6) & 1) && gv_age(part & 63) <= stamps) ||
            (s->group != GV_NONE && (s->levels >> (s->mesh->grp[s->group].seen >> 6) & 1) &&
             gv_age(s->mesh->grp[s->group].seen & 63) <= stamps) ||
@@ -78,7 +79,8 @@ static u32 *gv_rigid_vertices(const NrMesh *m, u32 index, u32 *address, u32 *siz
     *size = count * vertex_stride(vtype >> 2 & 7, vtype >> 5 & 3);
     return pair;
 }
-/* a skinned entry's batches of one detail level: their bytes; copied to `to`; their lists pointed there, or (to 0) to RAM */
+/* a skinned entry's batches of one detail level: their bytes; copied to `to`; their lists pointed there, or (to 0) to
+ * RAM */
 enum { GV_SIZE, GV_COPY, GV_PATCH };
 static u32 gv_skin(GeometryEntry *e, int lod, u32 to, int step)
 {
@@ -88,7 +90,8 @@ static u32 gv_skin(GeometryEntry *e, int lod, u32 to, int step)
         const SkinBatch *b = &sk->b[q];
         u32 stride = ((b->nw + 1) & ~1u) + (e->h->flags & 1 ? 14 : 10);
         u32 vertices = b->nvert * stride, indices = sk->unindexed ? 0 : b->nidx * 2;
-        /* strips: their PRIM words stay in RAM (47 KB a village frame; a JUMP into the eDRAM is not proven on the PSP) */
+        /* strips: their PRIM words stay in RAM (47 KB a village frame; a JUMP into the eDRAM is not proven on the PSP)
+         */
         const u8 *ram = (const u8 *)e->h + b->vb_off, *ram_index = (const u8 *)e->h + b->idx_off;
         u32 at = to ? to + used : (u32)ram & 0x0FFFFFFFu;
         u32 at_index = to ? at + ((vertices + 15) & ~15u) : (u32)ram_index & 0x0FFFFFFFu;
@@ -113,11 +116,22 @@ static u32 gv_skin(GeometryEntry *e, int lod, u32 to, int step)
     return used;
 }
 
-/* takes slot *link out of the list; its owner reads from RAM again (the GE must be idle) */
-static void gv_evict(u16 *link)
+static void gv_release(u16 *link)
 {
     u16 n = *link;
     struct GvSlot *s = &gv_slot[n];
+    vram_geometry_used -= s->size;
+    *link = s->next;
+    s->next = gv_free;
+    gv_free = n;
+    if (n == gv_last) {
+        gv_last = GV_NONE;
+    }
+}
+/* takes slot *link out of the list; its owner reads from RAM again (the GE must be idle) */
+static void gv_evict(u16 *link)
+{
+    struct GvSlot *s = &gv_slot[*link];
     if (s->v) {
         s->v->vram = 0;
     } else if (s->e) {
@@ -128,10 +142,7 @@ static void gv_evict(u16 *link)
         gv_patch(gv_rigid_vertices(s->mesh, s->index, &address, &size), s->ram);
         s->mesh->resident[s->index] = 0;
     }
-    vram_geometry_used -= s->size;
-    *link = s->next;
-    s->next = gv_free;
-    gv_free = n;
+    gv_release(link);
 }
 /* a slot of `size` bytes, over slots not drawn lately; 0 = no room. The list is in the order of the offsets */
 static struct GvSlot *gv_place(u32 size)
@@ -139,7 +150,7 @@ static struct GvSlot *gv_place(u32 size)
     size = (size + 15) & ~15u;
     u32 start = vram_geometry_head;
     int wrapped = 0;
-    u16 *link = &gv_first;
+    u16 *link = gv_last != GV_NONE ? &gv_slot[gv_last].next : &gv_first;
     while (*link != GV_NONE && gv_slot[*link].offset < start) {
         link = &gv_slot[*link].next;
     }
@@ -172,6 +183,7 @@ static struct GvSlot *gv_place(u32 size)
         *link = n;
         s->offset = start;
         s->size = size;
+        gv_last = n;
         vram_geometry_head = start + size;
         vram_geometry_used += size;
         return s;
@@ -233,17 +245,17 @@ static u32 gv_admit_mesh(NrMesh *m)
     }
     int whole = gv_age(m->packet_seen & 63) <= GV_RECENT;
     for (u32 q = 0, g = 0; q < m->np && bytes < GV_FRAME_BYTES && gv_pause_until <= stat_frames; q++) {
-        u32 part = m->order ? m->order[q] : q, group = GV_NONE;
+        u32 part = part_at(m, q), group = GV_NONE;
         while (m->grp && g + 1u < m->ngrp && m->grp[g + 1].first <= q) {
             g++;
         }
         if (m->grp && q < m->grp[g].first + (u32)m->grp[g].n) {
             group = g;
         }
-        if (m->pbox[part].skip) {
+        if (m->pbox[q].skip) {
             continue;
         }
-        u8 seen = m->pbox[part].seen;
+        u8 seen = m->pbox[q].seen;
         if (gv_age(seen & 63) <= GV_RECENT) {
             bytes += gv_admit_rigid(m, part, seen >> 6, group);
         }
@@ -357,11 +369,7 @@ static void geometry_residency_forget(int entries)
         if (s->v) {
             s->v->vram = 0;
         }
-        vram_geometry_used -= s->size;
-        u16 n = *link;
-        *link = s->next;
-        s->next = gv_free;
-        gv_free = n;
+        gv_release(link);
     }
     if (entries) {
         gv_wanted_count = 0;

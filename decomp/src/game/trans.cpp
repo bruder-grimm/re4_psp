@@ -671,6 +671,12 @@ void ModelTrans(cModel* m)
         if (!(re4_r2off & 0x200) && !collision_sphere_hexahedron(&sph, CameraViewFrustumPtr(&pG->Camera))) {
             goto occl_done;
         }
+        // Seen a moment ago: not tested again for 2 to 5 frames (its bones alone are a cache miss each). It only draws longer
+        static struct { const cModel* model; u32 until; } seen[64];
+        const u32 slot = ((u32) m >> 4) * 2654435761u >> 26;
+        if (seen[slot].model == m && seen[slot].until - pG->Frame_cnt - 1 < 5) {
+            goto occl_done;
+        }
         // the box: a character's bones + 200 mm (flesh, head top). Anything else: the model's own size: a crate has one bone in its middle,
         // and the 400 mm box around it flickered in a window (2026-12-22)
         f32 lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f}, h[3];
@@ -717,6 +723,9 @@ void ModelTrans(cModel* m)
                 return;
             }
             markOcclusionCandidate(m);
+        } else {
+            seen[slot].model = m;
+            seen[slot].until = pG->Frame_cnt + 3 + (slot + pG->Frame_cnt) % 4;
         }
     }
 occl_done:
@@ -1144,6 +1153,14 @@ int MakeWeightPalette(cWeight* w0, int n)
     }
     cnt = 0;
     for (i = 0; i < n; i++, wa += sizeof(cWeight)) {
+#ifdef __psp__
+        // PSP port: most entries have one weight, their blend is the parts matrix itself
+        if (w->nWeight == 1 && re4_bone_out && !re4_bone_both) {
+            re4BoneWords(gx->mtx[w->WeightId[0]], re4_bone_out + i * 16, i);
+            cnt++;
+            continue;
+        }
+#endif
         Mtx m __attribute__((aligned(16)));
         f32 total;
         int j;
@@ -1265,7 +1282,8 @@ void Render()
     ExecOt(OT_TYPE_ID_MODEL);
     ExecOt(OT_TYPE_MESSAGE);
     ExecOt(OT_TYPE_AFTER_RENDER);
-    ExecOt(OT_TYPE_DEBUG);
+    ExecOt(OT_TYPE_DEBUG);   // the world: models and effects by depth (trans_ot.cpp AddOtWorldPos)
+    bio4_NearHaze();
     ExecOt(OT_TYPE_MAX);
     StaFlagOff(pG, STA_SCISSOR);
     SetScissorState();
@@ -1316,6 +1334,14 @@ extern "C" void* nr_prepare(const void*, const void*, const void*, int);
 extern "C" int nr_cull_prepared(const f32 (*)[4], void*, int);
 extern "C" int nr_ready(const void* d, const void* tpl, const void* atpl, int skin);
 extern "C" int nr_cull(const f32 mv[3][4], const void* d, const void* tpl, const void* atpl, int skin);
+extern "C" void nr_show_target(int no);
+// PSP port: the render target a model shows in place of its textures (water), -1: none. The PS2 looks through the table per part
+// (TexBlend, 0x25ca40); every table with a target names all parts (0xF7).
+static inline int targetNo(const cModelInfo* info)
+{
+    const u8* tbl = (const u8*) info->texBlendTbl;
+    return (info->flagsDC & 4) && tbl[0] && tbl[4] == 0xF7 && tbl[5] >= 0xF8 ? tbl[5] - 0xF8 : -1;
+}
 extern "C" int nr_draw(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4], const void* d, const void* tpl, const void* atpl, u32 color, int scale, const void* pal);
 extern "C" void nr_model_state(int zmode, int cull, int blend);   // port/glue/gx.c: z, cull, blend straight on the GE
 extern "C" void nr_model_blend(int blend);
@@ -1378,7 +1404,9 @@ static int NatModelRender(cModel* m)
         GXColor c = (info->be_flag & 0x20) ? *(GXColor*) info->color : *(GXColor*) m->pModelInfo->color;
         u32 rgba = c.r | (u32) c.g << 8 | (u32) c.b << 16 | (u32) c.a << 24;
         nr_model_blend(info->blend_mode <= 5 ? info->blend_mode : 0);   // PSP: 5 = multiply (shadow decals)
+        nr_show_target(targetNo(info));
         drawn += nr_draw(pG->Camera.v_mat, pm, mv, d, info->tpl_addr, info->pAddTpl, rgba, scale, dyn ? 0 : pal);
+        nr_show_target(-1);
         }
     glue_model_end(1);
     nr_model_done();
@@ -1407,11 +1435,11 @@ void LightDisable();
 extern "C" int glue_nat_light(void);
 extern "C" void* nr_cull_take(f32* depth);
 extern "C" void nr_cull_put(void* mesh, f32 depth);
-extern "C" int nr_far_level(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4], void* mesh);
+extern "C" int nr_far_level(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4], void* mesh, f32* depth);
 extern "C" void nr_draw_far(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4], void* mesh, u32 color, int cull, int level);
-#define NB_M 128
+#define NB_M 256   // nb_ord and late hold their numbers in a u8
 #define NB_I 512
-#define NB_LB (256 * 64)
+#define NB_LB (384 * 64)   // 118 lit models of 4 lights: r209 has more than the 78 that fit in 16 KB
 // Pass A already calculates both matrices for prepared-mesh culling. Keep them
 // with the culled record so pass D does not repeat the same two matrix concats.
 struct __attribute__((aligned(16))) NbInfo { cModelInfo* info; void* mesh; f32 depth; u8 sk; Mtx pm; Mtx mv; };
@@ -1496,6 +1524,15 @@ static void probeStaticVisibility(cModel* model)
     }
 }
 
+// The light records a model can need: stored colours take one, the others the game's 4 (natLightCompute). At 8 each the
+// buffer was full after 44 models and nb_order sorted the run in two halves: r504's leaves before the sky, with white rims.
+static inline u32 nb_light_room(const cModel* m)
+{
+    int baked = m->kindid == 2 && !StaFlagChk(pG, STA_SUB_SCRN) && !PTR_INVALID(m->pModelInfo) && !PTR_INVALID(m->pModelInfo->model_addr)
+                && (m->pModelInfo->model_addr->flags & 0x08000000);
+    return (baked ? 1 : (re4_r2off & 1) ? 8 : 4) * LightModelSize;
+}
+
 // pass A for one model: 0 = the batch is full (nothing done, draw the batch and start a new one), 1 = queued
 int ModelBatchAdd(void* pm_)
 {
@@ -1534,7 +1571,7 @@ int ModelBatchAdd(void* pm_)
             }
         }
     }
-    if (r->mode == 0 && (nb_ni + cnt > NB_I || nb_nl + nb_nlr + 8 * LightModelSize > NB_LB)) {
+    if (r->mode == 0 && (nb_ni + cnt > NB_I || nb_nl + nb_nlr + nb_light_room(m) > NB_LB)) {
         if (nb_nm) {
             return 0;
         }
@@ -1563,8 +1600,8 @@ int ModelBatchAdd(void* pm_)
         q->info = info; q->sk = (u8) sk;
         nb_mats(m, info, d, sk, q->pm, q->mv);
         // PSP: distant opaque room scenery, one call (gx/mesh_draw.inl)
-        if (m->kindid == 2 && !sk && info == m->pModelInfo && !info->pList && info->blend_mode == 0 && m->z_mode == 0 && !m->pTexChg && !m->pFsdTbl) {
-            int level = nr_far_level(pG->Camera.v_mat, q->pm, q->mv, mesh);
+        if (m->kindid == 2 && !sk && info == m->pModelInfo && !info->pList && info->blend_mode == 0 && m->z_mode == 0 && !m->pTexChg && !m->pFsdTbl && !(info->flagsDC & 4)) {
+            int level = nr_far_level(pG->Camera.v_mat, q->pm, q->mv, mesh, &q->depth);
             if (level < 0) {
                 r->mode = 1;
                 break;
@@ -1585,7 +1622,7 @@ int ModelBatchAdd(void* pm_)
         r->ni++;
         if (r->lit == -2 && !(re4_r2off & 0x8000)) {   // the lights later, all models in one loop (nb_lights_all)
             r->lit = -3;
-            nb_nlr += 8 * LightModelSize;
+            nb_nlr += nb_light_room(m);
         }
         if (r->lit == -2) {
             int self = 0;
@@ -1683,13 +1720,93 @@ static void nb_lights_all()
     }
 }
 
-// pass D: the next queued model, in ExecOt's order
+// The draw order of the batch: solid models first, then those with cut-out parts (leaves, fences, hair) or a fading colour.
+// Their soft edges blend and write depth: what is drawn behind them later leaves a rim of the sky around them (white edges
+// in r105, r106). The late ones go from the back to the front: the backdrops first (the camera is inside their box: nearest
+// corner behind it, the largest box first), then by distance. Nothing moves across a model that blends or writes no depth.
+extern "C" int nr_mesh_cut(const void* mesh);
+extern "C" int glue_order_off;   // orderoff.txt: ExecOt's order (A/B)
+// Scenery with both kinds of parts is drawn twice, its solid parts with the solid models: a floor or wall can lie behind
+// another model's wire however near its box begins (r221: the wire door came before the floor of the hall, white rims).
+extern "C" int nr_part_phase;    // port/glue/gx/model_renderer.inl
+static u16 nb_ord[2 * NB_M];     // model | part phase << 8
+static int nb_nord;
+static int nb_class(const NbMod* r)   // 0 solid, 1 cut-out, 2 stays in its place, 3 cut-out with solid parts
+{
+    const cModel* m = r->m;
+    if (r->mode == 1) return 0;
+    if (r->mode == 2) return 2;
+    int sky = m->z_mode == 3;   // nothing lies behind it: as good as solid
+    if (m->z_mode != 0 && !sky) return 2;
+    int late = m->pFsdTbl != 0;   // its foot shadow lies on the ground, which comes first
+    int solid = 0, cut = 0, clear = 0;
+    for (int k = 0; k < (r->mode == 3 ? 1 : r->ni); k++) {
+        const NbInfo* q = &nb_i[r->i0 + k];
+        int b = q->info->blend_mode;
+        if (b != 0 && b != 3 && b != 4) return 2;
+        int c = nr_mesh_cut(q->mesh);
+        cut |= c;
+        solid |= c != 2;
+        clear |= ((q->info->be_flag & 0x20) ? q->info : m->pModelInfo)->color[3] != 0xFF;
+        late |= c || clear;
+    }
+    return sky || !late ? 0 : m->kindid == 2 && r->mode == 0 && cut && solid && !clear ? 3 : 1;
+}
+static f32 nb_back(const NbMod* r)
+{
+    f32 d = nb_i[r->i0].depth;
+    return d < 0.0f ? 1e6f - d : d;
+}
+static void nb_order()
+{
+    u8 late[NB_M], split[NB_M / 8] = {0};
+#define NB_LATE(j) (u16) (late[j] | (split[late[j] >> 3] >> (late[j] & 7) & 1) << 9)
+    f32 key[NB_M];
+    int n = 0, nlate = 0;
+    for (int i = 0; i < nb_nm; i++) {
+        int c = glue_order_off ? 2 : nb_class(&nb_m[i]);
+        if (c & 1) {
+            f32 d = nb_back(&nb_m[i]);
+            key[i] = d;
+            if (c == 3) {
+                nb_ord[n++] = (u16) (i | 0x100);
+                split[i >> 3] |= 1 << (i & 7);
+            }
+            int j = nlate++;
+            for (; j > 0 && key[late[j - 1]] < d; j--) late[j] = late[j - 1];
+            late[j] = (u8) i;
+            continue;
+        }
+        if (c == 2) {
+            for (int j = 0; j < nlate; j++) nb_ord[n++] = NB_LATE(j);
+            nlate = 0;
+        }
+        nb_ord[n++] = (u16) i;
+    }
+    for (int j = 0; j < nlate; j++) nb_ord[n++] = NB_LATE(j);
+    nb_nord = n;
+#undef NB_LATE
+}
+
+static void nb_draw(int e);
+// pass D: the next queued model, in nb_order's order; the last call draws what is left (more draws than models)
 void ModelBatchDraw()
 {
     if (nb_cur == 0) {
         nb_lights_all();
+        nb_order();
     }
-    NbMod* r = &nb_m[nb_cur++];
+    int last = nb_cur + 1 >= nb_nm;
+    do {
+        int e = nb_ord[nb_cur++];
+        nr_part_phase = e >> 8;
+        nb_draw(e & 0xFF);
+    } while (last && nb_cur < nb_nord);
+    nr_part_phase = 0;
+}
+static void nb_draw(int e)
+{
+    NbMod* r = &nb_m[e];
     cModel* m = r->m;
     if (r->mode == 1) {
         return;
@@ -1749,7 +1866,9 @@ void ModelBatchDraw()
         nr_model_blend(info->blend_mode <= 5 ? info->blend_mode : 0);   // PSP: 5 = multiply (shadow decals)
         nr_cull_put(q->mesh, q->depth);
         const u32* pal = q->sk ? (const u32*) info->pNrmBuf[pG->DblBufIdx] : 0;
+        nr_show_target(targetNo(info));
         nr_draw(pG->Camera.v_mat, q->pm, q->mv, d, info->tpl_addr, info->pAddTpl, rgba, scale, pal);
+        nr_show_target(-1);
     }
     glue_model_end(1);
     nr_model_done();

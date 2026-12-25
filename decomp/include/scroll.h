@@ -110,6 +110,9 @@ cObj* SmdGetGroupObjPtr(u32 idx);
 cObj* SmdGetGroupObjPtr2(u32 idx);
 cObj* SmdGetGroupNext(cObj* pObj00);
 void SmdSetTrans(u32 idx, int onoff);
+#ifdef RE4_PSP
+void SmdHideSw(int sw, int hide, const u8* idx, u32 num);
+#endif
 cObj* SetObjSmd(void* bin, void* tpl, Vec* pos, Vec* rot, int lightFlag, int front);
 
 #endif

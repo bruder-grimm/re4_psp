@@ -423,11 +423,11 @@ bool re4ParentFirstPose(cModel* model)
     return true;
 }
 
-extern "C" int glue_pose_nonuniform;
-extern "C" u32 glue_pose_nonuniform_checks, glue_pose_nonuniform_bad;
-#ifdef RE4_ME_POSE   // the ME has no VFPU: the C path, no counters
-#define glue_pose_nonuniform 0
-#endif
+// The scales along the axes differ by more than the rounding the pose blends leave (r101: 69 % of the parts, all under 1e-4)
+static inline bool unevenScale(const Vec& scale)
+{
+    return __builtin_fabsf(scale.x - scale.y) > 0.0001f || __builtin_fabsf(scale.y - scale.z) > 0.0001f;
+}
 
 static inline Vec inversePartScale(const Vec& scale)
 {
@@ -437,6 +437,25 @@ static inline Vec inversePartScale(const Vec& scale)
                   (scale.z != 0.0f ? 1.0f / scale.z : 0.0f);
     const Vec inverse = {x, y, z};
     return inverse;
+}
+
+#ifndef RE4_ME_POSE   // the ME has no VFPU
+// mat = parent * l_mat, world and r_scale of a part whose parent has an even scale
+static inline __attribute__((always_inline)) void concatPart(const cCoord* parent, cParts* p)
+{
+    __asm__ volatile(
+        "ulv.q C000, 0(%1)\n" "ulv.q C010, 16(%1)\n" "ulv.q C020, 32(%1)\n" "vidt.q C030\n"
+        "ulv.q C100, 0(%2)\n" "ulv.q C110, 16(%2)\n" "ulv.q C120, 32(%2)\n" "vidt.q C130\n"
+        "vmmul.q M200, M100, M000\n"
+        "lv.s S300, %3\n" "lv.s S301, %4\n" "lv.s S302, %5\n"
+        "lv.s S310, %6\n" "lv.s S311, %7\n" "lv.s S312, %8\n"
+        "vmul.t C300, C300, C310\n"
+        "usv.q C200, 0(%0)\n" "usv.q C210, 16(%0)\n" "usv.q C220, 32(%0)\n"
+        :: "r"(p->mat), "r"(parent->mat), "r"(p->l_mat), "m"(parent->r_scale.x), "m"(parent->r_scale.y),
+           "m"(parent->r_scale.z), "m"(p->scale.x), "m"(p->scale.y), "m"(p->scale.z) : "memory");
+    __asm__ volatile(
+        "sv.s S203, %0\n" "sv.s S213, %1\n" "sv.s S223, %2\n" "sv.s S300, %3\n" "sv.s S301, %4\n" "sv.s S302, %5\n"
+        : "=m"(p->world.x), "=m"(p->world.y), "=m"(p->world.z), "=m"(p->r_scale.x), "=m"(p->r_scale.y), "=m"(p->r_scale.z));
 }
 
 static __attribute__((noinline)) void concatScaledPart(const cCoord* parent, const f32 (*local)[4],
@@ -484,26 +503,10 @@ static __attribute__((noinline)) void concatScaledPart(const cCoord* parent, con
     }
 }
 
-static __attribute__((noinline, cold)) void verifyScaledPart(const cParts* part, const cCoord* parent)
-{
-    Mtx matrix;
-    Vec world;
-    concatScaledPart(parent, part->l_mat, matrix, &world);
-    ++glue_pose_nonuniform_checks;
-    const Vec translation = {matrix[0][3], matrix[1][3], matrix[2][3]};
-    if (memcmp(&world, &part->world, sizeof world) ||
-        memcmp(&translation, &part->world, sizeof translation) ||
-        memcmp(matrix[0], part->mat[0], 3 * sizeof(f32)) ||
-        memcmp(matrix[1], part->mat[1], 3 * sizeof(f32)) ||
-        memcmp(matrix[2], part->mat[2], 3 * sizeof(f32))) {
-        ++glue_pose_nonuniform_bad;
-    }
-}
+#endif
 
-static inline void updatePartWorld(cParts* p)
+static inline __attribute__((always_inline)) void updatePartWorld(cParts* p)
 {
-    Vec tmp;
-    Mtx m1;
     Mtx m2;
     cCoord* parent = p->pParent;
     MtxPtr m;
@@ -511,43 +514,47 @@ static inline void updatePartWorld(cParts* p)
     if (p->motParts.flags & 2) {
         return;
     }
-    m = parent->mat;
     const Vec& parentScale = parent->r_scale;
-    bool restoreTranslation = parentScale.x != parentScale.y || parentScale.y != parentScale.z;
-    if (restoreTranslation) {
-        if (glue_pose_nonuniform == 1) {
-            concatScaledPart(parent, p->l_mat, p->mat, &p->world);
-            restoreTranslation = false;
-        } else {
-            const Vec sc = inversePartScale(parentScale);
-            tmp.x = p->l_mat[0][3];
-            tmp.y = p->l_mat[1][3];
-            tmp.z = p->l_mat[2][3];
-            PSMTXMultVec(m, &tmp, &p->world);
-            // The inverse and forward scale apply to the spatial columns.
-            for (int i = 0; i < 3; i++) {
-                m1[i][0] = m[i][0] * sc.x;
-                m1[i][1] = m[i][1] * sc.y;
-                m1[i][2] = m[i][2] * sc.z;
-                m1[i][3] = m[i][3];
-            }
-            PSMTXConcat(m1, p->l_mat, p->mat);
-            for (int i = 0; i < 3; i++) {
-                p->mat[i][0] *= parentScale.x;
-                p->mat[i][1] *= parentScale.y;
-                p->mat[i][2] *= parentScale.z;
-            }
-            if (glue_pose_nonuniform == 2) {
-                verifyScaledPart(p, parent);
-            }
+#ifndef RE4_ME_POSE
+    if (!unevenScale(parentScale)) {
+        concatPart(parent, p);
+        if (!(p->motParts.flags & 0x40000000)) {
+            return;
         }
     } else {
-        PSMTXConcat(m, p->l_mat, p->mat);
-        // PSP port: parent * (l_mat translation, 1) is the concat's translation column (same VFPU dot)
+        concatScaledPart(parent, p->l_mat, p->mat, &p->world);
+    }
+#else
+    if (unevenScale(parentScale)) {
+        const Vec sc = inversePartScale(parentScale);
+        Vec tmp = {p->l_mat[0][3], p->l_mat[1][3], p->l_mat[2][3]};
+        Mtx m1;
+        m = parent->mat;
+        PSMTXMultVec(m, &tmp, &p->world);
+        // The inverse and forward scale apply to the spatial columns.
+        for (int i = 0; i < 3; i++) {
+            m1[i][0] = m[i][0] * sc.x;
+            m1[i][1] = m[i][1] * sc.y;
+            m1[i][2] = m[i][2] * sc.z;
+            m1[i][3] = m[i][3];
+        }
+        PSMTXConcat(m1, p->l_mat, p->mat);
+        for (int i = 0; i < 3; i++) {
+            p->mat[i][0] *= parentScale.x;
+            p->mat[i][1] *= parentScale.y;
+            p->mat[i][2] *= parentScale.z;
+        }
+        p->mat[0][3] = p->world.x;
+        p->mat[1][3] = p->world.y;
+        p->mat[2][3] = p->world.z;
+    } else {
+        PSMTXConcat(parent->mat, p->l_mat, p->mat);
+        // parent * (l_mat translation, 1) is the concat's translation column
         p->world.x = p->mat[0][3];
         p->world.y = p->mat[1][3];
         p->world.z = p->mat[2][3];
     }
+#endif
     m = p->mat;
     if (p->motParts.flags & 0x40000000) {
         p->motParts.flags &= ~0x40000000;
@@ -560,13 +567,10 @@ static inline void updatePartWorld(cParts* p)
             PSMTXConcat(m, m2, m);
             PSMTXRotRad(m2, 'y', rotation.y);
             PSMTXConcat(m2, m, m);
-            restoreTranslation = true;
+            m[0][3] = p->world.x;
+            m[1][3] = p->world.y;
+            m[2][3] = p->world.z;
         }
-    }
-    if (restoreTranslation) {
-        m[0][3] = p->world.x;
-        m[1][3] = p->world.y;
-        m[2][3] = p->world.z;
     }
     p->r_scale.x = parent->r_scale.x * p->scale.x;
     p->r_scale.y = parent->r_scale.y * p->scale.y;
@@ -610,22 +614,22 @@ int re4PartsWorldCalcIK(cModel* model)
         return 0;
     }
     cParts* first = model->pList;
-    u64 need = 0;
-    int n = 0;
+    int n = model->nParts;
+    u32 need[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0};   // a bit per part (nParts is a byte), three more for the last chain
+#define NEED(i) (need[(i) >> 5] >> ((i) & 31) & 1)
+#define SET_NEED(i) (need[(i) >> 5] |= 1u << ((i) & 31))
 
-    for (cParts* p = first; p; p = p->pList) {
-        if (n == 64) {
-            return 0;
-        }
-        u32 flags = p->motParts.flags;
+    for (int i = 0; i < n; i++) {
+        u32 flags = first[i].motParts.flags;
         if ((flags & 4) && !(flags & 0x80)) {
-            need |= 0xFull << n;
+            for (int j = i; j < i + 4; j++) {
+                SET_NEED(j);
+            }
         }
-        n++;
     }
     // Parents come before their children, so one walk from the end marks every ancestor.
     for (int i = n - 1; i >= 0; i--) {
-        if (!((need >> i) & 1) || first[i].pParent == model) {
+        if (!NEED(i) || first[i].pParent == model) {
             continue;
         }
         u32 offset = (u32) first[i].pParent - (u32) first;
@@ -634,16 +638,18 @@ int re4PartsWorldCalcIK(cModel* model)
         if (offset % sizeof(cParts) || parent >= (u32) i) {
             return 0;
         }
-        need |= 1ull << parent;
+        SET_NEED(parent);
     }
     model->r_scale = model->scale;
     for (int i = 0; i < n; i++) {
-        if ((need >> i) & 1) {
+        if (NEED(i)) {
             updatePartWorld(&first[i]);
         } else if (!(first[i].motParts.flags & 2)) {
             first[i].motParts.flags &= ~0x40000000;
         }
     }
+#undef NEED
+#undef SET_NEED
     model->Motion.Pos_world = model->pos;
     return 1;
 }
@@ -1333,11 +1339,7 @@ void cModel::releasePartsList(int idx)
         }
         return;
     }
-    while (p) {
-        cParts* dead = p;
-        p = p->pList;
-        pm->destroy(dead);
-    }
+    pm->destroyChain(p);
     if (idx == 0) {
         pList = 0;
         nParts = 0;
@@ -1475,53 +1477,70 @@ int cPartsMgr::construct(cParts* p, u32 id)
     return 1;
 }
 
-// Work `no` of a parts manager, NULL when out of range.
-static inline cParts* PartsMgrWork(cPartsMgr* m, u32 no)
-{
-    if (no >= m->nArray) {
-        return 0;
-    }
-    return m->fastAt(no);
-}
-
 // Allocates n consecutive free parts slots (linked as pList) so the model can index them directly;
 // 0 when no run of n is free.
 cParts* cPartsMgr::createSequential(u32 n)
 {
-    u32 i;
-    u32 j;
-    u32 lim;
+    u32 run = 0;
 
-    // `lim` is recomputed in the loop test: the entry guard's `n + 1` and the hoisted loop copy
-    // give the `addi r0; mr r7, r0` pair. A `lim = n + 1` before the loop folds them into one
-    // register; `nArray - (n + 1)` is reassociated by fold to `(nArray - 1) - n`.
-    for (i = 0; lim = n + 1, i < nArray - lim; i++) {
-        int ok;
-
-        if (!PartsMgrWork(this, i)->isEmpty()) {
+    if (n == 0) {
+        n = 1;   // as the original: one part. Without this the slot after the first free one came back unmade
+    }
+    for (u32 i = 0; i + 2 < nArray; i++) {
+        run = fastAt(i)->isEmpty() ? run + 1 : 0;
+        if (run < n) {
             continue;
         }
-        ok = 1;
-        for (j = 0; j < n; j++) {
-            if (!PartsMgrWork(this, i + j)->isEmpty()) {
-                ok = 0;
+        cParts* first = fastAt(i + 1 - n);
+        cParts* prev = 0;
+        // One pass over the active list for all the parts (addListFront takes one for each)
+        unlinkEmpty();
+        for (u32 j = 0; j < n; j++) {
+            cParts* p = fastAt(i + 1 - n + j);
+            memClear(p, size);
+            construct(p, 0);
+            p->setNext(pAlive);
+            pAlive = p;
+            if (prev) {
+                prev->pList = p;
             }
+            prev = p;
         }
-        if (ok) {
-            cParts* first;
-            cParts* p;
-
-            first = create(0, i);
-            p = first;
-            for (j = 1; j < n; j++) {
-                cParts* np = create(0, i + j);
-                p->pList = np;
-                p = np;
-            }
-            return first;
-        }
+        noteUsed(i + 1);
+        return first;
     }
     return 0;
+}
+
+void cPartsMgr::destroyChain(cParts* p)
+{
+    while (p) {
+        cParts* dead = p;
+        p = p->pList;
+        delete dead;
+        dead->be_flag = 0;
+    }
+    unlinkEmpty();
+}
+
+// Takes the works that are no longer in use out of the active list.
+void cPartsMgr::unlinkEmpty()
+{
+    cParts* last = 0;
+    for (cParts* p = pAlive; p;) {
+        cParts* next = (cParts*) p->getNext();
+        if (!p->isEmpty()) {
+            last = p;
+        } else {
+            if (last) {
+                last->setNext(next);
+            } else {
+                pAlive = next;
+            }
+            p->setNext(0);
+        }
+        p = next;
+    }
 }
 
 cPartsMgr PartsMgr;

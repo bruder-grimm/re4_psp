@@ -89,6 +89,15 @@ void Filter07GetEFB(int div, int div2)
     GXInvalidateTexAll();
 }
 
+#ifdef __psp__
+// OT callback. PSP: the GE copies, softens and colours the frame itself (gx/framebuffer_copy.inl)
+extern "C" void glue_thermal(const void* tlut);
+void Filter07Render()
+{
+    glue_thermal(&ThermoTlut);
+    LightMgr.setFog();
+}
+#else
 // OT callback: runs the thermal passes without scissor and restores the fog.
 void Filter07Render()
 {
@@ -226,5 +235,7 @@ void Filter07DrawBuffer()
     GXSetZMode(1, 3, 1);
     GXSetAlphaUpdate(1);
 }
+
+#endif
 
 asm(".section .sdata,\"aw\"\n\t.balign 32\n\t.text");

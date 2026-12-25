@@ -142,7 +142,6 @@ void GXLoadPosMtxImm(const f32 m[3][4], u32 id)
     }
     if (id / 3 < 10) {
         memcpy(position_matrices[id / 3], m, sizeof position_matrices[0]);
-        box_test_epoch++;
     }
 }
 void GXLoadNrmMtxImm(const f32 m[3][4], u32 id)
@@ -178,7 +177,6 @@ void GXSetProjection(const f32 m[4][4], int type)
     }
     GX_ENTER();
     /* the letterbox mapping depends on the projection type */
-    box_test_epoch++;
     memcpy(proj, m, sizeof proj);
     if (projection_type != type) {
         state_generation++;

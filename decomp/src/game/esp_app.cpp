@@ -396,6 +396,27 @@ int EffAreaCheckInRoom(Vec* pos)
     return 0;
 }
 
+#if RE4_PSP
+// PSP port (gx/leaves.inl): the room's indoor areas as floor, top and four corners; *inside: the state the rain goes by
+extern "C" int re4_indoor_areas(f32 (*out)[10], int max, int* inside)
+{
+    SstArea* list = g_pEspSys ? g_pEspSys->Area_addr : NULL;
+    int n = 0;
+
+    *inside = StaFlagChk(pG, STA_CAMERA_IN_ROOM) != 0;
+    for (u32 i = 0; list && i < list->num && n < max; i++) {
+        SstAreaEnt* e = &list->ent[i];
+        if ((e->flag & 1) && e->area.type == AREA_TYPE_XZ4) {   // shortcut: no cylinders; r100 and r103 (the rooms with leaves) have none
+            out[n][0] = e->area.xz4.floor - 100.0f;
+            out[n][1] = e->area.xz4.floor + e->area.xz4.height;
+            memcpy(&out[n][2], e->area.xz4.p, sizeof e->area.xz4.p);
+            n++;
+        }
+    }
+    return n;
+}
+#endif
+
 // 1 when the point is inside the effect area with number `areaNo` (esp4f gating).
 int EffAreaCheckNo(Vec* pos, u8 areaNo)
 {

@@ -98,7 +98,9 @@ void EspGeMode(cEsp* esp, GeMode* m)
     m->tfx = GE_T_MODA;
     m->fl = esp->m_Tool_flg & 0x200000 ? GE_ZW : 0;
     if (!ESP_PARTS_SCREEN(esp)) {
-        m->fl |= GE_FOG | GE_CAP;
+        // no fill cap: 0x15 (mist around the camera, faint and always large) and sprites with a fixed orientation (Tool_flg 1:
+        // window panes, light shafts, decals). The cap made a window fade out when the player walked up to it
+        m->fl |= esp->m_Id == 0x15 || (esp->m_Tool_flg & 1) ? GE_FOG : GE_FOG | GE_CAP;
     }
 }
 
@@ -1222,6 +1224,12 @@ int cEsp::ChannelCol(GXColor* out)
         dot = PSVECDotProduct(&dir, &d);
         if (dot < m_Del_far * 10.0f) {
             f32 rate = 1.0f - (m_Del_far * 10.0f - dot) / ((m_Del_far - m_Del_near) * 10.0f);
+#if RE4_PSP
+            // PS2 0x1ef1cc: nothing nearer than m_Del_near. The GameCube code let the alpha wrap around
+            if (rate < 0.0f) {
+                rate = 0.0f;
+            }
+#endif
             if (m_Flg & 1) {
                 col.r = (u8) (col.r * rate);
                 col.g = (u8) (col.g * rate);

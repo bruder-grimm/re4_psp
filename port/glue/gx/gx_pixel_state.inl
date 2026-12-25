@@ -105,9 +105,15 @@ extern f32 glue_dl_far;
 int glue_fog_probe;
 int glue_fog_var; /* fogvar.txt test: 2 no ramp in every room; 9 type 4 ramped like the linear fogs */
 static int fog_curve;
-#define FOG_FIT_FAR 250000.0f /* the far end of that line at most: with no draw limit (bosses) this matched the PS2 lake best */
-#define FOG_NEAR 400.0f /* the view depth where a type-4 line keeps the game's fog value */
+#define FOG_FIT_FAR \
+    250000.0f /* the far end of that line at most: with no draw limit (bosses) this matched the PS2 lake best */
+#define FOG_SHIFTED 40000.0f /* up to this draw distance the fog starts at 30 % of it */
+#define FOG_NEAR 400.0f      /* the view depth where a type-4 line keeps the game's fog value */
 static f32 fog_near_value;
+static f32 fog_curve_haze; /* type 4: the share glue_near_haze draws */
+extern int glue_near_haze_on;
+/* the view depth whose fog value that is; nearhaze.txt above 100: another one (tests) */
+#define HAZE_DEPTH (glue_near_haze_on > 100 ? (f32)glue_near_haze_on : 1500.0f)
 static void fog_fit(void)
 {
     f32 s = fog_start, e = fog_end, far = glue_dl_far;
@@ -115,9 +121,10 @@ static void fog_fit(void)
      * popping in there (r100's farmhouse lost its walls at 30 m in 60 % fog). Type 4: the haze near the camera as the
      * game has it, 100 % at the cut. */
     int ramp = e > far && fog_ramp && !re4_look_view && glue_fog_var != 2;
-    if (ramp && fog_curve && fog_near_value < 0.99f && far > FOG_NEAR) {
-        f32 k = (far - FOG_NEAR) / (1.0f - fog_near_value);
-        fog_ge_start = FOG_NEAR - fog_near_value * k;
+    f32 at = fog_curve_haze > 0.0f ? HAZE_DEPTH : FOG_NEAR;
+    if (ramp && fog_curve && fog_near_value < 0.99f && far > at) {
+        f32 k = (far - at) / (1.0f - fog_near_value);
+        fog_ge_start = at - fog_near_value * k;
         fog_ge_end = far;
         return;
     }
@@ -139,19 +146,22 @@ static void fog_fit(void)
     /* the game's fog start kept, full fog at the cull distance (moving the start out to meet the cull
      * distance took the haze off everything nearer: r101 3161 -> 16870, distant trees black, scenes far too dark) */
     if (ramp && far > s) {
-        e = far;
         /* W1: a short cut distance makes the game's ramp (village start -7 m) nearly solid near the camera:
-         * the start moves out to 30 % of the distance (closer fog wall, a deliberate concession) */
+         * the start moves out to 30 % of the distance (closer fog wall, a deliberate concession). Past 40 m it goes
+         * back, to the game's own start where the distance reaches the game's own end (2026-12-24) */
         if (!(re4_worldoff & 2) && s < far * 0.3f) {
-            s = far * 0.3f;
+            f32 own = far > FOG_SHIFTED && e > FOG_SHIFTED ? (far - FOG_SHIFTED) / (e - FOG_SHIFTED) : 0.0f;
+            s = far * 0.3f + (s - far * 0.3f) * own;
         }
+        e = far;
     }
     fog_ge_start = s;
     fog_ge_end = e;
 }
 static u32 fog_color;
-/* The sky's fog (light.cpp setFog): the PS2's fog pass gives what writes no depth the value of the farthest step. Rooms may
- * set a colour and strength of its own there (r30a, r202: 0, a clear sky); without one it is the fog at full distance */
+/* The sky's fog (light.cpp setFog): the PS2's fog pass gives what writes no depth the value of the farthest step. Rooms
+ * may set a colour and strength of its own there (r30a, r202: 0, a clear sky); without one it is the fog at full
+ * distance */
 static u32 sky_fog_color;
 static f32 sky_fog_strength = 1.0f;
 static int sky_fog_own;
@@ -162,6 +172,23 @@ void glue_sky_fog(int own, const u8 *rgba)
         sky_fog_color = (u32)rgba[2] << 16 | (u32)rgba[1] << 8 | rgba[0];
         sky_fog_strength = fminf(rgba[3] / 128.0f, 1.0f);
     }
+}
+/* The PS2's fog lies over the ground at Leon's feet too when its start is behind the camera (r103: -7.7 m, 10 % at 4
+ * m). fog_fit moves that start out to 30 % of the draw distance, so all of it was gone nearer than that: blacks 23
+ * instead of 38 (2026-12-24). This is that share, as one fill of the fog's colour over the finished scene (gx_sub.cpp
+ * bio4_AddBgColor); 0: none needed. nearhaze.txt 0 = off */
+int glue_near_haze_on = 1;
+f32 glue_near_haze(void)
+{
+    if (fog_on && fog_curve) {
+        return re4_look_view ? 0.0f : fog_curve_haze;
+    }
+    if (!glue_near_haze_on || !fog_on || re4_look_view || fog_end <= glue_dl_far || fog_ge_start <= fog_start + 1.0f) {
+        return 0.0f;
+    }
+    f32 a = (fog_ge_start * 0.5f - fog_start) /
+            (fog_end - fog_start); /* the game's value half way to where the ramp starts */
+    return a < 0.02f ? 0.0f : fminf(a, 0.5f);
 }
 static int fog_ramp_on(void) { return fog_on && fog_ramp && fog_ge_end < fog_end; }
 static u32 fog_color_now(void) { return fog_color; }
@@ -174,8 +201,8 @@ f32 glue_fog_solid(void) { return !re4_look_view && stat_frames - fog_scene_fram
 void glue_fog_report(void)
 {
     if (glue_fog_probe) {
-        glue_log("fog: on %d start %.0f end %.0f ge %.0f..%.0f orig %.0f col %06x far %.0f\n", fog_on, fog_start, fog_end,
-                 fog_ge_start, fog_ge_end, fog_original_start, fog_color, glue_dl_far);
+        glue_log("fog: on %d start %.0f end %.0f ge %.0f..%.0f orig %.0f col %06x far %.0f\n", fog_on, fog_start,
+                 fog_end, fog_ge_start, fog_ge_end, fog_original_start, fog_color, glue_dl_far);
     }
 }
 static int fog_cut_on(void) { return fog_on && fog_end > glue_dl_far; }
@@ -190,8 +217,8 @@ void GXSetFog(int type, f32 s, f32 e, f32 n, f32 f, GXColor c)
     fog_end = e;
     fog_color = (u32)c.b << 16 | (u32)c.g << 8 | c.r;
     fog_original_start = (type & 7) >= 4 ? s + (e - s) * 0.1f : s;
-    /* the PS2 multiplies the fog by the colour's alpha (0x216808): 0x80 is full, r106 0x5F, r51e 0. The far plane is at the
-     * fog's end or before it, so the steeper part of the line that would pass the maximum is never seen */
+    /* the PS2 multiplies the fog by the colour's alpha (0x216808): 0x80 is full, r106 0x5F, r51e 0. The far plane is at
+     * the fog's end or before it, so the steeper part of the line that would pass the maximum is never seen */
     f32 strength = fminf(c.a / 128.0f, 1.0f);
     if (strength <= 0.0f) {
         fog_on = 0;
@@ -214,6 +241,18 @@ void GXSetFog(int type, f32 s, f32 e, f32 n, f32 f, GXColor c)
         }
         f0 *= strength;
         f1 *= strength;
+        fog_curve_haze = 0.0f;
+        if (glue_near_haze_on && !re4_look_view) {
+            /* the curve is steep near the camera: a line to a far draw distance lies well under it (r100 at 110 m:
+             * blacks 4, PS2 17) */
+            f32 x = (HAZE_DEPTH - s) / (e - s), fh = (x > 0.0f ? 1.1f - 0.11f / (x + 0.1f) : 0.0f) * strength;
+            if (fh > f0 && fh < 0.5f && fh < f1) {
+                fog_curve_haze = fh;
+                z0 = HAZE_DEPTH;
+                f0 = 0.0f;
+                f1 = (f1 - fh) / (1.0f - fh);
+            }
+        }
         if (f1 - f0 > 0.001f) {
             f32 k = (z1 - z0) / (f1 - f0);
             fog_start = z0 - f0 * k;
@@ -230,8 +269,9 @@ void GXSetFog(int type, f32 s, f32 e, f32 n, f32 f, GXColor c)
         fog_scene_solid = fog_ramp_on() ? fog_ge_end : 1e9f;
         fog_scene_frame = stat_frames;
     }
-    if (glue_fog_probe && type && (glue_fog_probe++ % 30) == 1) { /* fogprobe.txt: the game's fog (type 0 = off, the filters' own passes) */
-        glue_log("fogset: type %d game %.0f..%.0f col %06x -> %.0f..%.0f ge %.0f..%.0f far %.0f\n", type, s, e, fog_color,
-                 fog_start, fog_end, fog_ge_start, fog_ge_end, glue_dl_far);
+    if (glue_fog_probe && type &&
+        (glue_fog_probe++ % 30) == 1) { /* fogprobe.txt: the game's fog (type 0 = off, the filters' own passes) */
+        glue_log("fogset: type %d game %.0f..%.0f col %06x -> %.0f..%.0f ge %.0f..%.0f far %.0f haze %.3f\n", type, s,
+                 e, fog_color, fog_start, fog_end, fog_ge_start, fog_ge_end, glue_dl_far, glue_near_haze());
     }
 }

@@ -1,7 +1,7 @@
 /* Immutable native GE dispatch packets. Geometry and palette addresses stay
  * pinned by GeometryEntry / bone_pool; matrix CONTENTS remain live animation data.
  * No vertex conversion or source display-list interpretation occurs here. */
-#define SK_PACKET_BUDGET (512u * 1024u)
+#define SK_PACKET_BUDGET (1536u * 1024u) /* 512 KB was 85 % full with the r103 crowd (2026-12-24) */
 #define SK_PACKET_HASH 512u
 /* NOPs between a draw and the next matrices read from the eDRAM. Without them the GE loads the matrices while it still
  * skins the draw before them (spikes at Leon's elbows, PSP only, 2026-12-22: 0 wrong, 4 right); RAM is slow enough */
@@ -10,7 +10,7 @@ typedef struct SkPacket {
     struct SkPacket *next, *hash_next;
     GeometryEntry *owner;
     const u32 *palette; /* its blocks: eDRAM or RAM */
-    u32 matrices, lod, charge, *commands, mask;
+    u32 matrices, lod, charge, *commands, mask, words, gap;
     u16 tail[8];
     u32 triangles, batches, bytes, bones, skipped, used;
 } SkPacket;
@@ -57,6 +57,57 @@ static void sk_packets_evict(void)
         }
     }
 }
+static SkPacket *sk_packet_add(SkPacket *p, u32 hash)
+{
+    sceKernelDcacheWritebackRange(p->commands, (p->words * 4 + 63) & ~63u);
+    p->used = stat_frames;
+    p->next = p->owner->packets;
+    p->owner->packets = p;
+    p->hash_next = sk_packet_index[hash];
+    sk_packet_index[hash] = p;
+    skin_packet_bytes += p->charge;
+    skin_packet_builds++;
+    return p;
+}
+static int sk_packet_room(u32 charge)
+{
+    if (charge > SK_PACKET_BUDGET - skin_packet_bytes) {
+        sk_packets_evict();
+    }
+    return charge <= SK_PACKET_BUDGET - skin_packet_bytes;
+}
+/* the same mesh with another palette (the next Ganado of the kind, the other frame's palette): only the matrix
+ * addresses differ */
+static SkPacket *sk_packet_copy(const SkPacket *from, const u32 *blocks, u32 hash)
+{
+    SkPacket *p = malloc(sizeof *p);
+    u32 *out = p ? memalign(64, (from->words * 4 + 63) & ~63u) : NULL;
+    if (!out) {
+        free(p);
+        return NULL;
+    }
+    *p = *from;
+    p->commands = out;
+    p->palette = blocks;
+    const u32 *in = from->commands;
+    const u32 old = (u32)(uintptr_t)from->palette & 0x0fffffffu, new = (u32)(uintptr_t)blocks & 0x0fffffffu;
+    const u32 size = from->matrices * 64, words = from->words;
+    out[0] = in[0];
+    for (u32 i = 1; i < words; ++i) {
+        u32 word = in[i];
+        if (word >> 24 == 0x0au) { /* CALL, its BASE before it */
+            u32 at = ((in[i - 1] & 0xf0000u) << 8 | (word & 0xffffffu)) - old;
+            if (at < size) {
+                out[i - 1] = 0x10000000u | (((new + at) >> 8) & 0xf0000u);
+                word = 0x0a000000u | ((new + at) & 0xffffffu);
+            }
+        }
+        out[i] = word;
+    }
+    skin_packet_copies++;
+    return sk_packet_add(p, hash);
+}
+static SkPacket *sk_packet_make(GeometryEntry *e, const u32 *blocks, u32 np, int lod, u32 gap, u32 hash);
 static SkPacket *sk_packet_get(GeometryEntry *e, const u8 *pal, int lod)
 {
     u32 np = ((const u32 *)pal)[1];
@@ -69,12 +120,27 @@ static SkPacket *sk_packet_get(GeometryEntry *e, const u8 *pal, int lod)
             return p;
         }
     }
+    const u32 gap = blocks == (const u32 *)(pal + 16) ? 0 : BONE_GAP, start = sceKernelGetSystemTimeLow();
+    const SkPacket *like = NULL;
+    if (!(gx_dbg & 0x40000000u)) { /* gxdbg 40000000: every packet from the mesh, as before */
+        for (SkPacket *p = e->packets; p && !like; p = p->next) {
+            like = p->matrices == np && p->lod == (u32)lod && p->gap == gap ? p : NULL;
+        }
+    }
+    /* making room may free `like`: look first whether there is room */
+    SkPacket *p = like && like->charge <= SK_PACKET_BUDGET - skin_packet_bytes
+                      ? sk_packet_copy(like, blocks, hash)
+                      : sk_packet_make(e, blocks, np, lod, gap, hash);
+    skin_packet_us += sceKernelGetSystemTimeLow() - start;
+    return p;
+}
+static SkPacket *sk_packet_make(GeometryEntry *e, const u32 *blocks, u32 np, int lod, u32 gap, u32 hash)
+{
     const SkinHeader *sk = e->sk;
     u32 first = lod ? sk->nb_full : 0, end = lod ? sk->nb_full + sk->nb_lod : sk->nb_full;
     if (!np || end < first || end - first > (0xffffffffu - 1) / 26u) {
         return NULL;
     }
-    const u32 gap = blocks == (const u32 *)(pal + 16) ? 0 : BONE_GAP;
     u32 words = 1, local[8], bones = 0, skipped = 0;
     for (u32 j = 0; j < 8; ++j) {
         local[j] = 0xffffu;
@@ -103,10 +169,7 @@ static SkPacket *sk_packet_get(GeometryEntry *e, const u8 *pal, int lod)
         return NULL;
     }
     u32 bytes = (words * 4 + 63) & ~63u, charge = bytes + sizeof(SkPacket);
-    if (charge > SK_PACKET_BUDGET - skin_packet_bytes) {
-        sk_packets_evict();
-    }
-    if (charge > SK_PACKET_BUDGET - skin_packet_bytes) {
+    if (!sk_packet_room(charge)) {
         return NULL;
     }
     SkPacket *p = calloc(1, sizeof *p);
@@ -169,15 +232,9 @@ static SkPacket *sk_packet_get(GeometryEntry *e, const u8 *pal, int lod)
     p->batches = end - first;
     p->bones = bones;
     p->skipped = skipped;
-    p->used = stat_frames;
-    sceKernelDcacheWritebackRange(commands, bytes);
-    p->next = e->packets;
-    e->packets = p;
-    p->hash_next = sk_packet_index[hash];
-    sk_packet_index[hash] = p;
-    skin_packet_bytes += charge;
-    skin_packet_builds++;
-    return p;
+    p->words = words;
+    p->gap = gap;
+    return sk_packet_add(p, hash);
 }
 static int sk_packet_emit(GeometryEntry *e, const u8 *pal, int lod, int frac)
 {

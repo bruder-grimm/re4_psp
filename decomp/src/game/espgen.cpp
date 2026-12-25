@@ -45,6 +45,19 @@ u32 nEspgen = 0;
 u32 nEspgenBack = 0;
 int g_Call_no = 0;
 cEspgen g_DmyEspgen;
+#ifdef RE4_PSP
+// The slots that may be in use, a bit each. Every Ganado looks for its own controllers every frame, and reading Be_flg
+// of a pool of free slots is a cache miss per slot (0.25 ms a frame, PSP). A set bit of a free slot is harmless.
+#define ESPGEN_USED_MAX 1024
+static u32 espgenUsed[ESPGEN_USED_MAX / 32];
+static void espgenMarkUsed(const cEspgen* w)
+{
+    u32 i = w - EspgenArray;
+    if (i < ESPGEN_USED_MAX) {
+        espgenUsed[i >> 5] |= 1u << (i & 31);
+    }
+}
+#endif
 
 EspgenMoveFunc EspgenMoveTblApp[6] = {
     (EspgenMoveFunc) Espgen40_Move, (EspgenMoveFunc) Espgen40_Move, Espgen42_Move, Espgen43_Move, Espgen44_Move,
@@ -246,6 +259,9 @@ int EspgenArrayAlloc(int workNum)
     }
     nEspgen = workNum;
     memclr_asm(EspgenArray, size);
+#ifdef RE4_PSP
+    memset(espgenUsed, 0, sizeof espgenUsed);
+#endif
     return 1;
 }
 
@@ -270,6 +286,9 @@ int EspgenArrayPush(int espgen_num)
     EspgenArray = (cEspgen*) Debug_alloc(espgen_num * sizeof(cEspgen), 1);
     nEspgenBack = nEspgen;
     nEspgen = espgen_num;
+#ifdef RE4_PSP
+    memset(espgenUsed, 0xFF, sizeof espgenUsed);
+#endif
     return 1;
 }
 
@@ -283,6 +302,9 @@ int EspgenArrayPop()
     EspgenArray = pEspgenArrayBack;
     pEspgenArrayBack = NULL;
     nEspgen = nEspgenBack;
+#ifdef RE4_PSP
+    memset(espgenUsed, 0xFF, sizeof espgenUsed);
+#endif
     return 1;
 }
 
@@ -300,6 +322,9 @@ int PullEspgen(cEspgen** ppEspgen)
         if (!(w->Be_flg & 1) || (w->Be_flg & 2)) {
             memclr_asm(w, sizeof(cEspgen));
             w->Be_flg |= 1;
+#ifdef RE4_PSP
+            espgenMarkUsed(w);
+#endif
             *ppEspgen = w;
             break;
         }
@@ -346,6 +371,9 @@ int PullEspgenFront(cEspgen** ppEspgen)
         if (!(w->Be_flg & 1) || (w->Be_flg & 2)) {
             memclr_asm(w, sizeof(cEspgen));
             w->Be_flg |= 1;
+#ifdef RE4_PSP
+            espgenMarkUsed(w);
+#endif
             *ppEspgen = w;
             break;
         }
@@ -451,6 +479,22 @@ void EspgenDelete(int a, int b, void* c)
     u32 i;
 
     for (i = 0, w = EspgenArray; i < nEspgen; i++, w++) {
+#ifdef RE4_PSP
+        if (i < ESPGEN_USED_MAX) {
+            const u32 used = espgenUsed[i >> 5] >> (i & 31);
+            if (!(used & 1)) {
+                if (!used) {   // the rest of this word
+                    w += 31 - (i & 31);
+                    i |= 31;
+                }
+                continue;
+            }
+            if (!(w->Be_flg & 1)) {
+                espgenUsed[i >> 5] &= ~(1u << (i & 31));
+                continue;
+            }
+        }
+#endif
         if ((w->Be_flg & 1) && !(w->Be_flg & 2)) {
             if (a != 0 && w->Eff_core.Core_flg != a) {
                 continue;

@@ -24,7 +24,7 @@ static int imm_bind(const TexObj *t, const TexObj *mk, int tcc)
     /* the EFB copy made this (or the last) frame: the VRAM target */
     if (t->img == efb_copy_owner && stat_frames - efb_copy_frame < 2) {
         sceGuEnable(GU_TEXTURE_2D);
-        ge_tex_mode(GU_PSM_5650, 0, 0);
+        ge_tex_mode(EFB_COPY_PSM, 0, 0);
         tex_img(0, 256, 256, EFB_COPY_STRIDE, (void *)(0x04000000u + efb_copy_vram_offset));
         sceGuTexFlush();
         sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGB);
@@ -192,8 +192,10 @@ static void ge_mode_set(const GeMode *m)
     ge_mode_valid = 1;
     state_shadow_valid = 0; /* apply_state sends its whole state again */
 }
-/* GE_CAP: a blended 3D quad over a quarter of the screen (smoke or fire at the camera) fades out by IMM_CAP_HI. The GE
- * fills ~1 pixel a clock; the GameCube had 4. Alpha blends fade by alpha, additive by colour. */
+/* Off by default since 2026-12-24 (fillcap.txt = on, tests): a quad with a corner behind the camera counted as the
+ * whole screen and was dropped for that frame, so r118's mist blinked while walking. GE_CAP: a blended 3D quad over a
+ * quarter of the screen (smoke or fire at the camera) fades out by IMM_CAP_HI. The GE fills ~1 pixel a clock; the
+ * GameCube had 4. Alpha blends fade by alpha, additive by colour. */
 static void ge_cap(GeVtx *v, int n, const GeMode *m)
 {
     if (!letterbox_now || projection_type != 0) {
@@ -291,7 +293,7 @@ static void imm_batch_flush(void)
     int n = imm_batch.n;
     imm_batch.n = 0;
     u32 t0 = imm_timing ? sceKernelGetSystemTimeLow() : 0;
-    if (imm_batch.m.fl & GE_CAP) {
+    if (fill_cap_on && imm_batch.m.fl & GE_CAP) {
         ge_cap(imm_batch.v, n, &imm_batch.m);
     }
     imm_enter();
@@ -426,7 +428,8 @@ static int sheet_cut(const GeVtx *p, int n, const f32 a[4], GeVtx *o)
     return k;
 }
 #define SHEET_NEAR 50.0f /* in front of every near plane in use */
-#define SHEET_STEP 1.5f  /* depth of a step's far end / near end: fog and texture are not perspective-exact across a triangle */
+#define SHEET_STEP \
+    1.5f /* depth of a step's far end / near end: fog and texture are not perspective-exact across a triangle */
 int ge_imm_sheet(const GeMode *m, const GeVtx *q, const void *tex)
 {
     TexObj rep = *(const TexObj *)tex;

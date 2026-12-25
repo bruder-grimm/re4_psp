@@ -413,10 +413,8 @@ void MotionSetCore(cModel* m, void* w_, void* data_, void* seq_, int hokan, int 
 }
 
 // MotionHokan needs the accumulated pre-blend scales, not the world matrices.
-extern "C" int glue_hokan_scale_only;
 extern "C" u32 re4_staticoff;   // gx.c staticoff.txt (code-read items, bit set = old path)
 int re4PartsWorldCalcIK(cModel* model);   // model.cpp
-extern "C" u32 glue_hokan_skipped;
 extern "C" int glue_hokan_verify;
 extern "C" u32 glue_hokan_hash, glue_hokan_poses;
 
@@ -570,7 +568,7 @@ static void motionPose(cModel* pEm, int advB)
             MTX_COPY_DOWN(tmp, pEm->mat);
             // PSP port (P1): only the IK chains and their ancestors; the pass after the IK is full.
             // staticoff 4: every part (old).
-            if ((re4_staticoff & 4) || (glue_hokan_scale_only && pEm->Motion.Hokan_cnt) || !re4PartsWorldCalcIK(pEm)) {
+            if ((re4_staticoff & 4) || !re4PartsWorldCalcIK(pEm)) {
                 pEm->partsWorldCalc();
             }
             InverseKinematics(pEm, 1);
@@ -586,10 +584,8 @@ static void motionPose(cModel* pEm, int advB)
         pEm->partsWorldCalc();
     }
 #else
-        if (!glue_hokan_scale_only || !pEm->Motion.Hokan_cnt || !prepareHokanScales(pEm)) {
+        if (!pEm->Motion.Hokan_cnt || !prepareHokanScales(pEm)) {
             pEm->partsWorldCalc();
-        } else {
-            ++glue_hokan_skipped;
         }
     }
     if (pEm->Motion.Hokan_cnt != 0) {
@@ -684,11 +680,21 @@ extern "C" void MotionPoseBatch(cModel** m, int n)
     }
 }
 
+static int motionTime(cModel* pEm, MOTION_INFO* w);
+static void motionKeys(cModel* pEm, MOTION_INFO* w);
+static u64 motion_skip_mask;
+static u64 motionMinorMask(cModel* pEm);
+
 // PSP port: a model whose pose was skipped this frame (Mot_flag 0x00100000) is needed after all (now on
-// screen after the camera moved, or casting a shadow): pose it from the keys MotionMoveCore already decoded.
+// screen after the camera moved, or casting a shadow): decode the keys MotionMove left (0x00400000), then pose it.
 void MotionPoseNow(cModel* pEm)
 {
-    pEm->Motion.Mot_flag &= ~0x00100000;
+    if (pEm->Motion.Mot_flag & 0x00400000) {
+        motion_skip_mask = motionMinorMask(pEm);
+        motionKeys(pEm, &pEm->Motion);
+        motion_skip_mask = 0;
+    }
+    pEm->Motion.Mot_flag &= ~0x00500000;
     ++glue_pose_late;
     motionPose(pEm, 0);
 }
@@ -843,7 +849,6 @@ void MotionPoseFlush()
 // The set follows the parts tree (subtrees of at most 2 parts under a branching parent); a mask, not motParts.flags bit 29,
 // because enemy code assigns the parts flags.
 // r2off 0x04000000: off (A/B).
-static u64 motion_skip_mask;
 static u64 motionMinorMask(cModel* pEm)
 {
     static const u64 em15 = (1ull << 6) | (1ull << 12) | (1ull << 26) | (1ull << 27) | (1ull << 28) | (1ull << 29) | (1ull << 30) |
@@ -892,10 +897,11 @@ u32 MotionMove(cModel* pEm, CAMERA* pCamera)
         }
         MotionAddSpeed(pEm, &pEm->Motion, &spd, &rot);
     }
-    motion_skip_mask = motionMinorMask(pEm);
-    MotionMoveCore(pEm, &pEm->Motion, 0);
-    MotionSequenceCtrl(&pEm->Motion);
     if ((pEm->Motion.Mot_flag & 0x02800000) == 0x02800000 && glue_pose_skip && motionOffScreen(pEm)) {
+        if (motionTime(pEm, &pEm->Motion)) {
+            pEm->Motion.Mot_flag |= 0x00400000;   // MotionPoseNow decodes the keys if the model is needed
+        }
+        MotionSequenceCtrl(&pEm->Motion);
         pEm->Motion.Mot_flag |= 0x00100000;
         pEm->Motion.Mot_attr &= ~0x2000;
         if (pEm->pMotionB != 0) {
@@ -903,10 +909,13 @@ u32 MotionMove(cModel* pEm, CAMERA* pCamera)
             MotionSequenceCtrl(pEm->pMotionB);
         }
         ++glue_pose_skipped;
-        motion_skip_mask = 0;
         pEm->ang.y = LIMIT_ANGLE(pEm->ang.y);
         return pEm->Motion.Mot_state;
     }
+    motion_skip_mask = motionMinorMask(pEm);
+    MotionMoveCore(pEm, &pEm->Motion, 0);
+    pEm->Motion.Mot_flag &= ~0x00400000;
+    MotionSequenceCtrl(&pEm->Motion);
     // PSP port (STATE.md logic / pose / render split, step 2): enemies already posed once leave the pose to
     // MotionPoseFlush after EmMgr.move (the off-screen skip path above; logic this frame reads last frame's pose).
     // r2off 0x10000000: on (A/B prototype). Leon and the partner stay synchronous (aim, grabs).
@@ -958,6 +967,35 @@ void MotionMoveCore(cModel* pEm, MOTION_INFO* w, CAMERA* pCamera)
 }
 static void MotionMoveCore_t(cModel* pEm, MOTION_INFO* w, CAMERA* pCamera)
 {
+    if (motionTime(pEm, w)) {
+        motionKeys(pEm, w);
+    }
+}
+
+// First half of MotionMoveCore: takes the frame over from the sequence and builds the root matrix. 0: no motion.
+static int motionTime(cModel* pEm, MOTION_INFO* w)
+{
+    if (w->pMot == 0) {
+        return 0;
+    }
+    if (!(w->Mot_attr & 0x8000)) {
+        w->Mot_frame = SEQ_FRAME(w->Seq.Frame);
+    } else {
+        w->Mot_frame = w->Seq_frame;
+    }
+    w->Mot_frame_old = w->Mot_frame_sav;
+    w->Mot_frame_sav = w->Mot_frame;
+    if (!(w->Mot_flag & 0x40000000)) {
+        RotMatrix(pEm->mat, &pEm->ang);
+        TransMatrix(pEm->mat, &pEm->pos);
+        ScaleMatrix(pEm->mat, &pEm->scale);
+    }
+    return 1;
+}
+
+// Second half: decodes every joint's keys at Mot_frame into the parts.
+static void motionKeys(cModel* pEm, MOTION_INFO* w)
+{
     HERMITE_SET prm;
     HERMITE_SET* pp = &prm;
     ATTACH_CAMERA* cam;
@@ -967,16 +1005,6 @@ static void MotionMoveCore_t(cModel* pEm, MOTION_INFO* w, CAMERA* pCamera)
     int i = 0;
     int flip;
 
-    if (w->pMot == 0) {
-        return;
-    }
-    if (!(w->Mot_attr & 0x8000)) {
-        w->Mot_frame = SEQ_FRAME(w->Seq.Frame);
-    } else {
-        w->Mot_frame = w->Seq_frame;
-    }
-    w->Mot_frame_old = w->Mot_frame_sav;
-    w->Mot_frame_sav = w->Mot_frame;
     pp->Frame = w->Mot_frame;
     pp->Frame_max = w->Mot_frame_max;
     pp->Attr = 0;
@@ -997,11 +1025,6 @@ static void MotionMoveCore_t(cModel* pEm, MOTION_INFO* w, CAMERA* pCamera)
         } else {
             pp->Attr &= ~2;
         }
-    }
-    if (!(w->Mot_flag & 0x40000000)) {
-        RotMatrix(pEm->mat, &pEm->ang);
-        TransMatrix(pEm->mat, &pEm->pos);
-        ScaleMatrix(pEm->mat, &pEm->scale);
     }
     flip = 0;
     if (w->Mot_flag & 0x08000000) {

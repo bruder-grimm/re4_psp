@@ -88,9 +88,10 @@ static int ge_mode_valid;
  * map at the 79th copy (3 of 3 runs; none without copies). efbcopy.txt turns them on.
  * later: on for the codec only (glue_codec_copy): there the copy brightens and tints the portraits. The crash fits
  * the sceGuGetMemory stall bug (list_mem), called twice below. */
-/* the codec's glow (id_sys.cpp IdShimmerTrans) shows only in the stripes of the unit's own texture: the video lines. The PS2
- * paints that texture's alpha into the copy. A GE draw cannot write its texture alpha to the framebuffer (only clears and
- * stencil operations reach that channel), so the copy itself is multiplied by it: blend 0 + copy x texture alpha. */
+/* the codec's glow (id_sys.cpp IdShimmerTrans) shows only in the stripes of the unit's own texture: the video lines.
+ * The PS2 paints that texture's alpha into the copy. A GE draw cannot write its texture alpha to the framebuffer (only
+ * clears and stencil operations reach that channel), so the copy itself is multiplied by it: blend 0 + copy x texture
+ * alpha. */
 static struct {
     const TexObj *tex;
     f32 u0, v0, u1, v1; /* the unit's rectangle on the copy, 0..1 */
@@ -126,8 +127,39 @@ static void copy_mask_draw(void)
     sceGuDisable(GU_BLEND);
     sceGuTexFlush();
 }
+static void textured_strips(f32 u0, f32 v0, f32 u1, f32 v1, f32 x0, f32 y0, f32 x1, f32 y1); /* ge_state.inl */
+/* GE state for a copy: plain textured pixels, no tests */
+static void copy_state(void)
+{
+    sceGuDisable(GU_DEPTH_TEST);
+    sceGuDisable(GU_BLEND);
+    sceGuDisable(GU_ALPHA_TEST);
+    sceGuDisable(GU_FOG);
+    sceGuDisable(GU_CULL_FACE);
+    sceGuDisable(GU_LIGHTING);
+    sceGuDisable(GU_COLOR_LOGIC_OP);
+    sceGuDisable(GU_DITHER);
+    sceGuDepthMask(GU_TRUE);
+    sceGuPixelMask(0);
+}
+/* the frame is the draw buffer again */
+static void copy_done(void)
+{
+    sceGuEnable(GU_DITHER);
+    sceGuDrawBufferList(RE4_FB_PSM, gx_draw_fb, RE4_FB_STRIDE);
+    sceGuDepthBuffer((void *)RE4_FB_DEPTH, RE4_FB_STRIDE);
+    sceGuOffset(2048 - RE4_FB_WIDTH / 2, 2048 - RE4_FB_HEIGHT / 2);
+    vp_dirty = proj_dirty = 1; /* viewport, scissor and every shadowed GE state again */
+    shadows_reset();
+    mesh_forget();
+    ge_mode_valid = 0;
+}
+#include "render_targets.inl"
 static int copy_make(const void *dst)
 {
+    if (target_corner) {
+        return 0;
+    }
     ge_ext_gen++; /* nr_model_state: depth / fog / blend no longer known */
     if (!(efb_copies | glue_codec_copy) || !efb_copy_vram_offset || !frame_open ||
         (efb_copy_dst[2] != 4 && efb_copy_dst[2] != 5 && efb_copy_dst[2] != 6) || !efb_copy_src[2] ||
@@ -160,20 +192,11 @@ static int copy_make(const void *dst)
     }
     SYNC_MARK("screen copy");
     void *tgt = (void *)efb_copy_vram_offset;
-    sceGuDrawBufferList(GU_PSM_5650, tgt, EFB_COPY_STRIDE);
+    sceGuDrawBufferList(EFB_COPY_PSM, tgt, EFB_COPY_STRIDE);
     sceGuOffset(2048 - EFB_COPY_WIDTH / 2, 2048 - EFB_COPY_HEIGHT / 2);
     sceGuViewport(2048, 2048, EFB_COPY_WIDTH, EFB_COPY_HEIGHT);
     sceGuScissor(0, 0, EFB_COPY_WIDTH, EFB_COPY_HEIGHT);
-    sceGuDisable(GU_DEPTH_TEST);
-    sceGuDisable(GU_BLEND);
-    sceGuDisable(GU_ALPHA_TEST);
-    sceGuDisable(GU_FOG);
-    sceGuDisable(GU_CULL_FACE);
-    sceGuDisable(GU_LIGHTING);
-    sceGuDisable(GU_COLOR_LOGIC_OP);
-    sceGuDisable(GU_DITHER);
-    sceGuDepthMask(GU_TRUE);
-    sceGuPixelMask(0);
+    copy_state();
     /* 10-byte vertices as the GE reads TEXTURE_16BIT | VERTEX_16BIT (a pad field made them 12: the second
      * vertex came out as (0, EFB_COPY_WIDTH), a zero-width sprite, so the target was never cleared) */
     struct S {
@@ -187,12 +210,6 @@ static int copy_make(const void *dst)
     sceGuColor(0);
     sceGuDrawArray(GU_SPRITES, GU_TEXTURE_16BIT | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 2, 0, q);
     sceGuSendCommandi(211, 0);
-    struct F {
-        f32 u, v;
-        f32 x, y, z;
-    } *f = sceGuGetMemory(2 * sizeof(struct F));
-    f[0] = (struct F){u0, v0, x0, y0, 0};
-    f[1] = (struct F){u1, v1, x1, y1, 0};
     sceGuEnable(GU_TEXTURE_2D);
     ge_tex_mode(RE4_FB_PSM, 0, 0);
     sceGuTexImage(0, 512, 512, RE4_FB_STRIDE, (void *)(0x04000000u + (u32)gx_draw_fb));
@@ -200,17 +217,10 @@ static int copy_make(const void *dst)
     sceGuTexFilter(GU_LINEAR, GU_LINEAR);
     sceGuTexWrap(GU_CLAMP, GU_CLAMP);
     sceGuTexFlush();
-    sceGuDrawArray(GU_SPRITES, GU_TEXTURE_32BITF | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 2, 0, f);
+    textured_strips(u0, v0, u1, v1, x0, y0, x1, y1);
     sceGuTexFlush();
     copy_mask_draw();
-    sceGuEnable(GU_DITHER);
-    sceGuDrawBufferList(RE4_FB_PSM, gx_draw_fb, RE4_FB_STRIDE);
-    sceGuDepthBuffer((void *)RE4_FB_DEPTH, RE4_FB_STRIDE);
-    sceGuOffset(2048 - RE4_FB_WIDTH / 2, 2048 - RE4_FB_HEIGHT / 2);
-    vp_dirty = proj_dirty = 1; /* viewport, scissor and every shadowed GE state again */
-    shadows_reset();
-    mesh_forget();
-    ge_mode_valid = 0;
+    copy_done();
     efb_copy_owner = dst;
     efb_copy_frame = stat_frames;
     efb_copies_made++;
@@ -221,31 +231,39 @@ static int copy_make(const void *dst)
  * 32-bit CLUT texture whose index is one colour channel, drawn 1:1 onto itself once per channel, the other channels
  * masked. 32-pixel strips: the texture cache. The curve stays in memory while the GE may read it: four tables, a new
  * one only when the values change. 0: not done */
-/* filter00's contrast and glow, soft like the GC (user 2026-12-20: "textures too contrasty, make it softer"). GX takes both
- * terms from a half-size copy of the frame: they add low-frequency light and leave the texture detail alone. Here: the
- * frame filtered down into a 240 x 136 8888 copy (in the depth buffer's memory),
- * the curve applied per channel at that size into a second copy (CLUT), which is added back stretched with bilinear
- * filtering in one pass. curve(c) = k (c - bias)+ + g (c - power)+. The old pass applied the curve to the full-resolution frame. */
+/* filter00's contrast and glow, soft like the GC (user 2026-12-20: "textures too contrasty, make it softer"). GX takes
+ * both terms from a half-size copy of the frame: they add low-frequency light and leave the texture detail alone. Here:
+ * the frame filtered down into a 240 x 136 8888 copy (in the depth buffer's memory), the curve applied per channel at
+ * that size into a second copy (CLUT), which is added back stretched with bilinear filtering in one pass. curve(c) = k
+ * (c - bias)+ + g (c - power)+. The old pass applied the curve to the full-resolution frame. */
 static int draw_contrast_filter(f32 k, int bias, f32 g, int power)
 {
     if (!RE4_FB32 || !frame_open) {
         return 0;
     }
     static u32 __attribute__((aligned(64))) curve[4][256];
-    static int cur, last_k = -1, last_bias, last_g = -1, last_power;
+    static int cur, last_k = -1, last_bias, last_g = -1, last_power, last_s[3];
     int ki = (int)(k * 256.0f + 0.5f), gi = (int)(g * 256.0f + 0.5f);
-    if (ki != last_k || bias != last_bias || gi != last_g || power != last_power) {
+    int s[3];
+    for (int c = 0; c < 3; c++) { /* the spread's gain, 256 = 1 */
+        s[c] = spread.on && spread.gain[c] > 1.0f ? (int)(spread.gain[c] * 256.0f + 0.5f) : 256;
+    }
+    if (ki != last_k || bias != last_bias || gi != last_g || power != last_power || memcmp(s, last_s, sizeof s)) {
         cur = (cur + 1) & 3;
         last_k = ki;
         last_bias = bias;
         last_g = gi;
         last_power = power;
-        for (int i = 0; i < 256; i++) {
-            int o = (i > bias ? (ki * (i - bias)) >> 8 : 0) + (i > power ? (gi * (i - power)) >> 8 : 0);
-            if (o > 255) {
-                o = 255;
+        memcpy(last_s, s, sizeof s);
+        for (int n = 0; n < 256; n++) {
+            u32 e = 0;
+            for (int c = 0; c < 3; c++) { /* contrast and glow act on the frame with the spread */
+                int i = (n * s[c]) >> 8;
+                i = i > 255 ? 255 : i;
+                int o = i - n + (i > bias ? (ki * (i - bias)) >> 8 : 0) + (i > power ? (gi * (i - power)) >> 8 : 0);
+                e |= (u32)(o > 255 ? 255 : o) << (8 * c);
             }
-            curve[cur][i] = (u32)o * 0x01010101u;
+            curve[cur][n] = e;
         }
         sceKernelDcacheWritebackRange(curve[cur], sizeof curve[cur]);
     }
@@ -254,16 +272,7 @@ static int draw_contrast_filter(f32 k, int bias, f32 g, int power)
      * 256 x 136 x 4 copies fit exactly */
     u32 tgt = RE4_FB_DEPTH;
     enum { CW = SCR_W / 2, CH = SCR_H / 2 };
-    sceGuDisable(GU_DEPTH_TEST);
-    sceGuDisable(GU_BLEND);
-    sceGuDisable(GU_ALPHA_TEST);
-    sceGuDisable(GU_FOG);
-    sceGuDisable(GU_CULL_FACE);
-    sceGuDisable(GU_LIGHTING);
-    sceGuDisable(GU_COLOR_LOGIC_OP);
-    sceGuDisable(GU_DITHER);
-    sceGuDepthMask(GU_TRUE);
-    sceGuPixelMask(0);
+    copy_state();
     /* 1. the frame, filtered down to half size */
     sceGuDrawBufferList(GU_PSM_8888, (void *)tgt, 256);
     sceGuOffset(2048 - CW / 2, 2048 - CH / 2);
@@ -290,7 +299,8 @@ static int draw_contrast_filter(f32 k, int bias, f32 g, int power)
     }
     sceGuDrawArray(GU_SPRITES, GU_TEXTURE_16BIT | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 2 * NS, 0, d);
     sceGuTexSync();
-    /* 2. curve(copy A) into copy B, one channel a pass, at half size (3 full-size blended passes: +3.4 ms GE, dev_soft1) */
+    /* 2. curve(copy A) into copy B, one channel a pass, at half size (3 full-size blended passes: +3.4 ms GE,
+     * dev_soft1) */
     u32 tgt_b = tgt + 256u * CH * 4u;
     sceGuDrawBufferList(GU_PSM_8888, (void *)tgt_b, 256);
     ge_clut_pre();
@@ -316,13 +326,8 @@ static int draw_contrast_filter(f32 k, int bias, f32 g, int power)
     sceGuTexFlush();
     sceGuEnable(GU_BLEND);
     sceGuBlendFunc(GU_ADD, GU_FIX, GU_FIX, 0xFFFFFFu, 0xFFFFFFu);
-    struct Q *q = sceGuGetMemory(2 * (SCR_W / 32) * sizeof(struct Q));
-    for (int i = 0; i < SCR_W / 32; i++) { /* 32-pixel strips (texture cache) */
-        s16 x = (s16)(i * 32);
-        q[2 * i] = (struct Q){(s16)(x / 2), 0, x, 0, 0};
-        q[2 * i + 1] = (struct Q){(s16)(x / 2 + 16), CH, (s16)(x + 32), SCR_H, 0};
-    }
-    sceGuDrawArray(GU_SPRITES, GU_TEXTURE_16BIT | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 2 * (SCR_W / 32), 0, q);
+    f32 z = spread.pow, u0 = z * spread.cx * CW, v0 = z * spread.cy * CH;
+    textured_strips(u0, v0, u0 + (1.0f - z) * CW, v0 + (1.0f - z) * CH, 0, 0, SCR_W, SCR_H);
     sceGuPixelMask(0);
     sceGuTexFlush();
     sceGuDisable(GU_BLEND);
@@ -333,6 +338,56 @@ static int draw_contrast_filter(f32 k, int bias, f32 g, int power)
     mesh_forget();
     ge_mode_valid = 0;
     return 1;
+}
+/* The infrared scope (filter07.cpp, 2026-12-24): the frame's green channel through the heat palette, softened. PS2
+ * 0x211e18: a half-size copy, two quarter-size copies laid over it 2 % to the left and right at 3/8, then the palette.
+ * Models keep their textures in this view, as on the PS2 (only the GameCube drew them plain).
+ * lut: 256 colours, converted offline (ps2body.raw_tpl). Works in the depth buffer's memory, as the contrast pass. */
+static void thermal_pass(u32 to, int stride, int w, int h, u32 from, int from_stride, f32 u0, f32 u1, f32 v1)
+{
+    sceGuTexSync();
+    sceGuDrawBufferList(GU_PSM_8888, (void *)to, stride);
+    sceGuOffset(2048 - w / 2, 2048 - h / 2);
+    sceGuScissor(0, 0, w, h);
+    sceGuTexImage(0, from_stride, from_stride, from_stride, (void *)(0x04000000u + from));
+    sceGuTexFlush();
+    textured_strips(u0, 0, u1, v1, 0, 0, w, h);
+}
+void glue_thermal(const void *tlut)
+{
+    const TlutObj *t = tlut;
+    if (!RE4_FB32 || !t->lut || t->fmt < 0x10 || t->n < 256) {
+        return;
+    }
+    frame_begin();
+    imm_leave();
+    imm_batch_flush();
+    ge_ext_gen++;
+    enum { W = SCR_W, H = SCR_H, HW = W / 2, HH = H / 2, QW = W / 4, QH = H / 4 };
+    const u32 half = RE4_FB_DEPTH, quarter = half + 256u * HH * 4u;
+    copy_state();
+    sceGuEnable(GU_TEXTURE_2D);
+    ge_tex_mode(GU_PSM_8888, 0, 0);
+    ge_tex_replace(GU_TCC_RGB);
+    sceGuTexFilter(GU_LINEAR, GU_LINEAR);
+    sceGuTexWrap(GU_CLAMP, GU_CLAMP);
+    sceGuBlendFunc(GU_ADD, GU_FIX, GU_FIX, 0x606060u, 0x9F9F9Fu);
+    thermal_pass(half, 256, HW, HH, (u32)gx_draw_fb, RE4_FB_STRIDE, 0, W, H);
+    for (int i = 0; i < 2; i++) {
+        f32 d = (i ? 0.02f : -0.02f) * QW;
+        thermal_pass(quarter, 128, QW, QH, half, 256, 0, HW, HH);
+        sceGuEnable(GU_BLEND);
+        thermal_pass(half, 256, HW, HH, quarter, 128, d, QW + d, QH);
+        sceGuDisable(GU_BLEND);
+    }
+    ge_clut_pre();
+    sceGuClutMode(t->fmt - 0x10, 8, 0xFF, 0);
+    sceGuClutLoad(32, t->lut);
+    ge_clut = 0;
+    ge_tex_mode(GU_PSM_T32, 0, 0);
+    thermal_pass((u32)gx_draw_fb, RE4_FB_STRIDE, W, H, half, 256, 0, HW, HH);
+    sceGuTexFlush();
+    copy_done();
 }
 /* Output blur (big boss, 2026-12-21): the PS2 blends its two fields and the GC runs a vertical filter on the way to the
  * TV; the PSP's LCD shows every pixel. One pass: the frame drawn over itself half a pixel up and left with bilinear
@@ -412,7 +467,7 @@ void GXCopyTex(void *dst, u8 clear)
         if (clear_pending) {
             frame_clear();
         }
-        int lb = (letterbox_now || letterbox_prev) && !(gx_dbg & 0x100000);
+        int lb = (letterbox_now || letterbox_prev) && !target_corner && !(gx_dbg & 0x100000);
         f32 sx = (f32)SCR_W / efb_width, sy = lb ? (f32)SCR_H / (efb_height - 111) : (f32)SCR_H / efb_height,
             yo = lb ? 56.0f : 0.0f;
         int x0 = (int)(efb_copy_src[0] * sx), x1 = (int)((efb_copy_src[0] + efb_copy_src[2]) * sx + 0.5f),

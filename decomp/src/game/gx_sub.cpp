@@ -61,3 +61,22 @@ void bio4_AddBgColor()
     }
     LightMgr.setFog();
 }
+
+#ifdef __psp__
+extern "C" f32 glue_near_haze(void);   // port/glue/gx/gx_pixel_state.inl
+// PSP port: the share of the PS2's fog in front of where the GE's fog starts, over the finished world, before the screen effects.
+void bio4_NearHaze()
+{
+    static const GeMode m = { GE_ALPHA, GE_NOZ, GE_NOAT, GE_T_MODA, GE_NT };
+    Mtx44 proj;
+    f32 haze = glue_near_haze();
+
+    if (haze == 0.0f) {
+        return;
+    }
+    C_MTXOrtho(proj, 0.0f, 448.0f, 0.0f, 512.0f, 0.0f, 1.0f);
+    GXSetProjection(proj, 1);
+    GXColor c = LightMgr.getEnvPtr()->Fog.Color;
+    ge_imm_fill(&m, ge_rgba(c.r, c.g, c.b, (u8) (haze * 255.0f + 0.5f)), -0.5f);
+}
+#endif

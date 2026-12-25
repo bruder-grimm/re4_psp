@@ -35,7 +35,7 @@ static u8 *nr_billboard_load(NrMesh *m, u32 k1)
     void *b;
     u32 sz;
     /* gxdbg 2000000: no billboards (and no crowns: the far lists lack the twigs, so the */
-    if (gx_dbg & 0x2000000 || !glue_ge_find(k1, dl_model_key, &b, &sz)) {
+    if (gx_dbg & 0x2000000 || !ge_store_find(k1, dl_model_key, &b, &sz)) {
         return 0;
     }
     const u16 *h = b; /* converter must run with GEMODEL_HYBRID=0 for a fair A/B) */
@@ -143,13 +143,16 @@ static u32 nr_billboard_color(NrMesh *m, int vcol, u32 color, f32 s)
         a[3] = {ambient_colors[0].r, ambient_colors[0].g, ambient_colors[0].b};
     for (int j = 0; j < nsel; j++) {
         u32 lc = selected_lights[j].col;
-        f32 at = selected_lights[j].att * 0.7f;
+        f32 at = selected_lights[j].att * selected_lights[j].over * 0.7f;
         a[0] += (int)((lc & 0xFF) * at);
         a[1] += (int)((lc >> 8 & 0xFF) * at);
         a[2] += (int)((lc >> 16 & 0xFF) * at);
     }
+    for (int k = 0; k < 3; k++) { /* clamped after the factor, as the lights of a model */
+        a[k] = (int)(a[k] * s);
+    }
     GXColor est = {(u8)(a[0] > 255 ? 255 : a[0]), (u8)(a[1] > 255 ? 255 : a[1]), (u8)(a[2] > 255 ? 255 : a[2]), 255};
-    return color_scale(color_scale_ambient(color, est), s);
+    return color_scale_ambient(color, est);
 }
 /* These fields describe only the immediately preceding draw in a contiguous
  * billboard run. Reset at every model-state change and at the end of the run. */

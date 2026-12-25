@@ -426,6 +426,7 @@ static u32 espQueueSlots[OT_BATCH_MAX];
 static u32 espQueueBatches, espQueueUsed, espQueueLate;
 extern "C" u32 re4_r2off;
 extern "C" void glue_log(const char*, ...);
+extern "C" int glue_stats;   // port/glue/glue.h
 
 static MeOtVec otVec(const Vec& v)
 {
@@ -571,6 +572,9 @@ static void fxInit()
 }
 void fxHist(u32 key, int skip)   // skip 2: a live sprite at the snapshot frame, 3: drawn there
 {
+    if (!glue_stats) {
+        return;
+    }
     for (u32 h = (key * 2654435761u) >> 26, n = 0; n < 96; n++, h = (h + 1) % 96) {
         FxHist& e = fx_hist[h];
         if (e.key == key || (e.made | e.skip | e.live | e.drawn) == 0) {
@@ -593,13 +597,11 @@ void fxHist(u32 key, int skip)   // skip 2: a live sprite at the snapshot frame,
 // ambient (barrel explosions, room events). Gameplay effects (player / enemy / item / room owners: hits, blood,
 // muzzle flash, explosions, glints) are never cut here, and only sprite ids are thinned (never the sound, light,
 // quake, filter, est-spawner or ripple ids).
-//  fxoff 0x1: cosmetic ids of ambient owners not created (0x04 screen overlay, 0x05 leaves / ash, 0x14 light shaft,
-//             0x15 camera weather particle, 0x47 screen-wrap rain / dust).
+//  fxoff 0x1: the cut of 2026-12-14 again: 0x05 leaves / ash, 0x14 light shaft, 0x15 camera weather particle (mist,
+//             rain) and 0x47 screen-wrap overlay of ambient owners not created. Back on since 2026-12-22.
 //  fxoff 0x10000: the film grain (user): id 0x08, a noise texture tiled over the screen that jumps by
 //             0.1 of its size or more every frame (rooms place it: tex 0x72, 0.3 a frame). Slow ones (fog) stay.
-//  fxoff 0x2: id 0x05 (fluttering feathers / ash / leaves) of every owner at half density: every other emission of each
-//             emitter. ambient emitters are no longer halved: fires make a one-frame sprite every frame, so
-//             they strobed (village fire: 31 % brightness change a frame, 2 % at full density).
+//             Also id 0x04 with a random position every frame: the same grain in the castle and island rooms.
 // fxoff 0x8: the sprites' own randomness (esp04 / 05 / 06 / 0B / 1A / 4B) from the game's global generator again.
 // New: an effect-private generator, so cutting or thinning sprites never changes the global Rnd sequence that the
 // enemy AI also draws from (with the global one, every effect cut changed the rapid route's fight: A/B unusable).
@@ -620,7 +622,6 @@ f32 EspRand1_1()
 {
     return re4_fxoff & 8 ? fRand1_1() : fRandSeed1_1(&esp_rng);
 }
-static u8 fx_par[128];
 int EspFxGate(const cEspSeqTbl* seq, const cEffectCore* core, const void* emitter)
 {
     u32 key = (core->owner << 24) | (core->Core_kind << 16) | (seq->Id << 8) | seq->Tex_id;
@@ -636,14 +637,14 @@ int EspFxGate(const cEspSeqTbl* seq, const cEffectCore* core, const void* emitte
             skip = 1;
         }
     }
+    if (seq->Id == 0x04 && !(re4_fxoff & 0x10000) && (seq->Work8[1] || seq->Work8[2])) {
+        skip = 1;
+    }
     if (core->owner == EFF_SST) {
         u8 id = seq->Id;
-        if (!(re4_fxoff & 1) && (id == 0x04 || id == 0x05 || id == 0x14 || id == 0x15 || id == 0x47)) {
+        if ((re4_fxoff & 1) && (id == 0x05 || id == 0x14 || id == 0x15 || id == 0x47)) {
             skip = 1;
         }
-    } else if (!(re4_fxoff & 2) && seq->Id == 0x05) {   // fluttering sprites of any owner (chicken feathers, ash): half
-        u32 h = (((u32) seq >> 2) ^ ((u32) emitter >> 3)) * 2654435761u >> 25;
-        skip = fx_par[h] ^= 1;
     }
     fxHist(key, skip);
     if (skip) {
@@ -687,6 +688,9 @@ int EspFxAllow(const cEsp* esp)
 }
 static void fxLog(u32 live)
 {
+    if (!glue_stats) {
+        return;
+    }
     fx_live += live;
     esp_fx_snap = ++fx_frames == 119;
     if (fx_frames < 120) {

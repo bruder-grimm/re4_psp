@@ -1826,6 +1826,29 @@ static cLight* charShadowLight(cModel* m, Vec* pos, Vec* dir, Vec* lpos, f32* da
     return 0;
 }
 
+// How far the body reaches from `org` across the light (x: side, y: up; mm), from its posed bones and the flesh around them. The
+// volume of the model's whole radius covered most of the screen at a wall: 13 ms of GE time (r101, PSP, 2026-12-23).
+// `dist`: from a point light, whose rays spread; 0 for a parallel one.
+static void charShadowExtent(const cModel* m, const Vec* org, const Vec* side, const Vec* up, const Vec* dir, f32 dist, f32 flesh,
+                             f32 lo[2], f32 hi[2])
+{
+    lo[0] = lo[1] = 1e9f;
+    hi[0] = hi[1] = -1e9f;
+    for (const cParts* p = m->pList; p; p = p->pList) {
+        f32 x = p->mat[0][3] - org->x, y = p->mat[1][3] - org->y, z = p->mat[2][3] - org->z;
+        f32 grow = 1.0f;
+        if (dist > 0.0f) {
+            f32 away = dist + dir->x * x + dir->y * y + dir->z * z;
+            grow = dist / (away > dist * 0.5f ? away : dist * 0.5f);
+        }
+        f32 at[2] = {(side->x * x + side->y * y + side->z * z) * grow, (up->x * x + up->y * y + up->z * z) * grow};
+        for (int i = 0; i < 2; i++) {
+            lo[i] = at[i] - flesh * grow < lo[i] ? at[i] - flesh * grow : lo[i];
+            hi[i] = at[i] + flesh * grow > hi[i] ? at[i] + flesh * grow : hi[i];
+        }
+    }
+}
+
 // After the frame's models are registered (Trans): the nearest characters with a light, their matrices, and the bones of those off
 // the screen (their shadow may be on it).
 void CharacterShadowTrans()
@@ -1911,25 +1934,41 @@ void CharacterShadowTrans()
         if (!nr_shadow_visible(mid, SQRTF(h * h + 2.0f * r * r) + 500.0f)) {
             continue;
         }
-        f32 nlo[3], nhi[3];
+        if (em->Motion.Mot_flag & 0x00100000) {
+            MotionPoseNow(em);
+        }
+        f32 nlo[3], nhi[3], from[3] = {at[0] - r, at[1] - r, at[2]}, to[3] = {at[0] + r, at[1] + r, at[2] + reach}, blo[2], bhi[2];
+        charShadowExtent(em, &org, &side, &up, &dir, point ? dist : 0.0f, r * 0.18f, blo, bhi);
+        if (point) {   // its map is a square around the axis
+            f32 w = 0.0f;
+            for (int x = 0; x < 2; x++) {
+                w = -blo[x] > w ? -blo[x] : w;
+                w = bhi[x] > w ? bhi[x] : w;
+            }
+            blo[0] = blo[1] = -w;
+            bhi[0] = bhi[1] = w;
+        }
+        for (int x = 0; x < 2; x++) {
+            from[x] = blo[x] > from[x] ? blo[x] : from[x];
+            to[x] = bhi[x] < to[x] ? bhi[x] : to[x];
+        }
+        if (to[0] - from[0] < 100.0f || to[1] - from[1] < 100.0f) {
+            continue;
+        }
         for (int x = 0; x < 3; x++) {
-            f32 a = x < 2 ? at[x] - r : at[x], b = x < 2 ? at[x] + r : at[x] + reach;
-            nlo[x] = light && lo[x] < a ? lo[x] : a;
-            nhi[x] = light && hi[x] > b ? hi[x] : b;
+            nlo[x] = light && lo[x] < from[x] ? lo[x] : from[x];
+            nhi[x] = light && hi[x] > to[x] ? hi[x] : to[x];
         }
         if (nhi[0] - nlo[0] > CHAR_SHADOW_SIZE || nhi[1] - nlo[1] > CHAR_SHADOW_SIZE || nhi[2] - nlo[2] > CHAR_SHADOW_SIZE) {
             continue;
-        }
-        if (em->Motion.Mot_flag & 0x00100000) {
-            MotionPoseNow(em);
         }
         if (!re4ScreenMatDone(em) && !commonScreenMat(em)) {
             continue;
         }
         light = l;
         for (int x = 0; x < 3; x++) {   // along side, up, dir; into the map's units below
-            c->bound[c->n][x][0] = x < 2 ? at[x] - r : at[x];
-            c->bound[c->n][x][1] = x < 2 ? at[x] + r : at[x] + reach;
+            c->bound[c->n][x][0] = from[x];
+            c->bound[c->n][x][1] = to[x];
         }
         for (int x = 0; x < 3; x++) {
             lo[x] = nlo[x];

@@ -29,5 +29,8 @@ extern FootShadowTbl Em10_fs_tbl;   // Ganado (em10..em20, em18, em30, em34 reus
 extern FootShadowTbl Em2b_fs_tbl;
 extern FootShadowTbl Em2c_fs_tbl;   // event.cpp ExePacket_SetOm
 extern FootShadowTbl Em39_fs_tbl;
+#if RE4_PSP
+extern FootShadowTbl Obm72_fs_tbl;   // r30b.cpp: the crane
+#endif
 
 #endif

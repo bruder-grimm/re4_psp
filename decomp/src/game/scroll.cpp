@@ -51,12 +51,24 @@ extern "C" { int re4_room_sky; }   // PSP port: a sky dome in this room (SmxSetF
 
 // Room start: takes the room's SMD / SMX and the common SMD, allocates the id and work tables.
 // Returns the number of works (0 on failure).
+#ifdef RE4_PSP
+static u32 s_hide_sw;   // SmdHideSw: bit = the groups are hidden
+#endif
 int SmdInit(cSmd* pSh, cSmxData* pSmxh, cSmd* pShCmn)
 {
+#ifdef RE4_PSP
+    s_hide_sw = 0;
+#endif
     re4_room_sky = 0;
     if (pSh == NULL) {
         pLog->err(0, 0, "ERROR: SMdInit() COMN DATA was NULL");
         pSmd = pSh;
+        // PSP port: a room without scenery (r120, its scenes are movies on the PS2 disc) kept the table of the room before, whose memory
+        // is used again: SmdSetTrans set bits in Leon's model and texture list, the PSP crashed (2026-12-23)
+        static cObj* none[250];
+        scrObjTbl = scrTbl = none;
+        nScrWork = 0;
+        SmdClear(0);
         return 0;
     }
     pSmx = pSmxh;
@@ -172,6 +184,7 @@ int SmdSetParam(cObj* pObj, cSmdWork* pSw)
     pObj->be_flag |= 4;
     pObj->be_flag &= ~0x20;
     ((cObjScr*) pObj)->Attribute = (u8) pSw->flags;
+    ((cObjScr*) pObj)->allLights = 0;
     if (pSmd->Version <= 0x1F && pSw->MotId == 0) {
         pSw->MotId = 0xFF;
     }
@@ -256,6 +269,9 @@ void SmxSetFlag(cObj* pObj, u32 flag)
     if (flag & 0x40) {
         pObj->z_mode = flag & 2 ? 3 : 1;
         re4_room_sky |= flag & 2;
+    }
+    if (flag & 0x80) {
+        ((cObjScr*) pObj)->allLights = 1;   // PS2 0x27582c (r504's trees; light.cpp setModel2)
     }
 #endif
 }
@@ -633,6 +649,23 @@ void SmdSetTrans(u32 idx, int onoff)
         obj = SmdGetGroupNext(obj);
     } while (obj != NULL);
 }
+
+#ifdef RE4_PSP
+// The PS2's rooms hide scenery groups by area or camera (not in the GameCube's code). Switch `sw` (0..31) of the room:
+// the groups change only when `hide` does.
+void SmdHideSw(int sw, int hide, const u8* idx, u32 num)
+{
+    u32 bit = 1u << sw;
+
+    if (!hide == !(s_hide_sw & bit)) {
+        return;
+    }
+    s_hide_sw ^= bit;
+    for (u32 i = 0; i < num; i++) {
+        SmdSetTrans(idx[i], !hide);
+    }
+}
+#endif
 
 // A scenery object created by a room script (not from the SMD): blk -1, moving, bounding-box
 // light with `lightFlag`; `front` puts it at the front of the object list.

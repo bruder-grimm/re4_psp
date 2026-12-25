@@ -83,7 +83,7 @@ void Esp45_Trans(cEsp* pEsp)
 
     if (esp->m_Parts_no >= ESP_PARTS_SCR_NO_END && esp->m_Parts_no <= ESP_PARTS_SCR_NO_START) {
         f32 cx = esp->m_Pos.x * 0.001953125f - 0.5f;
-        f32 cy = esp->m_Pos.y * 0.001953125f - 0.5f;
+        f32 cy = esp->m_Pos.y * (1.0f / 448.0f) - 0.5f;   // PSP: the PS2 data's screen is 512 x 448 (the GameCube copy's v runs over 512)
         Filter00SetAddSpread(w->type, 1, (u8) esp->m_Col_r, (u8) esp->m_Col_g, (u8) esp->m_Col_b, w->alpha, w->rate, cx,
                              cy, w->power, 1);
     } else {

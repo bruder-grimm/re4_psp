@@ -1,10 +1,64 @@
 /* mesh_cache.inl: finds or builds the mesh of a model, also for models the CPU animates. Part of gx.c. */
+/* sets dl_model_key, the sidecar key of this model's parts (glue_gx_model_arrays) */
+static void nr_set_model_key(const u8 *md)
+{
+    /* first part: its list's stamp carries the model key (gemodel.py STAMP) */
+    const u8 *p0 = *(const u8 *const *)(md + 0x1C);
+    if (p0 && *(const u16 *)(md + 0x1A) && *(const u32 *)(p0 + 0x18) >= 12 && *(const u32 *)(p0 + 0x20) == DL_STAMP) {
+        dl_model_key = *(const u32 *)(p0 + 0x28);
+    } else {
+        const u8 *vtx = *(const u8 *const *)(md + 0x30), *tex = *(const u8 *const *)(md + 0x10);
+        u32 nv = *(const u16 *)(md + 0x38);
+        dl_model_key = fnv1a_hash(tex, 4, fnv1a_hash(vtx, (nv < 4 ? nv : 4) * 8, 0x811C9DC5u));
+        stat_dl_hashes++;
+    }
+}
+/* what the mesh was made from: the model and the textures of its palettes. Sets dl_model_key */
+static u32 nr_content_key(const void *d, const void *tpl, const void *atpl)
+{
+    nr_set_model_key(d);
+    u32 key = dl_model_key;
+    const u8 *sets[2] = {tpl, atpl};
+    for (int s = 0; s < 2; s++) {
+        const u8 *const *desc = sets[s] ? *(const u8 *const *const *)(sets[s] + 8) : 0;
+        for (u32 i = 0, n = desc ? *(const u32 *)(sets[s] + 4) : 0; i < n; i++) {
+            const u32 *th = (const u32 *)desc[i * 2];
+            if (!th) {
+                continue;
+            }
+            key = (key ^ th[0]) * 0x01000193u; /* height, width */
+            if (th[5] == TEX_STAMP) {
+                key = (key ^ th[6]) * 0x01000193u;
+            } else if (th[2]) {
+                key = fnv1a_hash((const u8 *)th[2], 32, key);
+            }
+        }
+    }
+    return key;
+}
+/* The cache finds a mesh by the addresses of the model and its textures. A load can put another model at the same
+ * place: most converted item models have one of a few sizes, so the examined item kept the shape of the one before. */
+static void nr_meshes_rewritten(const u8 *a, u32 len)
+{
+    for (int i = 0; i < NR_HASH; i++) {
+        for (NrMesh *m = nr_mesh_table[i]; m; m = m->next) {
+            m->rewritten |= (u32)((const u8 *)m->d - a) < len || (u32)((const u8 *)m->tpl - a) < len ||
+                            (m->atpl && (u32)((const u8 *)m->atpl - a) < len);
+        }
+    }
+}
 static NrMesh *nr_find_mesh(const void *d, const void *tpl, const void *atpl, int skin)
 {
     u32 hh = ((u32)d >> 5 ^ (u32)tpl >> 4) % NR_HASH;
     NrMesh *m = nr_mesh_table[hh];
     for (; m; m = m->next) {
         if (m->d == d && m->tpl == tpl && m->atpl == atpl && m->skin == skin && m->tchg == nr_texchange_hash) {
+            if (__builtin_expect(m->rewritten, 0)) {
+                if (nr_content_key(d, tpl, atpl) != m->content) {
+                    continue; /* kept: the lists of this frame may use it, and the model may come back */
+                }
+                m->rewritten = 0;
+            }
             return m->bad ? 0 : m;
         }
     }
@@ -20,18 +74,8 @@ static NrMesh *nr_find_mesh(const void *d, const void *tpl, const void *atpl, in
     m->tchg = nr_texchange_hash;
     m->next = nr_mesh_table[hh];
     nr_mesh_table[hh] = m;
-    /* the sidecar key of this model's parts (glue_gx_model_arrays) */
+    m->content = nr_content_key(d, tpl, atpl); /* and dl_model_key for the parts */
     const u8 *md = d;
-    const u8 *vtx = *(const u8 *const *)(md + 0x30), *tex = *(const u8 *const *)(md + 0x10);
-    u32 nv = *(const u16 *)(md + 0x38);
-    /* first part: its list's stamp carries the model key (gemodel.py STAMP) */
-    const u8 *p0 = *(const u8 *const *)(md + 0x1C);
-    if (p0 && *(const u16 *)(md + 0x1A) && *(const u32 *)(p0 + 0x18) >= 12 && *(const u32 *)(p0 + 0x20) == DL_STAMP) {
-        dl_model_key = *(const u32 *)(p0 + 0x28);
-    } else {
-        dl_model_key = fnv1a_hash(tex, 4, fnv1a_hash(vtx, (nv < 4 ? nv : 4) * 8, 0x811C9DC5u));
-        stat_dl_hashes++;
-    }
     u32 why0[32];
     memcpy(why0, nr_reject_counts, sizeof why0);
     if (!nr_build_fragments(m)) {

@@ -17,6 +17,12 @@ cModelInfo* GetModelInfoAddr(cModelInfo* info, int no);
 void ModelInfoRefrectOffAll(cModel* m);
 // game/mirror.cpp
 void MirrorDraw2(cModel* m);
+#ifdef __psp__
+// PSP port: port/glue/gx/render_targets.inl
+extern "C" void glue_render_target_begin(void);
+extern "C" void glue_render_target_copy(u32 no, const void* buffer, int clamp);
+extern "C" void glue_render_target_end(void);
+#endif
 
 TexRenderMng g_RndMgr[8];
 u32 g_RndMgrNum;
@@ -95,6 +101,9 @@ void RenderTexRenderMgr(TexRenderMng* m)
         pLog->err(0, 0, "RenderTexRenderMgr:: Invalid SY[%d]", h);
         h = 0x210;
     }
+#ifdef __psp__
+    glue_render_target_begin();
+#endif
     EFBReSize(w, h);
     GXSetScissor(ofs >> 1, 0, m->GetWSize() << 1, m->GetHSize() << 1);
 }
@@ -130,6 +139,9 @@ void CopyTexRenderMgr(TexRenderMng* m)
         }
         GXSetTexCopySrc(ofs >> 1, 0, w, h);
         GXSetTexCopyDst(m->GetWSize(), m->GetHSize(), 6, 1);
+#ifdef __psp__
+        glue_render_target_copy(m - g_RndMgr, m->GetBufAddr(), m->GetRepeatType() == 2);   // GXCopyTex then only clears the corner
+#endif
         GXCopyTex(m->GetBufAddr(), 1);
         GXSetAlphaUpdate(0);
         GXSetCopyFilter(rmode->aa, rmode->sample_pattern, 1, rmode->vfilter);
@@ -155,6 +167,9 @@ void CopyTexRenderMgr(TexRenderMng* m)
         GXInitTexObjLOD(m->GetTexObj(), 1, 1, 0.0f, 0.0f, 0.0f, 0, 0, 0);
         g_draw = 1;
     }
+#ifdef __psp__
+    glue_render_target_end();
+#endif
     if (m == &g_RndMgr[g_RndMgrNum - 1]) {
         StaFlagOff(pG, STA_TEX_RENDER);
         ScreenReSize(0x200, 0x1C0);

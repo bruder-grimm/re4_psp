@@ -1,6 +1,13 @@
 /* mesh_draw.inl: draws a mesh: lights, distance version, skinned or rigid submission. Part of gx.c. */
+/* texture x colour, with the colour doubling set_double_color chose: both share one register. Every model sends it: libgu
+ * writes the last sceGuTexFunc along with the doubling, after a full-screen pass that is the texture alone (r204's far
+ * scenery came out white after the render targets, 2026-12-23) */
+static inline void ge_tex_modulate(void)
+{
+    sceGuSendCommandi(201, GU_TCC_RGBA << 8 | GU_TFX_MODULATE | (ge_double_color == 1 ? 0x10000 : 0));
+}
 /* PS2 baked room colours (128 = 1.0): the PS2 draws them unlit */
-static void nr_baked_lighting(u32 color)
+static void nr_baked_lighting(u32 color, u32 lights)
 {
     /* x the model colour (SMX MaterialColor, scroll.cpp SmdInit). r208's light overlays (white 2.0, alpha
      * band 0 / 128 over the arches) carry 0x11..0x3c there; without it they drew as hard white arcs. The GE:
@@ -9,10 +16,13 @@ static void nr_baked_lighting(u32 color)
      * factor / that one (re4_bake_l, 0: old data, as before) */
     f32 bl = re4_bake_l;
     u32 bc = bl > 0.0f && bl < 0.999f ? color_scale(color, bl) : color;
-    if ((bc & 0xFFFFFFu) != 0xFFFFFFu) {
+    if (lights || (bc & 0xFFFFFFu) != 0xFFFFFFu) {
         sceGuColorMaterial(GU_AMBIENT);
         nr_color_material_on = 1;
         ge_set_lights(0, 0xFF000000u | bc, 1.0f);
+        if (lights) { /* scenery_lights.inl */
+            scenery_lights_set(lights);
+        }
     } else {
         ge_lighting_off();
     }
@@ -22,8 +32,8 @@ static void nr_baked_lighting(u32 color)
     set_double_color(bl > 0.0f);
 }
 
-static inline __attribute__((always_inline)) int nr_setup_lighting(NrMesh *m, u32 color, f32 s, int dbl,
-                                                                   const void *pal, f32 depth)
+static inline __attribute__((always_inline)) int nr_setup_lighting(NrMesh *m, const f32 pm[3][4], u32 color, f32 s,
+                                                                   int dbl, const void *pal, f32 depth)
 {
     /* lit: always with the GE's doubling (the PS2's sum reaches 255 = 2.0) */
     /* characters too: texture x factor x (ambient / 2 + lights) / 128, exact in a GS dump of the r100 house (2026-12-22: floor
@@ -49,7 +59,9 @@ static inline __attribute__((always_inline)) int nr_setup_lighting(NrMesh *m, u3
     ge_diff_bad = 1;
     /* PS2 baked room colours (128 = 1.0): the PS2 draws them unlit */
     if (m->col & 2) {
-        nr_baked_lighting(color);
+        nr_baked_lighting(color, scenery_light_count && !pal && projection_type == 0 && model_state_blend == 0
+                                     ? scenery_lights_reaching(m, pm)
+                                     : 0);
     } else if (vcol && channel_lighting_on[0] && m->nrm && !nr_old_vcol) {
         /* the game's channel lights with the vertex colour as material (and / or ambient): GX = colour x (ambient + sum
          * of lights); the GE does the same with a colour material (without the lights r225's cave walls came out pale)
@@ -131,9 +143,6 @@ static inline __attribute__((always_inline)) int nr_setup_lighting(NrMesh *m, u3
     } else if (nr_light_probe == 2) {
         set_double_color(1);
     }
-    /* texture function MODULATE / RGBA with the colour doubling: the 2x bit shares the register with the texture
-     * function, and the fragments' sceGuTexFunc used to clear it, so every TEV-scale-2 model drew at half brightness
-     * (dark scenes) */
     if (model_state_blend == 5) {
         /* shadowbake.py decal (multiply): the texture alone. Vertex colour x room colour factor drew it at x0.46
          * over the whole decal (r101, 2026-12-20) */
@@ -143,7 +152,7 @@ static inline __attribute__((always_inline)) int nr_setup_lighting(NrMesh *m, u3
         sceGuSendCommandi(201, GU_TCC_RGB << 8 | GU_TFX_REPLACE);
         return vcol;
     }
-    sceGuSendCommandi(201, GU_TCC_RGBA << 8 | GU_TFX_MODULATE | (ge_double_color == 1 ? 0x10000 : 0));
+    ge_tex_modulate();
     if (__builtin_expect(nr_light_probe != 0, 0) && !pal) {
         nr_matrix_probe(m, depth);
     }
@@ -170,53 +179,6 @@ static inline __attribute__((always_inline)) void nr_submit_skin(const NrMesh *m
     nr_skinned++;
 }
 
-/* Admission uses the minimum signed distance for every side plane.
- * A packet can cover the draw when all parts share a level and stay inside. */
-static int nr_packet_level(const NrMesh *m, f32 k)
-{
-    const f32(*mv)[4] = position_matrices[current_position_matrix];
-    f32 lo[3], hi[3];
-    f32 low_z = mv[2][3], high_z = mv[2][3];
-    for (int a = 0; a < 3; ++a) {
-        lo[a] = m->box.bmin[a] * k;
-        hi[a] = m->box.bmax[a] * k;
-        low_z += mv[2][a] * (mv[2][a] >= 0.0f ? lo[a] : hi[a]);
-        high_z += mv[2][a] * (mv[2][a] >= 0.0f ? hi[a] : lo[a]);
-    }
-    if (!(high_z <= -1.0f && -low_z <= fminf(dl_far, dl_far_prop))) {
-        return -1;
-    }
-    int level = -high_z <= dl_lod_dist ? 0 : -high_z <= dl_lod2_dist ? 1 : 2;
-    int last = -low_z <= dl_lod_dist ? 0 : -low_z <= dl_lod2_dist ? 1 : 2;
-    if (level != last) {
-        return -1;
-    }
-
-    for (int q = 0; q < 4; ++q) {
-        int axis = q / 2;
-        f32 sign = q & 1 ? -1.0f : 1.0f;
-        f32 a = sign * proj[axis][axis], b = sign * proj[axis][2] - 1.0f;
-        f32 plane[4], point[3];
-        for (int j = 0; j < 4; ++j) {
-            plane[j] = a * mv[axis][j] + b * mv[2][j];
-        }
-        for (int j = 0; j < 3; ++j) {
-            point[j] = plane[j] < 0.0f ? hi[j] : lo[j];
-        }
-        /* Match box_test's accumulation order. */
-        f32 distance = plane[3];
-        for (int j = 0; j < 3; ++j) {
-            distance += plane[j] * point[j];
-        }
-        if (!(distance >= 0.0f)) {
-            return -1;
-        }
-    }
-    f32 guard[5][4];
-    nr_guard_planes(guard);
-    return nr_clipbox_mesh_mask(&m->box, k, guard) ? -1 : level;
-}
-
 /* parts first .. first + n (in NrMesh.order) of a mesh at one level as one GE list of calls; 0 = no memory */
 static u32 *nr_packet_list(NrMesh *m, int level, u32 first, u32 n, u32 *parts, u32 *tris, u32 *own)
 {
@@ -240,7 +202,7 @@ static u32 *nr_packet_list(NrMesh *m, int level, u32 first, u32 n, u32 *parts, u
     u32 last_state = ~0u;
     *parts = *tris = *own = 0;
     for (u32 q = first; q < first + n; ++q) {
-        u32 i = m->order ? m->order[q] : q;
+        u32 i = part_at(m, q);
         if (!m->ent[i]) {
             continue;
         }
@@ -276,6 +238,7 @@ static int nr_packet_build(NrMesh *m, int level)
 
 /* a model-space box as far scenery: 0 = no (too near, past the draw distance, or outside the guard band, where the GE would
  * drop triangles), -1 = off screen or a few pixels (nr_cull_prepared), else the level: 1 far, 2 far2 */
+static f32 nr_far_depth; /* nearest corner of the last box nr_far_box took */
 static int nr_far_box(const f32 mv[3][4], const f32 lo[3], const f32 hi[3])
 {
     f32 c[3], h[3], e = 0.0f;
@@ -293,15 +256,17 @@ static int nr_far_box(const f32 mv[3][4], const f32 lo[3], const f32 hi[3])
         return 0;
     }
     f32 x = fabsf(c[0]) * proj[0][0], y = fabsf(c[1]) * proj[1][1], hx = h[0] * proj[0][0], hy = h[1] * proj[1][1];
-    if (x - hx > far_z || y - hy > far_z || near_z > fminf(dl_far, dl_far_prop) || near_z * near_z > e * nr_scenery_ratio_sq) {
+    f32 farthest = dl_far < dl_far_prop ? dl_far : dl_far_prop;
+    if (x - hx > far_z || y - hy > far_z || near_z > farthest || near_z * near_z > e * nr_scenery_ratio_sq) {
         return -1;
     }
-    if (far_z > fminf(dl_far, dl_far_prop) || (x + hx) * 240.0f > 1800.0f * near_z || (y + hy) * 240.0f > 1800.0f * near_z) {
+    if (far_z > farthest || (x + hx) * 240.0f > 1800.0f * near_z || (y + hy) * 240.0f > 1800.0f * near_z) {
         return 0;
     }
+    nr_far_depth = near_z;
     return near_z > dl_lod2_dist ? 2 : 1;
 }
-/* one cell of a big model: 1 = done (drawn with one call, or not visible), 0 = part by part */
+/* one cell of a big model past the first distance level: 1 = done (drawn with one call, or not visible), 0 = part by part */
 static int nr_draw_group(NrMesh *m, struct NrGroup *g, const f32 mv[3][4], f32 k)
 {
     f32 lo[3], hi[3];
@@ -330,62 +295,11 @@ static int nr_draw_group(NrMesh *m, struct NrGroup *g, const f32 mv[3][4], f32 k
     nr_level_tris[level] += g->tris[level];
     if (csh_recording) {
         for (u32 q = g->first; q < g->first + g->n; q++) {
-            u32 i = m->order ? m->order[q] : q;
-            csh_part(m, i, m->draw[NR_LEVELS * i + level], 0);
+            u32 i = part_at(m, q);
+            csh_part(m, i, level, m->draw[NR_LEVELS * i + level], 0);
         }
     }
     nr_far_groups++;
-    return 1;
-}
-
-static __attribute__((noinline)) int nr_submit_packet(NrMesh *m, f32 k)
-{
-    if (m->dyn || m->dxt || m->crown || !m->box.nv || m->np < 4 || m->np > 128 || projection_type != 0 ||
-        (gx_dbg & (0x400 | 0x40000)) || nr_clipbox_mode == 2 || nr_clipbox_mode == 4) {
-        return 0;
-    }
-    int level = nr_packet_level(m, k);
-    if (level < 0) {
-        return 0;
-    }
-
-    if (nr_packet_mode == 2) {
-        f32 guard[5][4];
-        nr_guard_planes(guard);
-        for (u32 i = 0; i < m->np; ++i) {
-            if (!m->ent[i]) {
-                continue;
-            }
-            const GeometryHeader *h = m->ent[i]->h;
-            f32 lo[3], hi[3], depth;
-            for (int a = 0; a < 3; ++a) {
-                lo[a] = h->bmin[a] * k;
-                hi[a] = h->bmax[a] * k;
-            }
-            int outside = box_test(lo, hi, h->small & 1, &depth);
-            int part_level = depth <= dl_lod_dist ? 0 : depth <= dl_lod2_dist ? 1 : 2;
-            if (outside || part_level != level || (m->sfrag[i] && nr_clipbox_corners(h, k, guard))) {
-                if (nr_packet_bad++ == 0) {
-                    glue_log("nr packet mismatch: frame %u part %u\n", stat_frames, i);
-                }
-                return 0;
-            }
-        }
-    }
-
-    if (!nr_packet_build(m, level)) {
-        return 0;
-    }
-    m->packet_seen = geometry_stamp(level);
-    sceGuCallList(m->packet[level].list);
-    u32 parts = m->packet[level].parts, tris = m->packet[level].tris;
-    nr_draw_level_parts[level] += parts;
-    nr_level_draws[level] += parts;
-    nr_level_tris[level] += tris;
-    nr_level_own_parts[level] += m->packet[level].own;
-    stat_tris += tris;
-    ++nr_packet_hits;
-    nr_packet_parts += parts;
     return 1;
 }
 
@@ -474,46 +388,172 @@ static NR_COLD void nr_dump_hidden(const f32 lo[3], const f32 hi[3]) /* trisdump
     }
     glue_log("thide c %.0f %.0f %.0f h %.0f %.0f %.0f\n", c[0], c[1], c[2], h[0], h[1], h[2]);
 }
-static inline __attribute__((always_inline)) int nr_submit_rigid(NrMesh *m, const f32 mv[3][4], f32 depth, f32 k)
+/* what the parts of one rigid draw share */
+typedef struct {
+    f32 scale;     /* model units to game units */
+    int level;     /* one distance version for all parts, or -1: each by its own distance */
+    int clip;      /* large parts go through the guard-band clipper */
+    u32 last_state; /* state_id the GE has; ~0: unknown */
+} RigidDraw;
+
+/* trisdump.txt: a part that is drawn */
+static NR_COLD void nr_dump_part(const NrMesh *m, u32 i, int level, f32 k)
+{
+    f32 c[3], h[3];
+    const s16 *lo = m->np > 1 && m->pbox && !m->dyn ? part_box(m, i)->bmin : m->box.bmin, *hi = lo + 3;
+    for (int r = 0; r < 3; r++) {
+        c[r] = nr_occ_pm[r][3];
+        h[r] = 0.0f;
+        for (int x = 0; x < 3; x++) {
+            c[r] += nr_occ_pm[r][x] * (lo[x] + hi[x]) * 0.5f * k;
+            h[r] += fabsf(nr_occ_pm[r][x]) * (hi[x] - lo[x]) * 0.5f * k;
+        }
+    }
+    glue_log("tpart %08x %u lv %d tris %u cells %u occ %d blend %d c %.0f %.0f %.0f h %.0f %.0f %.0f\n", m->k2, i, level,
+             m->ptri[NR_LEVELS * i + level], m->ent[i]->nck, nr_occ_v != 0, model_state_blend, c[0], c[1], c[2], h[0], h[1], h[2]);
+}
+
+/* Part i, nearest corner at view depth `depth`. view: its box test, 0 = not tested yet */
+static inline __attribute__((always_inline)) void nr_draw_part(NrMesh *m, u32 i, f32 depth, const BoxView *view, RigidDraw *draw)
+{
+    const GeometryEntry *e = m->ent[i];
+    if (!e) {
+        return;
+    }
+    int level = draw->level >= 0 ? draw->level
+                : projection_type != 0 || depth <= dl_lod_dist ? 0
+                : depth > dl_lod2_dist ? 2 : 1;
+    if (NR_DUMPING && nr_occ_pm) {
+        nr_dump_part(m, i, level, draw->scale);
+    }
+    nr_draw_level_parts[level]++;
+    gu_state_end = gu_list->current;
+    if (__builtin_expect(nr_nostatic == 1, 0)) {
+        return;
+    }
+    const void *clip_state = draw->clip ? m->sfrag[i] : NULL;
+    if (clip_state) {
+        BoxView own;
+        if (!view) {
+            box_view_boxes(e->h->bmin, 0, 1, &own);
+            view = &own;
+        }
+        int done = (near_pass_drawing || box_needs_clip(view)) && nr_clip_part(m, i, clip_state, e, level, draw->scale, view);
+        if (!done && level == 0 && e->nck && (nr_occ_v || (fog_ramp_on() && -view->farthest > fog_ge_end))) {
+            done = nr_occl_cells(m, i, e, draw->scale);
+        }
+        if (done) {
+            draw->last_state = ~0u; /* its lists have their own state */
+            if (csh_recording) {
+                csh_part_since(m, i, level);
+            }
+            ge_mark_kind(1);
+            return;
+        }
+    }
+    if (__builtin_expect(nr_nostatic == 2, 0)) {
+        return;
+    }
+    if (m->pbox) {
+        part_box(m, i)->seen = geometry_stamp(level);
+    }
+    u32 list = NR_LEVELS * i + level;
+    if (draw->last_state == m->state_id[i]) {
+        sceGuCallList(m->draw[list]);
+    } else {
+        nr_state_call(m->frag[list]);
+    }
+    draw->last_state = m->state_id[i];
+    if (csh_recording) {
+        csh_part(m, i, level, m->draw[list], 0);
+    }
+    stat_tris += m->ptri[list];
+    nr_level_draws[level]++;
+    nr_level_tris[level] += m->ptri[list];
+    if (level && m->frag[list] != m->frag[list - 1]) {
+        nr_level_own_parts[level]++;
+    }
+}
+
+/* the parts first .. end (draw order) of a perspective model, those out of view left out */
+static void nr_draw_visible_parts(NrMesh *m, u32 first, u32 end, RigidDraw *draw)
+{
+    BoxView views[BOX_RUN];
+    while (first < end) {
+        u32 from = first, n = box_view_visible(m, &first, end, views), hidden = first - from - n;
+        for (u32 j = 0; j < n; j++) {
+            const BoxView *view = &views[j];
+            const struct NrPBox *b = part_box(m, view->part);
+            f32 depth = -view->nearest;
+            if (b->skip || nr_phase_skips(m, view->part)) {
+                continue;
+            }
+            if (b->small && depth > dl_far_prop + 0.01f) {
+                hidden++;
+                continue;
+            }
+            if (nr_occ_v) {
+                f32 lo[3], hi[3];
+                for (int a = 0; a < 3; a++) {
+                    lo[a] = b->bmin[a] * draw->scale;
+                    hi[a] = b->bmax[a] * draw->scale;
+                }
+                if (re4_occl_scenery_hidden(nr_occ_v, nr_occ_pm, lo, hi)) {
+                    hidden++;
+                    nr_occl_parts++;
+                    if (__builtin_expect(nr_dumping(), 0)) {
+                        nr_dump_hidden(lo, hi);
+                    }
+                    continue;
+                }
+            }
+            nr_draw_part(m, view->part, depth, view, draw);
+        }
+        stat_culled += hidden;
+        nr_draw_level_parts[3] += hidden;
+    }
+}
+
+/* the same for a model with cells (NrGroup): a cell out of view is one test, a far one also one call */
+static void nr_draw_cells(NrMesh *m, const f32 mv[3][4], RigidDraw *draw)
+{
+    BoxView views[BOX_RUN];
+    for (u32 c = 0; c < m->ngrp; c++) {
+        struct NrGroup *g = &m->grp[c];
+        if (c % BOX_RUN == 0) {
+            box_view_boxes(g->bmin, sizeof *g, m->ngrp - c < BOX_RUN ? m->ngrp - c : BOX_RUN, views);
+        }
+        const BoxView *view = &views[c % BOX_RUN];
+        if (nr_part_phase && m->pbox[g->first].cutout != (nr_part_phase == 2)) {
+            continue;
+        }
+        if (box_out_of_view(view, 0)) {
+            stat_culled += g->n;
+            nr_draw_level_parts[3] += g->n;
+        } else if (-view->nearest > dl_lod_dist && nr_draw_group(m, g, mv, draw->scale)) {
+            draw->last_state = ~0u;
+        } else {
+            nr_draw_visible_parts(m, g->first, g->first + g->n, draw);
+        }
+    }
+}
+
+/* Draws the parts of a rigid mesh. Returns the crown's distance version, -1 = no crown. */
+static int nr_submit_rigid(NrMesh *m, const f32 mv[3][4], f32 depth, f32 k)
 {
     /* hybrid far level (hybrid.py): the far lists hold only the thick triangles, the twigs are the crown billboard. One
      * level for the whole model (by its nearest corner) so crown and parts agree; no baked view near the camera: the
      * near lists (twigs) */
-    if (__builtin_expect(nr_packet_mode != 0, 0) && nr_submit_packet(m, k)) {
-        return -1;
-    }
-    int cr = -1;
+    int crown = -1;
     if (m->crown && projection_type == 0 && !m->dyn && depth > dl_lod_dist) {
         if (nr_billboard_pick_view(m->crown, mv)) {
-            cr = depth > dl_lod2_dist ? 2 : 1;
+            crown = depth > dl_lod2_dist ? 2 : 1;
         } else {
-            cr = 0;
+            crown = 0;
             nr_crown_near_draws++;
         }
     } else if (m->crown) {
-        cr = 0;
-    }
-    int test_box = m->np > 1 && !m->dyn;
-    u32 box_mask = 63;
-    if (test_box && m->box.nv) { /* only the frustum planes the whole model box straddles */
-        f32 lo[3], hi[3];
-        for (int a = 0; a < 3; ++a) {
-            lo[a] = m->box.bmin[a] * k;
-            hi[a] = m->box.bmax[a] * k;
-        }
-        box_mask = box_need_mask(lo, hi);
-        nr_clip_mask_parts[0] += m->np;
-        nr_clip_mask_parts[1] += m->np * __builtin_popcount(~box_mask & 63);
-    }
-    int test_guard = projection_type == 0 && !(gx_dbg & 0x40000);
-    /* Each eligible part shares this draw's model matrix and projection. */
-    int guard_mask = -1;
-    f32 planes[5][4];
-    u32 last_state = ~0u;
-    u32 last_clip_state = ~0u;
-    const struct NrPBox *pb = m->pbox;
-    if (!pb) {
-        test_box = 0; /* (allocation failed: draw every part) */
+        crown = 0;
     }
     if (nr_occ_v && m->box.nv) { /* the whole model behind the occluders (models of one part have no other test) */
         f32 lo[3], hi[3];
@@ -529,122 +569,35 @@ static inline __attribute__((always_inline)) int nr_submit_rigid(NrMesh *m, cons
             return 0;
         }
     }
-    int grouped = m->grp && test_box && !nr_far_off && projection_type == 0 && cr < 0 && !nr_nostatic && !near_pass_drawing &&
-                  !nr_dumping() && !(gx_dbg & (0x400 | 0x40000));
-    const struct NrGroup *next_group = m->grp;
-    for (u32 q = 0; q < m->np; q++) {
-        if (grouped && next_group < m->grp + m->ngrp && next_group->first == q) {
-            struct NrGroup *g = &m->grp[next_group++ - m->grp];
-            if (nr_draw_group(m, g, mv, k)) {
-                q += g->n - 1u;
-                last_state = last_clip_state = ~0u;
-                continue;
-            }
-        }
-        u32 i = m->order ? m->order[q] : q;
-        f32 pd = depth;
-        if (test_box) {
-            const struct NrPBox *b = &pb[i];
-            if (b->skip) {
-                continue;
-            }
-            f32 lo[3], hi[3];
-            for (int axis = 0; axis < 3; ++axis) {
-                lo[axis] = b->bmin[axis] * k;
-                hi[axis] = b->bmax[axis] * k;
-            }
-            if (box_test_mask(lo, hi, b->small, &pd, box_mask)) {
-                stat_culled++;
-                nr_draw_level_parts[3]++;
-                continue;
-            }
-            if (nr_occ_v && re4_occl_scenery_hidden(nr_occ_v, nr_occ_pm, lo, hi)) {
-                stat_culled++;
-                nr_occl_parts++;
-                if (__builtin_expect(nr_dumping(), 0)) {
-                    nr_dump_hidden(lo, hi);
-                }
-                continue;
-            }
-        }
-        const GeometryEntry *e = m->ent[i];
-        if (!e) {
-            continue;
-        }
-        int pf = cr >= 0 ? cr : projection_type != 0 || pd <= dl_lod_dist ? 0 : pd > dl_lod2_dist ? 2 : 1;
-        if (__builtin_expect(nr_dump_tris_frame && stat_frames == nr_dump_tris_frame, 0) && nr_occ_pm) { /* trisdump.txt */
-            const struct NrPBox *b = test_box ? &pb[i] : 0;
-            f32 c[3], h[3];
-            for (int r = 0; r < 3; r++) {
-                c[r] = nr_occ_pm[r][3];
-                h[r] = 0.0f;
-                for (int x = 0; x < 3; x++) {
-                    f32 l = (b ? b->bmin[x] : m->box.bmin[x]) * k, u = (b ? b->bmax[x] : m->box.bmax[x]) * k;
-                    c[r] += nr_occ_pm[r][x] * (l + u) * 0.5f;
-                    h[r] += fabsf(nr_occ_pm[r][x]) * (u - l) * 0.5f;
-                }
-            }
-            glue_log("tpart %08x %u lv %d tris %u cells %u occ %d blend %d guard %d c %.0f %.0f %.0f h %.0f %.0f %.0f\n", m->k2, i, pf,
-                     m->ptri[NR_LEVELS * i + pf], e->nck, nr_occ_v != 0, model_state_blend, guard_mask, c[0], c[1], c[2], h[0], h[1], h[2]);
-        }
-        nr_draw_level_parts[pf]++;
-        gu_state_end = gu_list->current;
-        if (__builtin_expect(nr_nostatic == 1, 0)) {
-            continue;
-        }
-        const void *clip_state = test_guard ? m->sfrag[i] : NULL;
-        if (clip_state && (guard_mask || near_pass_drawing || nr_clipbox_mode == 4)) {
-            int reuse_clip_state = nr_clip_state_reuse && last_clip_state == m->state_id[i];
-            if (nr_clip_part(m, i, clip_state, e, pf, k, planes, &guard_mask, !reuse_clip_state)) {
-                if (reuse_clip_state) {
-                    nr_clip_state_saved++;
-                }
-                last_clip_state = m->state_id[i];
-                // The clip sublist has its own vertex/index commands. Do not let its
-                // state id suppress the next normal fragment's setup.
-                last_state = ~0u;
-                if (csh_recording) {
-                    csh_part_since(m, i);
-                }
-                ge_mark_kind(1);
-                continue;
-            }
-            // A failed clip attempt may fall through to a normal fragment. Keep the two
-            // state domains separate even when the clipper emitted no draw.
-            last_clip_state = ~0u;
-            last_state = ~0u;
-        }
-        if (__builtin_expect(nr_nostatic == 2, 0)) {
-            continue;
-        }
-        last_clip_state = ~0u;
-        if ((nr_occ_v || box_mask & 32) && pf == 0 && e->nck && nr_occl_cells(m, i, e, k)) {
-            if (csh_recording) {
-                csh_part_since(m, i);
-            }
-            last_state = ~0u;
-            continue;
-        }
-        if (m->pbox) {
-            m->pbox[i].seen = geometry_stamp(pf);
-        }
-        if (last_state == m->state_id[i]) {
-            sceGuCallList(m->draw[NR_LEVELS * i + pf]);
-        } else {
-            nr_state_call(m->frag[NR_LEVELS * i + pf]);
-        }
-        last_state = m->state_id[i];
-        if (csh_recording) {
-            csh_part(m, i, m->draw[NR_LEVELS * i + pf], 0);
-        }
-        stat_tris += m->ptri[NR_LEVELS * i + pf];
-        nr_level_draws[pf]++;
-        nr_level_tris[pf] += m->ptri[NR_LEVELS * i + pf];
-        if (pf && m->frag[NR_LEVELS * i + pf] != m->frag[NR_LEVELS * i + pf - 1]) {
-            nr_level_own_parts[pf]++;
-        }
+    int perspective = projection_type == 0 && !(gx_dbg & 0x400);
+    RigidDraw draw = {k, crown, perspective && !(gx_dbg & 0x40000), ~0u};
+    if (perspective) { /* the parts share this draw's model matrix and projection */
+        view_planes_set(k);
     }
-    return cr;
+    if (!perspective || m->np < 2 || m->dyn || !m->pbox) { /* one part: nr_cull has tested the model */
+        for (u32 q = 0; q < m->np; q++) {
+            f32 part_depth = depth;
+            u32 i = part_at(m, q);
+            if (nr_phase_skips(m, i)) {
+                continue;
+            }
+            if (!perspective && m->np > 1 && !m->dyn && m->pbox) {
+                const struct NrPBox *b = part_box(m, i);
+                f32 lo[3], hi[3];
+                for (int a = 0; a < 3; a++) {
+                    lo[a] = b->bmin[a] * k;
+                    hi[a] = b->bmax[a] * k;
+                }
+                box_test(lo, hi, b->small, &part_depth);
+            }
+            nr_draw_part(m, i, part_depth, 0, &draw);
+        }
+    } else if (m->grp && !nr_far_off && crown < 0 && !nr_nostatic && !near_pass_drawing && !nr_dumping() && draw.clip) {
+        nr_draw_cells(m, mv, &draw);
+    } else {
+        nr_draw_visible_parts(m, m->place && nr_part_phase == 2 ? m->nsolid : 0, m->place && nr_part_phase == 1 ? m->nsolid : m->np, &draw);
+    }
+    return crown;
 }
 
 static int nr_draw_run(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4], const void *d, const void *tpl,
@@ -692,6 +645,12 @@ static int nr_draw_run(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4]
     GXSetCurrentMtx(0);
     int bb_ok = !pal && m->bb && projection_type == 0 && !m->dyn;
     int bb_far = bb_ok && nr_billboard_is_far(m, mv, nr_culled_depth);
+    if (bb_far && nr_part_phase == 1) { /* the picture is a cut-out */
+        if (scope) {
+            glue_scope_end(SCOPE_NATIVE_DRAW);
+        }
+        return 1;
+    }
     if (bb_far && nr_billboard_density_drop_instance(m, pm)) {
         nr_billboard_density_drop++;
         nr_instances++;
@@ -751,7 +710,7 @@ static int nr_draw_run(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4]
         ge_diff_bad = 1;
         ge_ambient = 0x12345678u;
     } else {
-        vcol = nr_setup_lighting(m, color, s, dbl, pal, depth);
+        vcol = nr_setup_lighting(m, pm, color, s, dbl, pal, depth);
     }
     u32 t0 = stat_tris;
     memset(nr_draw_level_parts, 0, sizeof nr_draw_level_parts);
@@ -766,11 +725,11 @@ static int nr_draw_run(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4]
         nr_submit_skin(m, pal, far);
     } else {
         /* occlusion (occl.c): placed models, not effects */
-        nr_occ_v = !m->dyn && projection_type == 0 ? v : 0;
+        nr_occ_v = !m->dyn && projection_type == 0 && re4_occl_scenery_on() ? v : 0;
         nr_occ_pm = pm;
         int cr = nr_submit_rigid(m, mv, depth, k);
         nr_occ_v = 0;
-        if (cr > 0) { /* nr_billboard_best_view: the view nr_billboard_pick_view picked above */
+        if (cr > 0 && nr_part_phase != 1) { /* nr_billboard_best_view: the view nr_billboard_pick_view picked above */
             if (nr_color_material_on) {
                 sceGuColorMaterial(0);
                 nr_color_material_on = 0;
@@ -788,6 +747,9 @@ static int nr_draw_run(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4]
     if (nr_color_material_on) {
         sceGuColorMaterial(0);
         nr_color_material_on = 0;
+    }
+    if (scenery_lights_used) {
+        scenery_lights_clear();
     }
     sceGuDisable(GU_ALPHA_TEST);
     nr_forget();
@@ -810,29 +772,11 @@ static int nr_draw_run(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4]
     }
     return 1;
 }
-/* 1 = a character or a small rigid model (weapon) inside near_plane_min (gx.c near_pass_on); only characters ask for
- * the mode
- */
-static int nr_near_model(const NrMesh *m, const f32 mv[3][4], int skin)
+/* a character inside near_plane_min (renderer_state.inl near_pass_on)? By the root's depth: the head and arms reach ~450 towards
+ * the camera. Rigid parts: near_triangles (guard_band_clipper.inl) */
+static int nr_near_character(const f32 mv[3][4], f32 depth)
 {
-    /* the root's depth; the head and arms reach ~450 towards the camera */
-    if (skin) {
-        if (nr_culled_depth < -450.0f || fabsf(mv[0][3]) > 1000.0f) {
-            return 0;
-        }
-        near_pass_wanted = 1;
-        return 1;
-    }
-    if (nr_culled_depth >= near_plane_min) {
-        return 0;
-    }
-    f32 k = power_of_two(-m->frac);
-    for (int a = 0; a < 3; a++) {
-        if ((m->box.bmax[a] - m->box.bmin[a]) * k > 1500.0f) {
-            return 0;
-        }
-    }
-    return 1;
+    return depth >= -450.0f && depth < near_plane_min + 450.0f && fabsf(mv[0][3]) <= 1000.0f;
 }
 static void sun_shadow_record(NrMesh *m, const f32 pm[3][4], const f32 mv[3][4]); /* sun_shadows.inl */
 int nr_draw(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4], const void *d, const void *tpl, const void *atpl,
@@ -840,22 +784,18 @@ int nr_draw(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4], const voi
 {
     NrMesh *m = nr_culled_mesh;
     f32 depth = nr_culled_depth;
-    int twice = m && depth < near_plane_min + 450.0f && projection_type == 0 && nr_near_model(m, mv, pal || m->dyn) &&
-                near_pass_on;
     near_scenery_hit = 0;
-    if (!pal && m && model_state_blend == 0) {
+    if (!pal && m && model_state_blend == 0 && nr_part_phase != 2) {
         csh_model(m, pm, mv);
     }
     int r = nr_draw_run(v, pm, mv, d, tpl, atpl, color, scale, pal);
     csh_model_end();
-    if (near_scenery_hit && m && !pal) {
-        near_pass_wanted = 1;
-        twice = near_pass_on;
-    }
-    if (!pal && model_state_blend == 0) {
+    int near = near_scenery_hit || (m && (pal || m->dyn) && projection_type == 0 && nr_near_character(mv, depth));
+    near_pass_wanted |= near;
+    if (!pal && model_state_blend == 0 && nr_part_phase != 2) {
         sun_shadow_record(m, pm, mv);
     }
-    if (__builtin_expect(twice, 0)) {
+    if (__builtin_expect(near && near_pass_on, 0)) {
         nr_cull_put(m, depth);
         near_pass_drawing = proj_dirty = 1;
         stat_near_draws++;
@@ -873,7 +813,7 @@ int nr_draw(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4], const voi
  * edges of alpha-tested parts depend on it). nofar.txt: off.
  * nr_far_level, pass A (trans.cpp ModelBatchAdd): 0 = not such a model (normal path), -1 = not visible, else the level for
  * nr_draw_far in pass D. */
-int nr_far_level(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4], void *mesh)
+int nr_far_level(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4], void *mesh, f32 *depth)
 {
     NrMesh *m = mesh;
     if (nr_far_off || !(m->col & 2) || m->skin || m->dyn || m->crown || m->bb || !m->box.nv || m->np > 128 ||
@@ -891,19 +831,20 @@ int nr_far_level(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4], void
         nr_far_culled += level < 0;
         return level;
     }
-    if (re4_occl_scenery_hidden(v, pm, lo, hi)) {
+    if (re4_occl_scenery_on() && re4_occl_scenery_hidden(v, pm, lo, hi)) {
         nr_far_culled++;
         return -1;
     }
     if (!m->vc) {
         nr_first_draw(m);
     }
+    *depth = nr_far_depth;
     return nr_packet_build(m, level) ? level : 0;
 }
 void nr_draw_far(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4], void *mesh, u32 color, int cull, int level)
 {
     static const u32 *run_end; /* the GE list right after the last model here: its state still stands */
-    static int run_cull;
+    static int run_cull, run_baked;
     NrMesh *m = mesh;
     frame_begin();
     imm_leave();
@@ -924,7 +865,12 @@ void nr_draw_far(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4], void
         ge_lighting_on = -1;
         ge_ambient = 0x12345678u;
         ge_diff_bad = 1;
-        nr_baked_lighting(color);
+        nr_baked_lighting(color, 0);
+        ge_tex_modulate();
+        run_baked = nr_color_material_on;
+    } else if (run_baked) { /* switched off after the model before: without it the baked colours are ignored */
+        sceGuColorMaterial(GU_AMBIENT);
+        nr_color_material_on = 1;
     }
     ge_clut_pre();
     nr_dxt_bound = 0;
@@ -937,7 +883,7 @@ void nr_draw_far(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4], void
     if (csh_model(m, pm, mv)) {
         for (u32 i = 0; i < m->np; i++) {
             if (m->ent[i]) {
-                csh_part(m, i, m->draw[NR_LEVELS * i + level], 0);
+                csh_part(m, i, level, m->draw[NR_LEVELS * i + level], 0);
             }
         }
         csh_model_end();

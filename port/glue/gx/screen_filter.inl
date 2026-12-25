@@ -9,6 +9,43 @@ static int nr_light_probe; /* gx/model_renderer.inl (tentative definition: gx/mo
  * x 2^(level - 1). No frame copies here: at a still image the glow is a steady gain (copy = in / (1 - rate)), so both
  * fold into out = m x (in - sub): one subtract and one or two multiply sprites. shortcut: no blur softness, darks below
  * the bias get a little darker (GC clamps); upgrade with a half-size copy if a scene needs the soft glow. */
+/* filter00's spread (effect 0x45, 2026-12-25): the PS2 (0x20d520) lays last frame's half-size copy, taken before the
+ * contrast, over the frame: x colour / 128, added (type 1) or blended (type 0) with alpha / 256 (the effect hands over
+ * half its alpha, 0x2932e4), enlarged by pow around a point. The copy holds the earlier spreads too, so on a still
+ * image it is a gain that grows frame by frame: gain' = keep + step x gain. It goes into the contrast's curve, per
+ * channel. shortcut: the picture's movement between two frames and the growing zoom are lost; keep a real copy if one
+ * shows. */
+static struct {
+    int on;
+    f32 gain[3], cx, cy, pow;
+} spread = {0, {1, 1, 1}, 0, 0, 0};
+static f32 clamp01(f32 v) { return v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v; }
+void glue_spread(int on, int r, int g, int b, int rate, int lerp, f32 cx, f32 cy, f32 pow)
+{
+    const int col[3] = {r, g, b};
+    f32 a = (f32)(rate >> 1) / 128.0f;
+    spread.on = 0;
+    for (int i = 0; i < 3; i++) {
+        f32 v = on ? (lerp ? 1.0f - a : 1.0f) + a * (f32)col[i] / 128.0f * spread.gain[i] : 1.0f;
+        spread.gain[i] = v > 255.0f ? 255.0f : v;
+        spread.on |= v > 1.002f;
+    }
+    spread.cx = clamp01(cx);
+    spread.cy = clamp01(cy);
+    spread.pow = spread.on ? pow : 0.0f;
+}
+/* The contrast's gain as the PS2 has it (0x20d8c8, 2026-12-25): level 1 min(p, 128) / 512, level 2 min(p, 128) / 256,
+ * level 3 min(p + 128, 255) / 256, with p = 0.64 x the LIT's value: where the PS2 scales it is not found, but the
+ * pictures of the rooms with 90, 100, 130, 200 (GS dump) and 255 all say so. The converter stores 0.32 x the LIT's
+ * value. */
+static f32 contrast_gain(int level, int pow)
+{
+    int p = 2 * pow, c = p > 128 ? 128 : p;
+    return level == 1   ? (f32)c / 512.0f
+           : level == 2 ? (f32)c / 256.0f
+           : level == 3 ? (f32)(p > 127 ? 255 : p + 128) / 256.0f
+                        : 0.0f;
+}
 static int draw_contrast_filter(f32 k, int bias, f32 g, int power);
 void glue_filter(int glow, int rate, int power, int level, int pow, int bias)
 {
@@ -16,8 +53,7 @@ void glue_filter(int glow, int rate, int power, int level, int pow, int bias)
     if (nr_light_probe == 4 || nr_draw_id_on) {
         return; /* probe: filter off */
     }
-    f32 r = glow ? (f32)glow * (f32)rate / 255.0f : 0.0f,
-        k = level >= 1 && level <= 3 ? (f32)pow / 255.0f * (f32)(1 << (level - 1)) : 0.0f;
+    f32 r = glow ? (f32)glow * (f32)rate / 255.0f : 0.0f, k = contrast_gain(level, pow);
     /* the contrast clamps like GX's TEV and the GS (only what is above the bias gains); the m / off fold below
      * pushed darks under the bias to black (PS2 r200: level 2, bias 49: all under ~25 black). Now a half-size copy */
     if (r > 0.9f) {
@@ -25,7 +61,8 @@ void glue_filter(int glow, int rate, int power, int level, int pow, int bias)
     }
     /* soft (half-size copy) contrast and adding glow; a subtracting glow (type 3) stays in the fold below */
     f32 g = glow > 0 ? r / (1.0f - r) : 0.0f;
-    if ((k > 0.002f || g > 0.002f) && !(re4_r2off & 0x40000000u) && draw_contrast_filter(k, bias, g, power)) {
+    if ((k > 0.002f || g > 0.002f || spread.on) && !(re4_r2off & 0x40000000u) &&
+        draw_contrast_filter(k, bias, g, power)) {
         k = 0.0f;
         if (glow > 0) {
             r = 0.0f;

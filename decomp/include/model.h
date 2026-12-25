@@ -460,6 +460,9 @@ public:
     // `n` consecutive free works linked through pNext (the sequential parts list cModel::be_flag
     // bit13 marks), NULL when no run is free.
     cParts* createSequential(u32 n);
+    void destroyChain(cParts* p);   // p and the parts after it in its model
+private:
+    void unlinkEmpty();
 };
 extern cPartsMgr PartsMgr;
 

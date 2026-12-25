@@ -447,8 +447,9 @@ void ItemExamine::idSet()
                     base2 = 0xC1;
                     break;
                 }
+                int infinite = val == INFINITE_CHARGE;
                 for (j = 0; j < 3; j++) {
-                    d[j] = val % 10;
+                    d[j] = infinite ? 13 : val % 10;
                     val /= 10;
                 }
                 started = 0;

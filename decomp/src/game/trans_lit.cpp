@@ -149,6 +149,8 @@ static void natLightBaked(cModel* pMod, const u8* bk, NatLight* lo, u32* pmask, 
     *pamb = amb; *pself = 0;
 }
 
+int LightFlicker(const Vec* pos);   // light.cpp
+
 static void natLightCompute(cModel* pMod, u32* pmask, GXColor* pamb, GXColor* pmat, int* pself)
 {
     NatLight* lo = glue_nat_lights();
@@ -312,6 +314,11 @@ static void natLightCompute(cModel* pMod, u32* pmask, GXColor* pamb, GXColor* pm
         amb.r += pMod->AddAmb_r;
         amb.g += pMod->AddAmb_g;
         amb.b += pMod->AddAmb_b;
+    }
+    if (int v = LightFlicker(&obj_pos)) {
+        amb.r = amb.r + v > 255 ? 255 : amb.r + v;
+        amb.g = amb.g + v > 255 ? 255 : amb.g + v;
+        amb.b = amb.b + v > 255 ? 255 : amb.b + v;
     }
     *pamb = amb; *pself = 0;
 }

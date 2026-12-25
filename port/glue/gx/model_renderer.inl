@@ -44,18 +44,23 @@ typedef struct NrMesh {
     u32 *billboard_state[2]; /* texture lists for the mesh billboard and crown */
     u32 billboard_tris;      /* far LOD triangles behind a whole-model billboard */
     u32 k2;                  /* model content key (trisdump.txt) */
+    u32 content;             /* nr_content_key when it was built */
+    u8 rewritten;            /* a load wrote over the model or its textures: compare `content` before the next use */
     /* a part binds a DXT texture: the next CLUT load needs ge_clut_pre (nr_state_call) */
     u8 dxt;
-    /* rigid: the part boxes packed in one array: the part loop read them through m->ent[i]->h, two dependent
-     * cache misses per part (device cpusamp: those two loads ~0.5 ms a frame in r101). skip = no entry (ent[i] NULL) */
+    u8 cut; /* a part is alpha-tested: drawn after the solid models (trans.cpp nb_order) */
+    u8 solid; /* a part is not */
+    /* rigid: the part boxes in draw order, the only thing read for a part out of view */
     struct NrPBox {
         s16 bmin[3], bmax[3];
-        u8 small, skip, cutout; /* cutout: alpha-tested part */
+        u16 part;
         u8 seen; /* geometry_stamp of the last draw from its list */
+        u8 small : 1, skip : 1, cutout : 1; /* skip: no entry (ent[] NULL); cutout: alpha-tested */
     } *pbox;
     /* rigid, NR_GROUP_MIN parts or more: draw order (solid parts by NR_GROUP_CELL cell, then the cut-out ones) and one box
-     * and call list per cell, so a far cell is one test and one call (nr_submit_rigid) */
-    u16 *order;
+     * and call list per cell, so a far cell is one test and one call (nr_submit_rigid). place: a part's index in pbox;
+     * 0 = the parts' own order */
+    u16 *place;
     struct NrGroup {
         s16 bmin[3], bmax[3];
         u16 first, n;
@@ -63,12 +68,25 @@ typedef struct NrMesh {
         u32 *list[3];
         u32 tris[3];
     } *grp;
-    u16 ngrp;
+    u16 ngrp, nsolid; /* nsolid: with `place`, the cut-out parts begin there in draw order */
     /* sun shadows (sun_shadows.inl): part indices, receivers (flat) first then casters, built on first use */
     u16 *sunp, sun_nr, sun_nc;
+    /* character shadows (character_shadows.inl csh_floor): per part, near and far, its triangles that face up; on first use */
+    struct NrFloor {
+        u16 *ix; /* kind 3: their vertices */
+        u16 ni;
+        u8 kind; /* 0 not looked at, 1 all, 2 none, 3 some */
+    } *floor;
     u8 *resident; /* per part and level: its vertices are in eDRAM (geometry_residency.inl) */
     u8 packet_seen;
 } NrMesh;
+static inline struct NrPBox *part_box(const NrMesh *m, u32 part) { return &m->pbox[m->place ? m->place[part] : part]; }
+/* nr_draw draws 0 = all parts, 1 = the solid ones, 2 = the alpha-tested ones: a run of models draws all its solid parts
+ * first, so that no wire or leaf blends its soft edge with a picture still empty behind it (trans.cpp nb_order) */
+int nr_part_phase;
+static inline int nr_phase_skips(const NrMesh *m, u32 part) { return nr_part_phase && m->pbox && part_box(m, part)->cutout != (nr_part_phase == 2); }
+/* the q-th part in draw order */
+static inline u32 part_at(const NrMesh *m, u32 q) { return m->pbox ? m->pbox[q].part : q; }
 
 /* (r50d candle glow in wrong colours, PSP only): the DXT -> CLUT reset (gx.c ge_clut_pre) was recorded into a fragment
  * only when a DXT texture happened to be bound_textures while recording; replayed in another order it was missing. Now
@@ -81,6 +99,9 @@ static inline void nr_state_call(const void *list)
     ge_clut_pre();
     sceGuCallList(list);
     ge_tex_dxt = nr_dxt_bound;
+    if (__builtin_expect(target_shown >= 0, 0)) {
+        target_bind();
+    }
     gu_state_end = gu_list->current;
 }
 
@@ -102,9 +123,6 @@ static int nr_nodraw;
 static u32 nr_clip_parts, nr_clip_tris, nr_clip_new, nr_clip_verts, nr_clip_idx;
 /* cliptab.py cells per log period: drawn whole, clipped, skipped */
 static u32 nr_cells_inside, nr_cells_clipped, nr_cells_outside;
-static u32 nr_clip_state_saved;
-/* nrclipstate.txt: skip repeated exact texture-state lists in clipped part runs */
-static int nr_clip_state_reuse;
 
 /* crowns: meshes with one; per 120 frames: drawn, far instances without a fitting view (full mesh) */
 static u32 nr_crown_count, nr_crown_draws, nr_crown_near_draws;
@@ -114,19 +132,13 @@ static u32 nr_billboard_count, nr_billboard_bytes, nr_billboard_draws, nr_billbo
     nr_billboard_queue_runs;
 static u32 nr_billboard_density_keep = 100, nr_billboard_density_drop;
 #define NR_LEVELS 3 /* fragment levels per rigid part: near, far, far2 */
-/* 0 corners, 1 support, 2 verify support, 3 mesh mask, 4 verify mesh mask */
-static int nr_clipbox_mode = 1;
-static u32 nr_clipbox_compared, nr_clipbox_bad;
 /* level probe (per 120 frames): draws, triangles, draws whose level has its own fragment */
 static u32 nr_level_draws[NR_LEVELS], nr_level_tris[NR_LEVELS], nr_level_own_parts[NR_LEVELS];
-static int nr_packet_mode;
 /* nr_draw_far: off (nofar.txt); per log period: models drawn / culled there */
 static int nr_far_off;
 static u32 nr_far_models, nr_far_culled, nr_far_groups;
 static u32 nr_billboard_fast_frame = ~0u, nr_billboard_texlist_frame = ~0u;
-static u32 nr_packet_bytes, nr_packet_hits, nr_packet_parts, nr_packet_bad;
-/* part loop: parts tested / plane tests the model box made unnecessary */
-static u32 nr_clip_mask_parts[2];
+static u32 nr_packet_bytes;
 #define NR_PACKET_BUDGET (64u * 1024u)
 #define NR_GROUP_MIN 4
 #define NR_GROUP_CELL 24000.0f
@@ -135,6 +147,7 @@ static u32 nr_clip_mask_parts[2];
 static void nr_flush(void)
 {
     geometry_residency_forget(0);
+    near_cells_forget();
     t4_old_free();
     nr_billboard_count = nr_billboard_bytes = nr_crown_count = 0;
     for (int i = 0; i < NR_HASH; i++) {
@@ -159,7 +172,7 @@ static void nr_flush(void)
                 }
             }
             free(m->grp);
-            free(m->order);
+            free(m->place);
             free_late(m->billboard_state[0]);
             free_late(m->billboard_state[1]);
             free_late(m->bb);
@@ -172,6 +185,10 @@ static void nr_flush(void)
             free(m->state_id);
             free(m->pbox);
             free(m->sunp);
+            for (int i = 0; m->floor && i < 2 * m->np; i++) {
+                free_late(m->floor[i].ix);
+            }
+            free(m->floor);
             free(m->resident);
             free(m);
             m = n;
@@ -183,7 +200,7 @@ static void nr_flush(void)
 
 int nr_enabled(void)
 {
-    if (stat_frames % 120 == 0) {
+    if (stat_frames % 120 == 0 && glue_stats) {
         static u32 lf;
         if (lf != stat_frames) {
             lf = stat_frames;
@@ -210,11 +227,11 @@ int nr_enabled(void)
             nr_clip_tris += me_st_kept;
             nr_clip_new += me_st_new;
             me_st_kept = me_st_new = 0;
-            glue_log(" | clip %u parts %u kept %u new tris, %u verts %u idx tested, %u state calls saved | cells in %u "
+            glue_log(" | clip %u parts %u kept %u new tris, %u verts %u idx tested | cells in %u "
                      "clip %u out %u |",
-                     nr_clip_parts, nr_clip_tris, nr_clip_new, nr_clip_verts, nr_clip_idx, nr_clip_state_saved,
+                     nr_clip_parts, nr_clip_tris, nr_clip_new, nr_clip_verts, nr_clip_idx,
                      nr_cells_inside, nr_cells_clipped, nr_cells_outside);
-            nr_clip_parts = nr_clip_tris = nr_clip_new = nr_clip_verts = nr_clip_idx = nr_clip_state_saved = 0;
+            nr_clip_parts = nr_clip_tris = nr_clip_new = nr_clip_verts = nr_clip_idx = 0;
             nr_cells_inside = nr_cells_clipped = nr_cells_outside = 0;
             glue_log(" vc plain %u KB col %u KB, trimmed %u entries %u KB |", nr_plain_color_bytes >> 10,
                      nr_vertex_color_bytes >> 10, nr_trimmed_count, nr_trimmed_bytes >> 10);
@@ -237,21 +254,9 @@ int nr_enabled(void)
             memset(nr_level_own_parts, 0, sizeof nr_level_own_parts);
             glue_log(" built: %u verts, %u list idx, %u strip idx; persistent transfers %u\n", nr_built_verts,
                      nr_built_list_indices, nr_built_strip_indices, nr_upload_cmds);
-            glue_log("nr bmask: parts/frame %u, tests skipped/frame %u of 6 each\n", nr_clip_mask_parts[0] / 120,
-                     nr_clip_mask_parts[1] / 120);
-            nr_clip_mask_parts[0] = nr_clip_mask_parts[1] = 0;
             glue_log("nr far path: %u models, %u groups drawn, %u culled in 120 frames, lists %u bytes\n", nr_far_models,
                      nr_far_groups, nr_far_culled, nr_packet_bytes);
             nr_far_models = nr_far_groups = nr_far_culled = 0;
-            if (nr_packet_mode) {
-                glue_log("nr packet: %u models, %u parts, %u mismatches, %u bytes\n", nr_packet_hits, nr_packet_parts,
-                         nr_packet_bad, nr_packet_bytes);
-                nr_packet_hits = nr_packet_parts = nr_packet_bad = 0;
-            }
-            if (nr_clipbox_compared) {
-                glue_log("clipbox: %u comparisons, %u mismatches\n", nr_clipbox_compared, nr_clipbox_bad);
-                nr_clipbox_compared = nr_clipbox_bad = 0;
-            }
             nr_instances = nr_culled = nr_small = nr_skinned = nr_frame_tris = 0;
             memset(nr_reject_counts, 0, sizeof nr_reject_counts);
         }
@@ -329,7 +334,7 @@ static GeometryEntry *geometry_rigid_twin(GeometryEntry *e)
     }
     void *blob;
     u32 size;
-    if (!glue_ge_find(dl_content_key(e->dl, e->nbytes), e->k2, &blob, &size)) {
+    if (!ge_store_find(dl_content_key(e->dl, e->nbytes), e->k2, &blob, &size)) {
         return 0;
     }
     GeometryEntry *t = calloc(1, sizeof *t);

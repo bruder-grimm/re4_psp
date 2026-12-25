@@ -9,14 +9,14 @@
  * (eye extrapolated from the last two frames, a 30 % wider field of view), with fog-encoded depth: vertex colour black,
  * fog white from 0 to `far`, so red = 255 x view depth / far (device probe: exact). The GE copies the target
  * to main RAM, then a stamp word. At the start of frame N+1 (occl_frame_end, gx frame_begin, after the wait for the
- * GE) the ME builds a max pyramid of the map when the stamp is there. Frame N+1's ModelTrans (trans.cpp) asks re4_occl_hidden with the character's exact
- * position: hidden when every line of sight to its box meets an occluder at least 2 depth steps before it (occl_box.h).
- * Conservative: no map, a room change, a box not wholly inside the map, near the camera or an eye error
- * over OCCL_EYE_MAX -> visible. The eye error also grows the box (2 x error + 50 mm): a heuristic, checked in dry runs.
- * View rotation does not change what is occluded (only what is in the map), so only the eye is predicted.
- * On by default since 2026-12-22 (big boss): characters, scenery parts and effect sprites. nooccl.txt in the game folder: off.
- * Rooms without an .occ file: nothing is tested.
- * occldry.txt: computed, everything drawn (trisdump logs `pvs 1` on hidden draws). */
+ * GE) the ME builds a max pyramid of the map when the stamp is there. Frame N+1's ModelTrans (trans.cpp) asks
+ * re4_occl_hidden with the character's exact position: hidden when every line of sight to its box meets an occluder at
+ * least 2 depth steps before it (occl_box.h). Conservative: no map, a room change, a box not wholly inside the map,
+ * near the camera or an eye error over OCCL_EYE_MAX -> visible. The eye error also grows the box (2 x error + 50 mm): a
+ * heuristic, checked in dry runs. View rotation does not change what is occluded (only what is in the map), so only the
+ * eye is predicted. On by default since 2026-12-22 (big boss): characters, scenery parts and effect sprites. nooccl.txt
+ * in the game folder: off. Rooms without an .occ file: nothing is tested. occldry.txt: computed, everything drawn
+ * (trisdump logs `pvs 1` on hidden draws). */
 #include <pspgu.h>
 #include <pspgum.h>
 #include <pspiofilemgr.h>
@@ -75,7 +75,8 @@ static int occ_cam_room = -1;
 u32 re4_occl_tested_n, re4_occl_hidden_n;
 /* visible because: near, outside the map, past far, not covered */
 static u32 last_test; /* the stamp of the map the last test read */
-static u32 us_wait, us_loop, stat_pass_tris, stat_no_cover, stat_passes, stat_pyramids, stat_no_map, stat_missed, stat_visible_reasons[4];
+static u32 us_wait, us_loop, stat_pass_tris, stat_no_cover, stat_passes, stat_pyramids, stat_no_map, stat_missed,
+    stat_visible_reasons[4];
 /* occldump.txt: the frame (decimal) whose map is written to run/occl_FRAME.pgm */
 static u32 occ_pass_frame, occ_dump_frame, occ_dbg_frame;
 
@@ -161,7 +162,8 @@ static void occl_box_selfcheck(void)
     v.inv = inv;
     for (int k = 0; k < 400; k++) {
         if (k % 40 == 0) {
-            f32 a = RND(628) * 0.01f, b = (int)(RND(80) - 40) * 0.01f, ca = cosf(a), sa = sinf(a), cb = cosf(b), sb = sinf(b);
+            f32 a = RND(628) * 0.01f, b = (int)(RND(80) - 40) * 0.01f, ca = cosf(a), sa = sinf(a), cb = cosf(b),
+                sb = sinf(b);
             f32 r[3][3] = {{ca, 0.0f, -sa}, {-sa * sb, cb, -ca * sb}, {sa * cb, sb, ca * cb}};
             occl_view_set(&v, r, 1.2124f, 0.6062f);
         }
@@ -181,8 +183,8 @@ static void occl_box_selfcheck(void)
         hidden += a;
     }
 #undef RND
-    glue_log("occl: box test VFPU against C: %d of 400 differ (%d hidden), us each: C %u.%u, VFPU %u.%u\n", differ, hidden, t[0] / 400,
-             t[0] / 40 % 10, t[1] / 400, t[1] / 40 % 10);
+    glue_log("occl: box test VFPU against C: %d of 400 differ (%d hidden), us each: C %u.%u, VFPU %u.%u\n", differ,
+             hidden, t[0] / 400, t[0] / 40 % 10, t[1] / 400, t[1] / 40 % 10);
 }
 
 static int occl_on(void)
@@ -213,9 +215,7 @@ static int occl_on(void)
         sceKernelDcacheWritebackInvalidateRange(occ_map, sizeof occ_map);
         sceKernelDcacheWritebackInvalidateRange(occ_pyr, sizeof occ_pyr);
         sceKernelDcacheWritebackInvalidateRange(occ_done, sizeof occ_done);
-        glue_log("occl: %s\n", occ_mode == 0   ? "off (nooccl.txt)"
-                               : occ_mode == 2 ? "dry run (occldry.txt)"
-                                               : "on");
+        glue_log("occl: %s\n", occ_mode == 0 ? "off (nooccl.txt)" : occ_mode == 2 ? "dry run (occldry.txt)" : "on");
     }
     return occ_mode;
 }
@@ -340,8 +340,9 @@ void occl_pass(void *draw_fb)
     m.w.z = occluder_header->org[2] - e[2];
     m.w.w = 1.0f;
     sceGuSetMatrix(GU_MODEL, &m);
-    /* One-sided, as the game draws them: the back of an outer wall is not there for the player, and as an occluder it hid the house behind
-     * it (r101, village walk stop 2, 2026-12-22). A wall seen from both sides from its back only hides less. */
+    /* One-sided, as the game draws them: the back of an outer wall is not there for the player, and as an occluder it
+     * hid the house behind it (r101, village walk stop 2, 2026-12-22). A wall seen from both sides from its back only
+     * hides less. */
     sceGuEnable(GU_CULL_FACE);
     sceGuFrontFace(GU_CCW);
     /* the chunks the map's frustum touches, neighbours as one draw */
@@ -467,15 +468,24 @@ int re4_occl_enabled(void) { return (occl_on() > 0 && occluder_header) || nochar
 int re4_occl_hidden(int room, const f32 v[3][4], const f32 c[3], const f32 h[3]);
 int re4_occl_usable(const f32 v[3][4]);
 int re4_occl_bone_hidden(const f32 p[3], f32 radius);
-/* Scenery and effect tests only pay when the GE is what a frame waits for: outdoors in r101 they cost 3 ms of CPU a frame
- * with the GE already idle (29.5 -> 26.6 fps, PSP, 2026-12-22). On from the first frame that waited over 3 ms for the GE; off
- * after `hold` frames without such a wait. When the wait is back soon after that, the tests were what kept it away:
- * twice as long next time. Characters are always tested: a hidden one also saves its skinning. */
+/* Scenery and effect tests only pay when the GE is what a frame waits for: outdoors in r101 they cost 3 ms of CPU a
+ * frame with the GE already idle (29.5 -> 26.6 fps, PSP, 2026-12-22). On from the first frame that waited over 3 ms for
+ * the GE; off after `hold` frames without such a wait. When the wait is back soon after that, the tests were what kept
+ * it away: twice as long next time. Characters are always tested: a hidden one also saves its skinning. */
 extern u32 ge_wait_total_us; /* gx/ge_command_list.inl */
 static int scenery_tests, tests_on_frames;
 static void scenery_tests_update(void) /* once a frame */
 {
     static u32 last_us, quiet, off_frames, hold = 60;
+    static int always = -1;
+    if (always < 0) {
+        always = glue_switch_present("occlforce.txt");
+    }
+    if (always) {
+        scenery_tests = 1;
+        tests_on_frames++;
+        return;
+    }
     u32 waited = ge_wait_total_us - last_us;
     last_us = ge_wait_total_us;
     if (waited > 3000) { /* us: less than the tests cost */
@@ -503,18 +513,19 @@ int re4_occl_effect_hidden(const f32 v[3][4], const f32 c[3], f32 radius)
     fx_hidden += r;
     return r && !re4_occl_dry;
 }
+/* mesh_draw.inl: 1 while the scenery tests run this frame (scenery_tests_update): asked once per model, not per part */
+int re4_occl_scenery_on(void) { return scenery_tests && map.stamp && occl_on() > 0; }
 /* mesh_draw.inl: scenery behind the room's occluders. pm maps the k-scaled model box to the world. */
 static u32 scen_tested, scen_hidden;
 int re4_occl_scenery_hidden(const f32 v[3][4], const f32 pm[3][4], const f32 lo[3], const f32 hi[3])
 {
-    if (occl_on() <= 0 || !scenery_tests || !map.stamp) {
-        return 0;
-    }
-    /* What was visible is not tested again for 5-8 frames (most tests: 200 of 300 a frame, r101 house). Safe: a stale or shared entry only
-     * draws too much. Keeping hidden results while the camera stands still gained nothing: it always sways (2026-12-22). */
+    /* What was visible is not tested again for 5-8 frames (most tests: 200 of 300 a frame, r101 house). Safe: a stale
+     * or shared entry only draws too much. Keeping hidden results while the camera stands still gained nothing: it
+     * always sways (2026-12-22). */
     static u8 again[2048];
     const u32 *k0 = (const u32 *)lo, *k1 = (const u32 *)hi, *k2 = (const u32 *)pm;
-    u32 key = (k0[0] ^ k1[1] * 31 ^ k0[2] * 1033) * 2654435761u ^ (k1[0] ^ k2[3] * 7 ^ k2[11] * 131) * 73856093u ^ k0[1] * 19349663u;
+    u32 key = (k0[0] ^ k1[1] * 31 ^ k0[2] * 1033) * 2654435761u ^ (k1[0] ^ k2[3] * 7 ^ k2[11] * 131) * 73856093u ^
+              k0[1] * 19349663u;
     key = (key ^ key >> 15) >> 4;
     u8 *e = &again[key & 2047];
     if ((u8)(*e - (u8)map.stamp - 1) < 8) {
@@ -536,8 +547,8 @@ int re4_occl_scenery_hidden(const f32 v[3][4], const f32 pm[3][4], const f32 lo[
     return r && !re4_occl_dry;
 }
 
-/* Is the whole current picture inside the map (view v against the map's rotation)? Then what lies outside the map is off
- * screen too, and a box over the map's edge needs only its part inside. Once per view. */
+/* Is the whole current picture inside the map (view v against the map's rotation)? Then what lies outside the map is
+ * off screen too, and a box over the map's edge needs only its part inside. Once per view. */
 static int map_covers(const f32 v[3][4])
 {
     static f32 last[3][3];
@@ -606,7 +617,8 @@ int re4_occl_hidden(int room, const f32 v[3][4], const f32 c[3], const f32 h[3])
     }
     static u32 err_stamp; /* the same for every box of a view */
     static f32 err, err_view[4];
-    if (err_stamp != map.stamp || err_view[0] != v[0][3] || err_view[1] != v[1][3] || err_view[2] != v[2][3] || err_view[3] != v[0][0]) {
+    if (err_stamp != map.stamp || err_view[0] != v[0][3] || err_view[1] != v[1][3] || err_view[2] != v[2][3] ||
+        err_view[3] != v[0][0]) {
         f32 a[3];
         eye_from_view(v, a);
         f32 dx = a[0] - map.e[0], dy = a[1] - map.e[1], dz = a[2] - map.e[2];
@@ -636,7 +648,8 @@ int re4_occl_hidden(int room, const f32 v[3][4], const f32 c[3], const f32 h[3])
     }
     f32 zn = -m[2] - x[2], x0 = -1e9f, x1 = 1e9f, y0 = -1e9f, y1 = 1e9f;
     if (zn >= OCCL_NEAR) {
-        f32 n = 1.0f / zn, w = 1.0f / (x[2] - m[2]), a0 = m[0] - x[0], a1 = m[0] + x[0], b0 = m[1] - x[1], b1 = m[1] + x[1];
+        f32 n = 1.0f / zn, w = 1.0f / (x[2] - m[2]), a0 = m[0] - x[0], a1 = m[0] + x[0], b0 = m[1] - x[1],
+            b1 = m[1] + x[1];
         x0 = OCCL_W / 2 + a0 * (a0 < 0.0f ? n : w) * kx;
         x1 = OCCL_W / 2 + a1 * (a1 > 0.0f ? n : w) * kx;
         y0 = OCCL_H / 2 - b1 * (b1 > 0.0f ? n : w) * ky;
@@ -646,7 +659,8 @@ int re4_occl_hidden(int room, const f32 v[3][4], const f32 c[3], const f32 h[3])
     x1 = x1 < -9.0f ? -9.0f : x1 > 999.0f ? 999.0f : x1;
     y0 = y0 < -9.0f ? -9.0f : y0 > 999.0f ? 999.0f : y0;
     y1 = y1 < -9.0f ? -9.0f : y1 > 999.0f ? 999.0f : y1;
-    int i0 = (int)(x0 + 16.0f) - 16, i1 = (int)(x1 + 16.0f) - 16, j0 = (int)(y0 + 16.0f) - 16, j1 = (int)(y1 + 16.0f) - 16;
+    int i0 = (int)(x0 + 16.0f) - 16, i1 = (int)(x1 + 16.0f) - 16, j0 = (int)(y0 + 16.0f) - 16,
+        j1 = (int)(y1 + 16.0f) - 16;
     if (i0 < 0 || j0 < 0 || i1 >= OCCL_W || j1 >= OCCL_H) {
         /* over the edge: only when the map holds the whole picture, and not so near that the eye error moves it in */
         if ((zn > OCCL_NEAR ? zn : OCCL_NEAR) < 8.0f * err || !map_covers(v)) {
@@ -698,16 +712,17 @@ int re4_static_occl_test(int room, const f32 v[3][4], const f32 c[3], const f32 
     return hidden;
 }
 
-/* trans.cpp, a character whose box is not hidden: is this bone (a sphere)? Only after re4_occl_hidden found a map for this frame. A
- * box holds much air (arms stretched out): its corner in a window drew a whole character behind the wall. */
+/* trans.cpp, a character whose box is not hidden: is this bone (a sphere)? Only after re4_occl_hidden found a map for
+ * this frame. A box holds much air (arms stretched out): its corner in a window drew a whole character behind the wall.
+ */
 int re4_occl_bone_hidden(const f32 p[3], f32 radius)
 {
     f32 d[3] = {p[0] - map.e[0], p[1] - map.e[1], p[2] - map.e[2]};
     f32 z = -(map.r[2][0] * d[0] + map.r[2][1] * d[1] + map.r[2][2] * d[2]);
     f32 vx = map.r[0][0] * d[0] + map.r[0][1] * d[1] + map.r[0][2] * d[2];
     f32 vy = map.r[1][0] * d[0] + map.r[1][1] * d[1] + map.r[1][2] * d[2];
-    /* beside or behind the map's frustum: off the screen (the caller checked that the map holds the picture). Before the near test: a
-     * Ganado behind the wall next to the camera was drawn in full (2026-12-22) */
+    /* beside or behind the map's frustum: off the screen (the caller checked that the map holds the picture). Before
+     * the near test: a Ganado behind the wall next to the camera was drawn in full (2026-12-22) */
     f32 ty = map.ty, tx = ty * ((f32)OCCL_W / OCCL_H);
     if (z < -radius || fabsf(vx) - z * tx > radius * (1.0f + tx) || fabsf(vy) - z * ty > radius * (1.0f + ty)) {
         return 1;

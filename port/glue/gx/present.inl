@@ -77,24 +77,27 @@ void glue_gx_present(void)
     extern int glue_fog_probe;
     if (glue_fog_probe && stat_frames % 10 == 0 && stat_frames < 900) { /* fogprobe.txt: early frames, finer */
         glue_log("fogf: frame %u ", stat_frames);
-        { void glue_fog_report(void); glue_fog_report(); }
+        {
+            void glue_fog_report(void);
+            glue_fog_report();
+        }
     }
-    if (stat_frames % 120 == 0) {
-        static u32 t_last;
-        glue_log("occl: per 120 frames parts hidden %u, cells tested %u hidden %u\n", nr_occl_parts, nr_occl_cells_tested, nr_occl_cells_hidden);
+    if (stat_frames % 120 == 0 && glue_stats) {
+        glue_log("occl: per 120 frames parts hidden %u, cells tested %u hidden %u\n", nr_occl_parts,
+                 nr_occl_cells_tested, nr_occl_cells_hidden);
         nr_occl_parts = nr_occl_cells_tested = nr_occl_cells_hidden = 0;
         glue_log("kicks per frame %u: %u us, stall update %u us\n", kick_n / 120, kick_us / 120, kick_stall_us / 120);
         kick_n = kick_us = kick_stall_us = 0;
-        glue_log("copies per 120 frames: flipbook from RAM %u, imm %u x %u KB, geometry %u x %u KB, tex %u x %u KB, mips %u x %u KB\n", vram_imm_flip, copy_count[0],
-                 copy_bytes[0] >> 10, copy_count[1], copy_bytes[1] >> 10, copy_count[2], copy_bytes[2] >> 10, copy_count[3], copy_bytes[3] >> 10);
-        memset(copy_bytes, 0, sizeof copy_bytes); memset(copy_count, 0, sizeof copy_count); vram_imm_flip = 0;
+        glue_log("copies per 120 frames: flipbook from RAM %u, imm %u x %u KB, geometry %u x %u KB, tex %u x %u KB, "
+                 "mips %u x %u KB\n",
+                 vram_imm_flip, copy_count[0], copy_bytes[0] >> 10, copy_count[1], copy_bytes[1] >> 10, copy_count[2],
+                 copy_bytes[2] >> 10, copy_count[3], copy_bytes[3] >> 10);
+        memset(copy_bytes, 0, sizeof copy_bytes);
+        memset(copy_count, 0, sizeof copy_count);
+        vram_imm_flip = 0;
         if (ge_cycle) {
-            vp_dirty = 1; /* game frames per second of PSP time */
+            vp_dirty = 1;
         }
-        u32 now = sceKernelGetSystemTimeLow();
-        u32 fps10 = t_last ? (u32)(1200000000ull / (u32)(now - t_last)) : 0;
-        t_last = now;
-        struct mallinfo mi = mallinfo();
         prof_report(120);
         glue_log("gx calls (per frame): %u\n", gx_call_count / 120);
         if (gx_call_trace_on) { /* top call sites, per frame */
@@ -138,15 +141,26 @@ void glue_gx_present(void)
         if (ge_cycle) {
             glue_log("gecycle: mode %d\n", ge_probe_mode);
         }
-        glue_log("gx: frame %u: %u.%u fps, %u draws, heap used %u KB of %u KB, free mem %u KB\n", stat_frames,
-                 fps10 / 10, fps10 % 10, stat_draws / 120, (u32)mi.uordblks >> 10, (u32)mi.arena >> 10,
-                 (u32)sceKernelMaxFreeMemSize() >> 10);
-        stat_draws = 0;
-        { void glue_fog_report(void); glue_fog_report(); }
+        {
+            void glue_fog_report(void);
+            glue_fog_report();
+        }
         imm_report();
         if (ge_cycle && !ge_probe_fixed) {
             ge_probe_mode = stat_frames / 120 % 6;
         }
+    }
+    if (stat_frames % (glue_stats ? 120 : 1200) == 0) { /* in every log: speed, memory and place */
+        static u32 t_last, frame_last;
+        u32 now = sceKernelGetSystemTimeLow(), frames = stat_frames - frame_last;
+        u32 fps10 = t_last ? (u32)(10000000ull * frames / (u32)(now - t_last)) : 0;
+        t_last = now;
+        frame_last = stat_frames;
+        struct mallinfo mi = mallinfo();
+        glue_log("gx: frame %u: %u.%u fps, %u draws, heap used %u KB of %u KB, free mem %u KB\n", stat_frames,
+                 fps10 / 10, fps10 % 10, frames ? stat_draws / frames : 0, (u32)mi.uordblks >> 10, (u32)mi.arena >> 10,
+                 (u32)sceKernelMaxFreeMemSize() >> 10);
+        stat_draws = 0;
         { /* the game's heaps (main_mem.cpp): size and highest allocated end of each live one */
             /* main_mem.cpp: bounds-checked walk (a load task may be allocating) */
             extern unsigned re4_mem_heap_end_safe(int);
@@ -211,9 +225,6 @@ void glue_gx_present(void)
                      (u32)sceKernelMaxFreeMemSize() >> 10, fo, fr);
             /* glue_memmap only on a fatal error: on the device it hung the title (dev_124..131) */
         }
-        if ((stat_frames / 120) % 2 == 0) {
-            glue_log_flush(); /* the memory-stick log (os.c), every 8 s */
-        }
         extern unsigned char *pG; /* game state (global.h GLOBAL_WK), for the test log */
         {
             extern int re4_test_player_pos(float *);
@@ -238,6 +249,7 @@ void glue_gx_present(void)
                      *(u32 *)(pG + 0x54), *(u32 *)(pG + 0x500C), *(u32 *)(pG + 0x5010), *(u32 *)(pG + 0x170),
                      *(u32 *)(pG + 0x58));
         }
+        glue_log_request();
     }
     extern unsigned char *pG;
     /* debug: the probe frame counts from the sub screen opening (second gxdbg number = frames after) */

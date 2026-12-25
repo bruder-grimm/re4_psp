@@ -92,6 +92,7 @@ typedef struct {
 #define SCR_W RE4_FB_WIDTH
 #define SCR_H RE4_FB_HEIGHT
 static u32 skin_packet_bytes, skin_packet_hits, skin_packet_builds, skin_packet_fallbacks;
+static u32 skin_packet_copies, skin_packet_us; /* us: making them, builds and copies; never reset */
 
 /* ------------------------------------------------------------------ state */
 #define GE_LIST_BYTES (512u * 1024u)
@@ -108,9 +109,8 @@ void occl_log(u32 frames);
 static u32 clear_rgba = 0xFF000000, clear_z;
 static int efb_width = 640, efb_height = 448;
 
-static f32 position_matrices[10][3][4];
+static f32 position_matrices[10][3][4] __attribute__((aligned(16)));
 static int current_position_matrix;
-static u32 box_test_epoch = 1;
 static f32 proj[4][4];
 static f32 viewport_half_width = 240, viewport_half_height = 136; /* debug (dl_probe): the GE viewport's half size */
 static int projection_type;                                       /* 0 perspective, 1 orthographic */
@@ -158,10 +158,15 @@ static u8 channel_material_source[4] = {1, 1, 1, 1}, channel_lighting_on[4], cha
 #include "gx/mesh_cache.inl"
 #include "gx/geometry_residency.inl"
 #include "gx/render_options.inl"
+#include "gx/box_view_test.inl"
 #include "gx/guard_band_clipper.inl"
 #include "gx/mesh_culling.inl"
 #include "gx/mesh_debug.inl"
 #include "gx/character_shadows.inl"
+#include "gx/leaves.inl"
+#include "gx/water_ripples.inl"
+#include "gx/scenery_lights.inl"
 #include "gx/mesh_draw.inl"
 #include "gx/foot_shadows.inl"
 #include "gx/sun_shadows.inl"
+#include "gx/frame_trace.inl"

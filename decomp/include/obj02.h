@@ -12,7 +12,7 @@ class cObjScr : public cObj {
 public:
     u8 free[0x3D0 - 0x328];   // 0x328
     u8 Attribute;             // 0x3D0  SMD object attribute byte (db_work "ATTR"): bit0 lit by attribute-4 lights, bit2 group
-    u8 dummy71;
+    u8 allLights;             // 0x3D1  PSP port: PS2 model kind 5 (SMX flag 0x80): lit by the lights with mask 0xFF alone
     u8 dummy72;
     u8 dummy73;
     void (*CallBackFunc)(cObj*);  // 0x3D4

@@ -74,6 +74,7 @@ void cLightMgr::init(void (**funcTbl)(cLight*))
     dbMem = 0;
 }
 
+static void sceneryFlames(cLit* lit);
 // Room init: binds the three light data blocks (upgrading old versions), makes the room block the
 // active one, resets the tune colours and kind flags.
 int cLightMgr::roomInit(cLit* core, cLit* room, cLit* third)
@@ -117,6 +118,7 @@ int cLightMgr::roomInit(cLit* core, cLit* room, cLit* third)
     dbFlag = 0;
     dbMem = 0;
     memset_asm(kindFlags, 0xFF, sizeof(kindFlags));
+    sceneryFlames(room);
     return 1;
 }
 
@@ -396,6 +398,93 @@ int cLightMgr::roomLitCheck()
     return pLitHeader == m_pLitRoom;
 }
 
+// PSP port: the lights the PS2's baked room colours cannot hold, for the scenery draw (gx/scenery_lights.inl): what a
+// flickering light adds to its lowest value, lights of effects (fires, explosions, muzzle flashes), lights an enemy carries.
+extern "C" void glue_scenery_light(const f32 pos[3], f32 radius, f32 power, int r, int g, int b);
+extern "C" void glue_scenery_lights_begin();
+// The PS2 data keeps the flicker of torches and fires in light cuts the play areas do not use (r202: ten in cut 8). It
+// belongs to the flame's place: taken from every cut of the room, once per room.
+static struct { Vec pos; f32 radius, power; u8 range, now; } s_flames[24];
+static u32 s_flame_num;
+#define MAX3(a, b, c) ((a) > (b) ? ((a) > (c) ? (a) : (c)) : ((b) > (c) ? (b) : (c)))
+static void sceneryFlames(cLit* lit)
+{
+    s_flame_num = 0;
+    for (u32 c = 0; c < lit->CutNum; c++) {
+        cLightEnv* env = lit->getCut(c);
+        for (u32 i = 0; VALID_PTR(env) && i < env->nLight && s_flame_num < 24; i++) {
+            cLightWork* w = env->getLightWork(i);
+            u8 range = ((LIT01_MOVE_FREE*) &w->sub)->ColFlick;
+            if (!(w->BeFlag & 1) || w->Id != 1 || w->ParentType != 0 || !(w->EnableMask & 0x10) || w->EnableMask == 0xFF ||
+                w->Type == 5 || w->Type == 7 || w->Radius <= 0.0f || range == 0 || range > 127) {
+                continue;
+            }
+            u32 k = 0;
+            while (k < s_flame_num && GetDistance3(&s_flames[k].pos, &w->Pos) > 500.0f) {
+                k++;
+            }
+            if (k == s_flame_num) {
+                s_flames[k].pos = w->Pos;
+                s_flames[k].radius = w->Radius;
+                // the flicker moves between Col - range and Col + range, cut off at 255: a stronger light hardly flickers
+                f32 top = 255.0f / (MAX3(w->Col.r, w->Col.g, w->Col.b) + range);
+                s_flames[k].power = w->Intensity < top ? w->Intensity : top;
+                s_flames[k].range = range;
+                s_flame_num++;
+            }
+        }
+    }
+    OSReport("scenery lights: %u flames flicker\n", s_flame_num);
+}
+static void sceneryLights(cLightMgr* mgr)
+{
+    static u32 seed;   // not Rnd(): the game's own random sequence stays as it was
+    glue_scenery_lights_begin();
+    for (u32 i = 0; i < mgr->nArray; i++) {
+        cLight* l = mgr->fastAt(i);
+        if ((l->be_flag & 3) != 3 || !(l->EnableMask & 0x10) || l->EnableMask == 0xFF || l->Id == 4 || l->Radius <= 0.0f ||
+            l->Type == 5 || l->Type == 7 || !mgr->checkKind(l->Kind) ||
+            !((l->be_flag & 0x40) || l->Id == 0x10 || l->ParentType == 1)) {
+            continue;
+        }
+        int a = l->DispCol.a;
+        glue_scenery_light(&l->World.x, l->Radius, l->Intensity, l->DispCol.r * a >> 7, l->DispCol.g * a >> 7, l->DispCol.b * a >> 7);
+    }
+    for (u32 i = 0; i < s_flame_num; i++) {
+        seed = seed * 1103515245u + 12345u;
+        if (s_flames[i].range && GetDistance3(&s_flames[i].pos, &pG->Camera.param.Campos) < 20000.0f + s_flames[i].radius) {
+            int v = (seed >> 16) % (2u * s_flames[i].range);
+            s_flames[i].now = v;
+            glue_scenery_light(&s_flames[i].pos.x, s_flames[i].radius, s_flames[i].power, v, v, v);
+        } else {
+            s_flames[i].now = 0;
+        }
+    }
+}
+// A torch is out: its flame does not flicker on.
+void LightFlameOut(const Vec* pos)
+{
+    for (u32 i = 0; i < s_flame_num; i++) {
+        if (GetDistance3(&s_flames[i].pos, (Vec*) pos) < 1500.0f) {
+            s_flames[i].range = s_flames[i].now = 0;
+        }
+    }
+}
+// The flicker at a place, for the ambient light of characters and objects (trans_lit.cpp natLightCompute).
+int LightFlicker(const Vec* pos)
+{
+    f32 sum = 0.0f;
+    for (u32 i = 0; i < s_flame_num; i++) {
+        if (s_flames[i].now) {
+            f32 d = GetDistance3(&s_flames[i].pos, (Vec*) pos), r = s_flames[i].radius;
+            if (d < r * 1.5f) {   // the quadratic light's falloff: a tenth is left at the radius
+                sum += s_flames[i].now * s_flames[i].power * r * r / (r * r + 9.0f * d * d);
+            }
+        }
+    }
+    return (int) (sum * 0.5f);   // the ambient reaches every side, a light half of them
+}
+
 // Per-frame: fog interpolation, die check, then lightMove on every alive light. Sets Status_flg[1]
 // 0x200 (lights moved this frame).
 int cLightMgr::move()
@@ -410,6 +499,7 @@ int cLightMgr::move()
     dieCheck();
     StaFlagOn(pG, STA_USE_CAST_SHADOW);
     applyFuncAll(lightMove);
+    sceneryLights(this);
     return 1;
 }
 
@@ -522,8 +612,8 @@ static inline int lightHitCheckTab(cModel* pMod, int type, const LTabEnt* e)
     li->getPos(pMod, &pos);
     return GetDistance3(&pos, &lpos) < li->Size.x + e->Radius || e->Radius == 0.0f;
 }
-// PS2 0x223ba0: a light with mask 0xFF is for models of kind 5 alone (scenery with SMX flag 0x80, not made here), nobody
-// else gets it. The GameCube code gave it to every model: r100's house lit Leon with a white ambient of 255.
+// PS2 0x223ba0: a light with mask 0xFF is for models of kind 5 alone (scenery with SMX flag 0x80, scroll.cpp), which gets no
+// other; nobody else gets it. The GameCube code gave it to every model: r100's house lit Leon with a white ambient of 255.
 void cLightMgr::setModel2(cModel* pMod)
 {
     if (s_ltab_frame != glue_frames_presented || s_ltab_gframe != pG->Frame_cnt || s_ltab_arr != nArray) {
@@ -534,7 +624,7 @@ void cLightMgr::setModel2(cModel* pMod)
         s_ltab_over = 0;
         for (u32 i = 0; i < nArray; i++) {
             cLight* l = fastAt(i);
-            if ((l->be_flag & 3) != 3 || l->EnableMask == 0xFF || l->Id == 4 || !checkKind(l->Kind) || (l->DispCol.r | l->DispCol.g | l->DispCol.b) == 0) {
+            if ((l->be_flag & 3) != 3 || l->Id == 4 || !checkKind(l->Kind) || (l->DispCol.r | l->DispCol.g | l->DispCol.b) == 0) {
                 continue;
             }
             if (s_ltab_n == 128) {
@@ -572,12 +662,16 @@ void cLightMgr::setModel2(cModel* pMod)
     int nomask = StaFlagChk(pG, STA_NO_LIGHTMASK) || StaFlagChk(pG, STA_THERMO_GRAPH);
     int susp = StaFlagChk(pG, STA_SUSPEND);
     int scrAttr = pMod->id == 2 && (((cObjScr*) pMod)->Attribute & 1);
+    bool allLights = pMod->id == 2 && ((cObjScr*) pMod)->allLights != 0;
     int type = pMod->LightInfo.getType();
     int hitfast = !(re4_r2off & 0x800000) && type != 0;   // cylinder: the original (reads the parts)
     memclr_asm(pMod->LightInfo.pLight, sizeof(pMod->LightInfo.pLight));
     for (u32 k = 0; k < s_ltab_n; k++) {
         const LTabEnt* e = &s_ltab[k];
         cLight* l = e->l;
+        if ((e->EnableMask == 0xFF) != allLights) {
+            continue;
+        }
         if (!(e->EnableMask & em) && ((em & 0x41) || !l->isParent(pMod))) {
             continue;
         }
@@ -624,11 +718,12 @@ static void setModel2_full(cLightMgr* mgr, cModel* pMod)
     int n = 0;
     int hit;
     f32 pri[8];
+    bool allLights = pMod->id == 2 && ((cObjScr*) pMod)->allLights != 0;
 
     memclr_asm(pMod->LightInfo.pLight, sizeof(pMod->LightInfo.pLight));
     for (i = 0; i < mgr->nArray; i++) {
         l = mgr->fastAt(i);
-        if ((l->be_flag & 3) != 3 || l->EnableMask == 0xFF) {
+        if ((l->be_flag & 3) != 3 || (l->EnableMask == 0xFF) != allLights) {
             continue;
         }
         if (l->EnableMask & pMod->LightInfo.EnableMask) {

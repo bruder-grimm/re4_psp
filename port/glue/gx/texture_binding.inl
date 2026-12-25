@@ -123,6 +123,7 @@ static int bound_mip_levels;
 static struct {
     const u8 *src;
     u32 off, size, frame;
+    u8 written; /* a load wrote over src: compare before the next use (tex_written_apply) */
 } vt[NVT];
 /* resident: no eviction, so recorded mesh blocks can keep VRAM addresses; emptied with the blocks
  * (frame_end flush, room change). Before, blocks textured from main RAM: the GE's texel reads slowed every CPU cache
@@ -139,7 +140,7 @@ static struct {
     u32 off, size, frame;
 } vi[64];
 static u32 vram_imm_head;
-static const u8 *flip_next[8];   /* expected next frame of each animated sheet */
+static const u8 *flip_next[8]; /* expected next frame of each animated sheet */
 static int vram_flip_ram = 1;
 /* textures the ring does not hold: a copy only in the 4th frame of use. Frames of an animated sheet that the rule below
  * misses (several flames at different phases, each frame held for 2-3 game frames) were copied and never used again:
@@ -268,7 +269,8 @@ static const u8 *vram_imm(const u8 *src, u32 size)
      * not in PPSSPP). The range is free: no entry of the last two frames overlaps it, and the GE is at most one frame
      * behind */
     memcpy((void *)((u32)dst | 0x40000000u), src, size);
-    copy_bytes[0] += size; copy_count[0]++;
+    copy_bytes[0] += size;
+    copy_count[0]++;
     __asm__ volatile("sync" ::: "memory");
     sceGuTexFlush();
     vi[slot].src = src;
@@ -323,6 +325,12 @@ static const u8 *vram_tex_any(const u8 *src, u32 size, int unaligned_ok)
     u32 h = ((u32)src >> 5) % NVT, slot = NVT;
     for (int k = 0; k < 8; k++) {
         u32 i = (h + k) % NVT;
+        if (vt[i].src == src && vt[i].size >= size && vt[i].written) {
+            if (memcmp((const void *)(0x44000000u + VT_BASE + vt[i].off), src, size)) {
+                vt[i].src = 0; /* recorded lists still use this copy: it stays, the new texels get another place */
+            }
+            vt[i].written = 0;
+        }
         if (vt[i].src == src && vt[i].size >= size) {
             vt[i].frame = stat_frames;
             vram_tex_hits++;
@@ -345,7 +353,8 @@ static const u8 *vram_tex_any(const u8 *src, u32 size, int unaligned_ok)
      * newly reserved range cannot be in use by an earlier draw. */
     u8 *uncached = (u8 *)((u32)dst | 0x40000000u);
     memcpy(uncached, src, size);
-    copy_bytes[2] += size; copy_count[2]++;
+    copy_bytes[2] += size;
+    copy_count[2]++;
     if (sz > size) {
         memset(uncached + size, 0, sz - size);
     }
@@ -354,6 +363,7 @@ static const u8 *vram_tex_any(const u8 *src, u32 size, int unaligned_ok)
     vt[slot].off = vram_tex_head;
     vt[slot].size = sz;
     vt[slot].frame = stat_frames;
+    vt[slot].written = 0;
     vram_tex_head += sz;
     vram_tex_copies++;
     vram_tex_bytes += sz;
@@ -373,20 +383,32 @@ typedef struct {
     const u8 *img;
     u16 w, h;
     const u8 *vp;
-    u8 nl;
-    u32 used;
+    u8 nl, written;
+    u32 used, key;
 } MipTex;
 static MipTex mip_tex[256]; /* 64 sets x 4 ways, LRU */
 static u32 tex_hash(const TexObj *t);
-int glue_ge_find(u32 k1, u32 k2, void **out, u32 *size);
-extern int glue_ge_try_again;
+/* an entry found by its address: does the texture there still have the entry's key? Only looked at after a load wrote
+ * over it (tex_written_apply) */
+static int tex_same(u8 *written, u32 key, const TexObj *t)
+{
+    if (__builtin_expect(!*written, 1)) {
+        return 1;
+    }
+    *written = 0;
+    return tex_hash(t) == key;
+}
 static void mip_reset(void) { memset(mip_tex, 0, sizeof mip_tex); }
 static int mip_find(const TexObj *t, const u8 **vp)
 {
     MipTex *set = &mip_tex[((u32)t->img >> 5 ^ t->w * 7) % 64 * 4], *e = 0;
     for (int k = 0; k < 4 && !e; k++) {
         if (set[k].img == t->img && set[k].w == t->w && set[k].h == t->h) {
-            e = &set[k];
+            if (tex_same(&set[k].written, set[k].key, t)) {
+                e = &set[k];
+            } else {
+                set[k].img = 0;
+            }
         }
     }
     if (!e) {
@@ -401,9 +423,11 @@ static int mip_find(const TexObj *t, const u8 **vp)
         e->h = t->h;
         e->vp = 0;
         e->nl = 1;
+        e->written = 0;
+        e->key = tex_hash(t);
         void *b = 0;
         u32 sz;
-        if (glue_ge_find(tex_hash(t), ((u32)t->w | (u32)t->h << 12 | 14u << 24) ^ MIP_SALT, &b, &sz)) {
+        if (ge_store_find(e->key, ((u32)t->w | (u32)t->h << 12 | 14u << 24) ^ MIP_SALT, &b, &sz)) {
             const u32 *mb = (const u32 *)b;
             if (mb[0] == 8 && mb[1] == t->w && mb[2] == t->h && mb[3] > 1 && mb[3] <= 8) {
                 u32 total = 0;
@@ -439,7 +463,7 @@ typedef struct {
     u16 w, h;
     void *pal;
     const u8 *mp;
-    u8 nl, mpram;
+    u8 nl, mpram, written;
     u32 used, key;
 } T4Tex;
 /* sets of 8, LRU. 64 sets of 4 were too few: with five textures of one set in view, one palette was read every frame */
@@ -447,8 +471,8 @@ typedef struct {
 #define T4_WAYS 8
 static T4Tex t4_tex[T4_SETS * T4_WAYS];
 /* thrown out of the cache. Draw lists still point to their palettes and levels, so they live until the lists go
- * (nr_flush); a texture that comes back takes its entry from here. (Before, it was read again and the old one stayed: the
- * C heap grew by a palette a frame until it was full and the inventory and the HUD broke, 2026-12-23.) */
+ * (nr_flush); a texture that comes back takes its entry from here. (Before, it was read again and the old one stayed:
+ * the C heap grew by a palette a frame until it was full and the inventory and the HUD broke, 2026-12-23.) */
 #define T4_OLD 1024
 static T4Tex t4_old[T4_OLD];
 static void t4_free(T4Tex *e)
@@ -481,7 +505,11 @@ static const T4Tex *t4_find(const TexObj *t)
     T4Tex *set = &t4_tex[(((u32)t->img >> 4) * 0x9E3779B1u >> 16) % T4_SETS * T4_WAYS], *e = 0;
     for (int k = 0; k < T4_WAYS && !e; k++) {
         if (set[k].img == t->img && set[k].w == t->w && set[k].h == t->h) {
-            e = &set[k];
+            if (tex_same(&set[k].written, set[k].key, t)) {
+                e = &set[k];
+            } else {
+                set[k].img = 0;
+            }
         }
     }
     if (!e) {
@@ -501,6 +529,7 @@ static const T4Tex *t4_find(const TexObj *t)
         if (found_old) {
             *e = t4_old[back];
             e->img = t->img;
+            e->written = 0;
             t4_old[back] = t4_old[--t4_old_count];
         }
         if (out.pal) {
@@ -519,7 +548,7 @@ static const T4Tex *t4_find(const TexObj *t)
         u32 sz;
         const u8 *mp = 0;
         u8 nl = 1, mpram = 0;
-        int found = glue_ge_find(key, ((u32)t->w | (u32)t->h << 12 | 14u << 24) ^ T4_SALT, &b, &sz);
+        int found = ge_store_find(key, ((u32)t->w | (u32)t->h << 12 | 14u << 24) ^ T4_SALT, &b, &sz);
         if (found && sz == 1024u + (u32)t->w * t->h) {
             nl = 0;
             sceKernelDcacheWritebackRange(b, sz);
@@ -545,7 +574,8 @@ static const T4Tex *t4_find(const TexObj *t)
                         u8 *r = (gx_dbg & 0x1000) ? 0 : memalign(16, total);
                         if (r) {
                             memcpy(r, src, total);
-                            copy_bytes[3] += total; copy_count[3]++;
+                            copy_bytes[3] += total;
+                            copy_count[3]++;
                             sceKernelDcacheWritebackRange(r, total);
                             mp = r;
                             mpram = 1;
@@ -578,6 +608,7 @@ static const T4Tex *t4_find(const TexObj *t)
         e->mp = mp;
         e->nl = nl;
         e->mpram = mpram;
+        e->written = 0;
     }
     e->used = ++tex_tick;
     return e;
@@ -720,14 +751,13 @@ static int tex_bind_native(const TexObj *t)
 }
 /* textures whose level 0 the converter could not convert in place (rows not a multiple of 16 bytes): a padded GE copy
  * from the sidecars (gemodel.py texture), found by the hash of the GX texels; remembered per address */
-int glue_ge_find(u32 k1, u32 k2, void **out, u32 *size);
 /* blob 0: none */
 typedef struct {
     const u8 *img;
     u16 w, h;
-    u8 fmt;
+    u8 fmt, written;
     const u32 *blob;
-    u32 used, bsz;
+    u32 used, bsz, key;
 } SideTex;
 /* 128 sets x 4 ways (direct-mapped thrashed: every miss re-reads the sidecar) */
 #define NSIDE 512
@@ -737,7 +767,8 @@ typedef struct {
 typedef struct {
     const u8 *img, *mimg;
     const u32 *blob;
-    u32 used;
+    u32 used, key, mkey;
+    u8 written, mwritten;
 } PairTex;
 static PairTex pair_tex[128]; /* 32 sets x 4 ways, LRU */
 static u32 tex_hash_full(const TexObj *t)
@@ -785,9 +816,10 @@ static SideTex side_tex[NSIDE];
 /* every texture cache here finds its entry by the texture's address (and size). A file read into memory
  * that held another texture of that size (sub screens, file pages, the codec: no room change, so no reset) kept the
  * old entry: on the device the codec's top-left background tile was drawn with the palette of the texture that had
- * been there (PPSSPP: other heap addresses, not seen). dvd.c / io.c report each range they write
- * (glue_tex_range_written, gx.c); the entries made from it are dropped at the next frame start. A dropped T4 / side /
- * pair entry keeps its data until the cache reuses the slot, as on any miss. */
+ * been there (PPSSPP: other heap addresses, not seen). dvd.c / io.c report each range they write, and DCFlushRange the
+ * ranges the game copies a file to: it reads most files into a buffer first (glue_tex_range_written, gx.c). Their
+ * entries are compared with the new contents on the next use. Most are unchanged (the inventory swaps 3 MB out and
+ * back), and keep their palette and place in VRAM. */
 static void tex_written_apply(void)
 {
     typeof(tex_written_queue[0]) r[16];
@@ -799,35 +831,40 @@ static void tex_written_apply(void)
     for (int j = 0; j < n; j++) {
         const u8 *a = r[j].p;
         u32 len = r[j].len;
+        nr_meshes_rewritten(a, len);
         for (int i = 0; i < 64; i++) {
             if (vi[i].src && (u32)(vi[i].src - a) < len) {
                 vi[i].src = 0;
             }
         }
+        for (int i = 0; i < 256; i++) {
+            if ((u32)(hash_memo[i].img - a) < len) {
+                hash_memo[i].img = 0;
+            }
+        }
         for (int i = 0; i < NVT; i++) {
             if (vt[i].src && (u32)(vt[i].src - a) < len) {
-                vt[i].src = 0;
+                vt[i].written = 1;
             }
         }
         for (int i = 0; i < T4_SETS * T4_WAYS; i++) {
             if (t4_tex[i].img && (u32)(t4_tex[i].img - a) < len) {
-                t4_tex[i].img = 0;
+                t4_tex[i].written = 1;
             }
         }
         for (int i = 0; i < 256; i++) {
             if (mip_tex[i].img && (u32)(mip_tex[i].img - a) < len) {
-                mip_tex[i].img = 0;
+                mip_tex[i].written = 1;
             }
         }
         for (int i = 0; i < NSIDE; i++) {
             if (side_tex[i].img && (u32)(side_tex[i].img - a) < len) {
-                side_tex[i].img = 0;
+                side_tex[i].written = 1;
             }
         }
         for (int i = 0; i < 128; i++) {
-            if (pair_tex[i].img && ((u32)(pair_tex[i].img - a) < len || (u32)(pair_tex[i].mimg - a) < len)) {
-                pair_tex[i].img = 0;
-            }
+            pair_tex[i].written |= (u32)(pair_tex[i].img - a) < len;
+            pair_tex[i].mwritten |= (u32)(pair_tex[i].mimg - a) < len;
         }
     }
     imm_tex_ok = 0; /* the immediate path's "same texture as the last draw" */
@@ -840,7 +877,11 @@ static int tex_bind_side(const TexObj *t)
     SideTex *set = &side_tex[((u32)t->img >> 5 ^ t->fmt * 31 ^ t->w * 7) % (NSIDE / 4) * 4], *e = 0;
     for (int k = 0; k < 4 && !e; k++) {
         if (set[k].img == t->img && set[k].w == t->w && set[k].h == t->h && set[k].fmt == t->fmt) {
-            e = &set[k];
+            if (tex_same(&set[k].written, set[k].key, t)) {
+                e = &set[k];
+            } else {
+                set[k].img = 0;
+            }
         }
     }
     if (!e) {
@@ -856,7 +897,9 @@ static int tex_bind_side(const TexObj *t)
         }
         void *b = 0;
         u32 sz;
-        if (glue_ge_find(tex_hash(t), t->w | t->h << 12 | (u32)t->fmt << 24, &b, &sz) && sz > 16) {
+        e->written = 0;
+        e->key = tex_hash(t);
+        if (ge_store_find(e->key, t->w | t->h << 12 | (u32)t->fmt << 24, &b, &sz) && sz > 16) {
             sceKernelDcacheWritebackRange(b, sz);
         } else {
             free(b);
@@ -891,7 +934,11 @@ static int tex_bind_pair(const TexObj *t, const TexObj *m)
     PairTex *set = &pair_tex[((u32)t->img >> 5 ^ (u32)m->img >> 7) % 32 * 4], *e = 0;
     for (int k = 0; k < 4 && !e; k++) {
         if (set[k].img == t->img && set[k].mimg == m->img) {
-            e = &set[k];
+            if (tex_same(&set[k].written, set[k].key, t) && tex_same(&set[k].mwritten, set[k].mkey, m)) {
+                e = &set[k];
+            } else {
+                set[k].img = 0;
+            }
         }
     }
     if (!e) {
@@ -909,7 +956,10 @@ static int tex_bind_pair(const TexObj *t, const TexObj *m)
         u32 sz;
         vram_tex_forget((const u8 *)e->blob + 16); /* a later blob can get this address */
         free_late(e->blob);
-        if (!glue_ge_find(tex_hash(t), tex_hash(m) ^ PAIR_SALT, &b, &sz)) {
+        e->written = e->mwritten = 0;
+        e->key = tex_hash(t);
+        e->mkey = tex_hash(m);
+        if (!ge_store_find(e->key, e->mkey ^ PAIR_SALT, &b, &sz)) {
             b = 0;
             static int nmiss; /* the dark layer is then drawn without its mask */
             if (nmiss++ < 16) {

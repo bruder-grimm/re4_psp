@@ -50,6 +50,7 @@ int glue_dbg_flags(void)
             tex_probe = 1;
             glue_log("gx: texprobe on\n");
         }
+        mip_blend_on = !glue_switch_present("nomipblend.txt");
         g3 = glue_switch_open("meshlvl.txt");
         if (g3 >= 0) {
             char b[4] = {0};
@@ -127,31 +128,11 @@ int glue_dbg_flags(void)
         if (glue_switch_present("scopeperf.txt")) {
             glue_scope_profile = 1;
         }
-        if (glue_switch_present("satreuse.txt")) {
-            glue_sat_reuse = 1;
-            glue_log("sat: reuse line transforms and direction\n");
-        }
         if (glue_switch_present("satcache.txt")) {
             glue_sat_cache = 1;
             glue_log("sat: exact floor and route query caches enabled\n");
         }
-        int fd = glue_switch_open("atbodybatch.txt");
-        if (fd >= 0) {
-            char mode = 0;
-            sceIoRead(fd, &mode, 1);
-            sceIoClose(fd);
-            glue_at_body_batch = mode == '2' ? 2 : 1;
-            glue_log("atari: four-wide body collision rejection mode %d\n", glue_at_body_batch);
-        }
-        fd = glue_switch_open("atvfpu.txt");
-        if (fd >= 0) {
-            char mode[8] = {0};
-            sceIoRead(fd, mode, sizeof mode - 1);
-            sceIoClose(fd);
-            glue_at_vfpu = mode[0] == '2' ? 2 : 1;
-            glue_log("sat: VFPU line kernel mode %d\n", glue_at_vfpu);
-        }
-        fd = glue_switch_open("posevfpu.txt");
+        int fd = glue_switch_open("posevfpu.txt");
         if (fd >= 0) {
             char args[24] = {0};
             unsigned frame = 0;
@@ -264,11 +245,11 @@ int glue_dbg_flags(void)
             re4_worldoff = strtoul(v, &e_, 16);
             u32 d_ = strtoul(e_, 0, 10);
             if (d_ > 1000) {
-                re4_w1_far = (f32)d_;
+                draw_distance_fixed = (f32)d_;
             }
         }
-        glue_log("gx: worldoff %08x (world-render items off: W0 1 W1 2 W2 4 W3 8), W1 draw distance %.0f\n",
-                 re4_worldoff, re4_w1_far);
+        glue_log("gx: worldoff %08x (world-render items off: W0 1 W1 2 W2 4 W3 8), fixed draw distance %.0f\n",
+                 re4_worldoff, draw_distance_fixed);
     }
     {
         char v[16] = {0};

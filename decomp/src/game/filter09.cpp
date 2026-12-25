@@ -14,7 +14,11 @@
 // Screen fade-out filter: keeps a half-size copy of the last frame and blends it back,
 // spreading it outwards (g_bSpred) while the game is stopped.
 
+#define BAND_Y 56            // the scissor of Filter09Render
+#define BAND_H (SCR_H - 111)
+
 int GetDrawTmpBufType();
+extern "C" int glue_codec_copy;    // port/glue/gx/framebuffer_copy.inl
 
 void Filter09Render();
 void Filter09GetEFB(int div, int div2);
@@ -58,9 +62,12 @@ void Filter09GetEFB(int div, int div2)
     static u8 vfilter[7] __attribute__((aligned(32))) = { 32, 0, 0, 0, 0, 0, 32 };
 
     GXSetCopyFilter(0, rm->sample_pattern, 0, vfilter);
-    GXSetTexCopySrc(0, 0, SCR_W / div, SCR_H / div);
+    GXSetTexCopySrc(0, BAND_Y, SCR_W / div, BAND_H / div); // PSP: the visible band only, whole rows (the edge crept in)
     GXSetTexCopyDst((SCR_W >> 1) / div2, (SCR_H >> 1) / div2, 6, 1);
+    int others = glue_codec_copy; // PSP: screen copies are off except where one is asked for
+    glue_codec_copy = 1;
     GXCopyTex(filter09_buff, 0);
+    glue_codec_copy = others;
     GXSetCopyFilter(rm->aa, rm->sample_pattern, 1, rm->vfilter);
     GXPixModeSync();
     GXInvalidateTexAll();
@@ -83,7 +90,7 @@ void Filter09Render()
         return;
     }
     DCInvalidateRange(filter09_buff, 0x38000);
-    GXSetScissor(0, 56, SCR_W, SCR_H - 111);
+    GXSetScissor(0, BAND_Y, SCR_W, BAND_H);
     Filter09DrawBuffer();
     SetScissorState();
     LightMgr.setFog();
@@ -100,10 +107,12 @@ static void Filter09GXDraw(f32 x, f32 y, f32 z, f32 u, f32 v, f32 alpha, f32 s, 
     GXInitTexObj(&tex, filter09_buff, (SCR_W >> 1) / div, (SCR_H >> 1) / div, 6, 0, 0, 0);
     GXInitTexObjLOD(&tex, 1, 1, 0.0f, 0.0f, 0.0f, 0, 0, 0);
     GeVtx* q = ge_imm(&m, GE_QUADS, 4, &tex, 0);
-    ge_v(&q[0], x - ofs, y - ofs, z, u, v, c);
-    ge_v(&q[1], x + (f32) SCR_W / s + ofs, y - ofs, z, u + 1.0f, v, c);
-    ge_v(&q[2], x + (f32) SCR_W / s + ofs, y + (f32) SCR_H / s + ofs, z, u + 1.0f, v + 1.0f, c);
-    ge_v(&q[3], x - ofs, y + (f32) SCR_H / s + ofs, z, u, v + 1.0f, c);
+    // 1.5: the viewport's rounding left the last row open, the clear colour came in there
+    f32 y0 = y + (f32) BAND_Y, y1 = y0 + (f32) BAND_H / s + 1.5f, oy = ofs * (f32) BAND_H / (f32) SCR_H;
+    ge_v(&q[0], x - ofs, y0 - oy, z, u, v, c);
+    ge_v(&q[1], x + (f32) SCR_W / s + ofs, y0 - oy, z, u + 1.0f, v, c);
+    ge_v(&q[2], x + (f32) SCR_W / s + ofs, y1 + oy, z, u + 1.0f, v + 1.0f, c);
+    ge_v(&q[3], x - ofs, y1 + oy, z, u, v + 1.0f, c);
 }
 
 // Captures the frame when requested, draws it back, and with g_bSpred adds the expanding

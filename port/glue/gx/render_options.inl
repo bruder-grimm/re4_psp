@@ -10,7 +10,48 @@
  * now moves only the far-list switch (dl_lod_dist: parts past it draw their coarse idx_lod). */
 /* the look view draws the whole valley, mostly tiny far triangles: the GE has room (PSP: 49k tris, wait 0.2 ms) */
 #define NR_TRI_BUDGET (re4_look_view ? 60000u : 48000u)
-#define CLOSED_ROOM_TRIS 33000u /* PSP, r117: 30k triangles leave 8 ms of the frame free */
+/* The draw distance under fog (stage 1, trans.cpp Render) follows the time the frames need: nearer while they are too long,
+ * further while there is room. The fog ends there (fog_fit), so what moves is haze, never an edge. A room without a sky
+ * (r117's church) ends at its walls and starts with everything. */
+#define BUSY_HIGH 31500.0f /* us of the 33.3 ms a frame has; between the two the distance stays */
+#define BUSY_LOW 28500.0f
+#define SKY_FAR 110000.0f /* the village's sky dome and the end of its fog are at 113 m */
+#define START_FAR 30000.0f /* a new room with a sky */
+static f32 draw_distance_follow(f32 distance, f32 farthest)
+{
+    f32 busy = (f32)frame_busy_us;
+    if (busy > BUSY_HIGH) {
+        /* a far view that turns into the crowd: twice as fast down to 40 m (r101, 2026-12-24: seven slow frames in half a second) */
+        f32 fast = distance > FOG_SHIFTED ? 2.0f : 1.0f;
+        distance *= 1.0f - fminf((busy - BUSY_HIGH) / BUSY_HIGH * 0.2f, 0.04f) * fast;
+    } else if (busy < BUSY_LOW) {
+        distance *= 1.0f + fminf((BUSY_LOW - busy) / BUSY_LOW * 0.02f, 0.005f);
+    }
+    return fmaxf(fminf(distance, farthest), DRAW_NEAREST);
+}
+static void draw_distance_frame(void)
+{
+    extern unsigned char *pG;
+    static u32 room;
+    static f32 distance = START_FAR;
+    u32 now_in = pG ? *(u16 *)(pG + 0x4F9C) : 0;
+    if (room != now_in) {
+        room = now_in;
+        distance = re4_room_sky ? START_FAR : ROOM_FAR;
+    }
+    if (draw_distance_fixed > 0.0f) {
+        distance = draw_distance_fixed;
+    } else if (re4_boss_alive) { /* never hidden by the fog (user, 2026-12-22); 3 % a frame, so the haze does not jump */
+        distance = fminf(distance * 1.03f, NO_FAR);
+    } else if (distance > ROOM_FAR) {
+        distance *= 0.97f;
+    } else {
+        distance = draw_distance_follow(distance, re4_room_sky ? SKY_FAR : ROOM_FAR);
+    }
+    re4_w1_far = re4_look_view ? LOOK_FAR : distance;
+    /* a closed room keeps the near fit: matched over 250 m, r102's haze at 5 m was gone */
+    fog_fit_far = re4_look_view || re4_room_sky || re4_boss_alive ? re4_w1_far : fminf(re4_w1_far, DRAW_NEAREST);
+}
 static f32 nr_lod_base;
 static void nr_budget_frame(void)
 {
@@ -55,33 +96,7 @@ static void nr_budget_frame(void)
     if (scenery_boot < 0.0f) {
         scenery_boot = glue_scenery_far;
     }
-    /* r100 (forest, game fog to 41.5 m): trees popped in at the 18 m cut against the bright sky (user, 2026-12-20).
-     * 30 m there: PSP dev_popl3 17-25k tris, no frame over 34 ms (no cut: 33k, 6 late frames in 240) */
-    static f32 w1_boot = -1.0f;
-    if (w1_boot < 0.0f) {
-        w1_boot = re4_w1_far;
-    }
-    extern unsigned char *pG;
-    f32 limit = pG && *(u16 *)(pG + 0x4F9C) == 0x100 && w1_boot == 18000.0f ? 30000.0f : w1_boot;
-    /* A room without a sky (r117's church) ends at its walls: no port limit, until one frame there was too heavy (r103, r107);
-     * from then on the limit stays for the visit, so the fog wall moves in once and never back and forth. */
-    static u32 closed_room; /* the room whose frames were all light so far */
-    static int closed_light;
-    u32 room = pG ? *(u16 *)(pG + 0x4F9C) : 0;
-    static f32 open_limit;
-    if (closed_room != room) {
-        closed_room = room;
-        closed_light = 1;
-        open_limit = re4_room_sky ? limit : NO_FAR;
-    }
-    closed_light &= last <= CLOSED_ROOM_TRIS;
-    /* no port limit while a boss lives: he is never hidden by the fog wall (user, 2026-12-22). The limit moves 3 % a frame, so
-     * the wall does not jump when he appears or dies. */
-    open_limit = re4_boss_alive || (!re4_room_sky && closed_light) ? fminf(fmaxf(open_limit, limit) * 1.03f, NO_FAR)
-                                                                   : fmaxf(fminf(open_limit, 100000.0f) * 0.97f, limit);
-    re4_w1_far = re4_look_view ? LOOK_FAR : open_limit;
-    /* a closed room keeps the near fit: matched over 250 m, r102's haze at 5 m was gone */
-    fog_fit_far = re4_look_view || re4_room_sky || re4_boss_alive ? re4_w1_far : fminf(re4_w1_far, limit);
+    draw_distance_frame();
     if (re4_w1_on && !(re4_worldoff & 2) && fog_on && far > re4_w1_far) {
         /* W1: draw distance cut to re4_w1_far under fog (fog_fit ends the fog there); the game's scenery models
          * (trans.cpp kindid 2) past it get no batch, lights or draw. No fog (interiors): unchanged. worldoff 2: off */
@@ -165,18 +180,6 @@ static NR_COLD void nr_load_switches(void)
         }
         glue_log("nr: litprobe %d from frame %d\n", nr_light_probe, nr_light_probe_frame);
     }
-    f = glue_switch_open("clipbox.txt");
-    if (f >= 0) {
-        char b = '1';
-        sceIoRead(f, &b, 1);
-        sceIoClose(f);
-        nr_clipbox_mode = b >= '0' && b <= '4' ? b - '0' : 1;
-        glue_log("clipbox: mode %d\n", nr_clipbox_mode);
-    }
-    if (glue_switch_present("nrclipstate.txt")) {
-        nr_clip_state_reuse = 1;
-        glue_log("nr: clipped rigid state reuse on (nrclipstate.txt)\n");
-    }
     f = glue_switch_open("bbtexlist.txt");
     if (f >= 0) {
         char value[16] = {0};
@@ -210,14 +213,6 @@ static NR_COLD void nr_load_switches(void)
                      nr_billboard_run_state_frame);
         }
     }
-    f = glue_switch_open("rigidpacket.txt");
-    if (f >= 0) {
-        char b = '1';
-        sceIoRead(f, &b, 1);
-        sceIoClose(f);
-        nr_packet_mode = b == '2' ? 2 : 1;
-        glue_log("nr packet: mode %d\n", nr_packet_mode);
-    }
     f = glue_switch_open("scenerypx.txt");
     if (f >= 0) {
         char b[8] = {0};
@@ -242,6 +237,7 @@ static NR_COLD void nr_load_switches(void)
     }
     nr_popl = glue_switch_present("popl.txt");
     nr_sbake_off = glue_switch_present("sbakeoff.txt");
+    glue_order_off = glue_switch_present("orderoff.txt");
     extern int sun_shadow_on;
     { /* sun_shadows.inl. "2": casters only (cost split); "3": on in even seconds only (quickshot.py on / off pairs) */
         char v[4] = {0};
@@ -267,12 +263,29 @@ static NR_COLD void nr_load_switches(void)
         extern int glue_fog_var;
         char v[8] = {0};
         glue_fog_var = glue_switch_text("fogvar.txt", v, sizeof v) ? atoi(v) : 0;
+        fill_cap_on = glue_switch_present("fillcap.txt");
+        if (glue_switch_text("mipbias.txt", v, sizeof v)) {
+            glue_mip_bias = atoi(v);
+        }
+        glue_near_haze_on = glue_switch_text("nearhaze.txt", v, sizeof v) ? atoi(v) : 1;
     }
     {
+        extern int leaves_on; /* leaves.inl */
+        extern int ripples_on; /* water_ripples.inl */
+        extern int scenery_lights_on; /* scenery_lights.inl */
         extern int char_shadow_on; /* character_shadows.inl: "1 N" on for the N nearest, "2" tiles only (cost split) */
         extern f32 re4_char_shadow_light[3];
         char v[64] = {0};
         extern int char_shadow_max;
+        if (glue_switch_text("roomlight.txt", v, sizeof v)) {
+            sscanf(v, "%d", &scenery_lights_on);
+        }
+        if (glue_switch_text("ripples.txt", v, sizeof v)) {
+            sscanf(v, "%d", &ripples_on);
+        }
+        if (glue_switch_text("leaves.txt", v, sizeof v)) {
+            sscanf(v, "%d", &leaves_on);
+        }
         if (glue_switch_text("charshadow.txt", v, sizeof v)) {
             sscanf(v, "%d %d", &char_shadow_on, &char_shadow_max);
         }

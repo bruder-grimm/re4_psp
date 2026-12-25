@@ -2,8 +2,9 @@
  * Part of gx.c. sunshadow.txt turns it on (r100 only for now: the sun of shadowbake.wall_sun).
  * 1. nr_draw records the rigid models of the frame (mesh, world matrix).
  * 2. At the first foot-shadow flush after them (trans_ot.cpp: after the scenery models, before effects and HUD) the
- *    casters (not the flat parts) mark the stencil byte of a 256 x 256 8888 target in VRAM (after the EFB copy target, low 2 MB), seen along
- *    the sun (orthographic, 40 m around the player), from their far lists with their own textures (alpha test: leaves).
+ *    casters (not the flat parts) mark the stencil byte of a 256 x 256 8888 target in VRAM (after the EFB copy target,
+ * low 2 MB), seen along the sun (orthographic, 40 m around the player), from their far lists with their own textures
+ * (alpha test: leaves).
  * 3. The flat parts (ground: box height <= 1/4 of its width, >= 2 m wide) are drawn again at the level the main pass
  *    used, z test equal-or-nearer without write, multiply, the target as a CI16 texture through the texture matrix
  *    (position as source): CLUT index = the stencil byte, 0 -> white, 0xFF -> SUN_SHADE.
@@ -13,8 +14,8 @@
 #define SUN_MAP 256
 #define SUN_EXT 40000.0f /* map width in world units (mm): 15.6 cm a texel */
 #define SUN_REC 512
-#define SUN_SHADE 0x8C /* shadow brightness (x0.55) */
-int sun_shadow_on, sun_shadow_dbg; /* sundbg.txt: 1 receivers red, 2 the map on screen */
+#define SUN_SHADE 0x8C                      /* shadow brightness (x0.55) */
+int sun_shadow_on, sun_shadow_dbg;          /* sundbg.txt: 1 receivers red, 2 the map on screen */
 f32 sun_dir[3] = {-0.304f, 0.819f, 0.486f}; /* to the sun, r100 (shadowbake.wall_sun); sundir.txt "x y z": any room */
 int sun_any_room;
 static struct {
@@ -70,12 +71,12 @@ static int sun_parts(NrMesh *m)
     f32 k = power_of_two(-m->frac);
     u32 nr = 0, nc = 0;
     for (u32 i = 0; i < m->np; i++) {
-        if (m->ent[i] && !m->pbox[i].skip && sun_flat(&m->pbox[i], k)) {
+        if (m->ent[i] && !part_box(m, i)->skip && sun_flat(part_box(m, i), k)) {
             p[nr++] = i;
         }
     }
     for (u32 i = 0; i < m->np; i++) {
-        if (m->ent[i] && m->frag[NR_LEVELS * i + 1] && !sun_flat(&m->pbox[i], k)) {
+        if (m->ent[i] && m->frag[NR_LEVELS * i + 1] && !sun_flat(part_box(m, i), k)) {
             p[nr + nc++] = i;
         }
     }
@@ -249,7 +250,7 @@ static void sun_shadow_pass(void)
         }
         for (u32 j = 0; j < m->sun_nr; j++) {
             u32 i = m->sunp[j];
-            const struct NrPBox *b = &m->pbox[i];
+            const struct NrPBox *b = part_box(m, i);
             f32 lo[3], hi[3];
             for (int a = 0; a < 3; a++) {
                 lo[a] = b->bmin[a] * k;
@@ -303,8 +304,8 @@ static void sun_shadow_pass(void)
     ge_mode_valid = 0;
     sun_rec_n = 0;
     if (++sun_frames % 120 == 0) {
-        glue_log("sun: frame %u: %u casters, %u receiver models a frame\n", stat_frames, sun_casters / 120,
-                 sun_receivers / 120);
+        glue_stat("sun: frame %u: %u casters, %u receiver models a frame\n", stat_frames, sun_casters / 120,
+                  sun_receivers / 120);
         sun_casters = sun_receivers = 0;
     }
 }

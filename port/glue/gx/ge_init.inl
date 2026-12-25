@@ -43,6 +43,7 @@ static void gu_init(void)
             glue_log("gx: no room for VRAM textures (%u KB)\n", vram_tex_arena_size >> 10);
         }
     }
+    memset((void *)0x44000000, 0, RE4_FB_END); /* the frame shown first still holds the PSP menu's memory */
     sceGuInit();
     sceGuSetCallback(GU_CALLBACK_FINISH, ge_finish_callback);
     {

@@ -98,8 +98,9 @@ static __attribute__((noinline)) int lights_select_nat(f32 cx, f32 cy, f32 cz, u
         g->c = 1.0f;
         g->l = L->k[1] / k0;
         g->q = L->k[2] / k0;
-        u32 cr8 = (u32)(c->r * strength), cg8 = (u32)(c->g * strength), cb8 = (u32)(c->b * strength);
-        g->col = rgba(cr8 > 255 ? 255 : cr8, cg8 > 255 ? 255 : cg8, cb8 > 255 ? 255 : cb8, 255);
+        f32 in = strength < 1.0f ? strength : 1.0f;
+        g->over = strength < 1.0f ? 1.0f : strength;
+        g->col = rgba((u32)(c->r * in), (u32)(c->g * in), (u32)(c->b * in), 255);
         g->spot = cr_[j] != 0.0f;
         g->att = att;
         g->ex[0] = c->r * se;
@@ -222,8 +223,9 @@ static __attribute__((noinline)) int lights_select_new(f32 bx, f32 by, f32 bz, u
         g->c = 1.0f;
         g->l = kk[1] / k0;
         g->q = kk[2] / k0;
-        u32 cr8 = (u32)(c->r * strength), cg8 = (u32)(c->g * strength), cb8 = (u32)(c->b * strength);
-        g->col = rgba(cr8 > 255 ? 255 : cr8, cg8 > 255 ? 255 : cg8, cb8 > 255 ? 255 : cb8, 255);
+        f32 in = strength < 1.0f ? strength : 1.0f;
+        g->over = strength < 1.0f ? 1.0f : strength;
+        g->col = rgba((u32)(c->r * in), (u32)(c->g * in), (u32)(c->b * in), 255);
         g->spot = (u8)spot;
         g->att = att;
         g->ex[0] = ex[0];
@@ -304,7 +306,7 @@ static NR_COLD u32 ge_limit_to_two_lights(
     int a[3] = {amb & 0xFF, amb >> 8 & 0xFF, amb >> 16 & 0xFF};
     for (int j = 0; j < n; j++) {
         for (int k = 0; k < 3; k++) {
-            int v = (int)((selected_lights[j].col >> (k * 8) & 0xFF) * f) - (j < 2 ? 255 : 0);
+            int v = (int)((selected_lights[j].col >> (k * 8) & 0xFF) * f * selected_lights[j].over) - (j < 2 ? 255 : 0);
             if (v > 0) {
                 a[k] += v / 2;
             }
@@ -397,13 +399,13 @@ static __attribute__((noinline)) void ge_send_lights(int n, f32 f)
     int ns = 0;
     for (int j = 0; j < n; j++) {
         sg[ns] = &selected_lights[j];
-        sc4[ns++] = color_scale(selected_lights[j].col, la[j] > 0.0f ? f * la[j] : f);
+        sc4[ns++] = color_scale(selected_lights[j].col, selected_lights[j].over * (la[j] > 0.0f ? f * la[j] : f));
     }
     /* GX lets the light colour x the length-2 normals exceed 255; the GE caps a light colour at 255: what is over goes
      * into a free slot as a copy of the light */
     for (int j = 0; j < n && ns < 4 && !ge_probe_no_light_copies; j++) {
         int ex[3], any = 0;
-        f32 fj = la[j] > 0.0f ? f * la[j] : f;
+        f32 fj = selected_lights[j].over * (la[j] > 0.0f ? f * la[j] : f);
         for (int k = 0; k < 3; k++) {
             ex[k] = (int)((selected_lights[j].col >> (k * 8) & 0xFF) * fj) - 255;
             if (ex[k] > 255) {

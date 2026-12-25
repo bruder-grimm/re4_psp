@@ -2,7 +2,7 @@
  * its statics). */
 /* ------------------------------------------------------------------ model display lists: GE geometry, offline
  * A model part's display list (trans.cpp commonModelTrans) is drawn from GE-ready geometry the converter made
- * (port/tools/gemodel.py, the <file>.ge sidecars, dvd.c glue_ge_find): one indexed triangle list over a GE vertex
+ * (port/tools/gemodel.py, the <file>.ge sidecars, ge_store.c): one indexed triangle list over a GE vertex
  * buffer with the static positions, a position index per vertex for skinned parts (they gather their per-frame
  * positions), the bounds and a far-view index list. Nothing is built here. The GE transforms: GU_MODEL is the GX
  * position matrix with the s16 position scale folded in. trans.cpp tells which kind of positions and the model
@@ -37,7 +37,8 @@ typedef struct {
 #define BONE_TAB 256
 static u8 *bone_pool; /* the even frames' palettes, then the odd frames' at the same offsets */
 static u32 bone_cap;
-static u32 bone_new_start, bone_new_end, bone_new_frame; /* offsets made since the last copy, and their frame's parity */
+static u32 bone_new_start, bone_new_end,
+    bone_new_frame; /* offsets made since the last copy, and their frame's parity */
 static struct {
     const void *info;
     u32 size, frame;
@@ -199,7 +200,7 @@ typedef struct GeometryEntry {
     /* cliptab.py: idx in spatial cells, nck rows of u32 first, u32 count, s16 bmin[3], bmax[3] */
     const u8 *ck;
     u32 nck;
-    VramVertices clip_vertices[2]; /* what the clipper and the cells draw from: near, far */
+    VramVertices clip_vertices[2];  /* what the clipper and the cells draw from: near, far */
     u8 skin_seen[2], skin_resident; /* geometry_residency.inl, per detail level: last draw; bit: in eDRAM */
 } GeometryEntry;
 #define DL_HASH 2048
@@ -209,7 +210,6 @@ static GeometryEntry *geometry_table[DL_HASH];
 static u32 dl_model_key;
 extern unsigned char re4_lc[];
 
-int glue_ge_find(u32 k1, u32 k2, void **out, u32 *size);
 static u32 fnv1a_hash(const u8 *p, u32 n, u32 h)
 {
     for (u32 i = 0; i < n; i++) {
@@ -583,7 +583,7 @@ static GeometryEntry *dl_load(const u8 *list, u32 nbytes)
     if (gx_dbg & 0x80) {
         glue_log("gx: load list %p %u bytes k1 %08x\n", list, nbytes, k1); /* debug */
     }
-    if (!glue_ge_find(k1, dl_model_key, &blob, &size)) {
+    if (!ge_store_find(k1, dl_model_key, &blob, &size)) {
         if (stat_dl_misses++ < 16) {
             glue_log("gx: no GE sidecar entry for list %p (%u bytes, keys %08x %08x)\n", list, nbytes, k1,
                      dl_model_key);
@@ -605,7 +605,8 @@ static GeometryEntry *dl_load(const u8 *list, u32 nbytes)
     stat_dl_loads++;
     return e;
 }
-/* the shadow mesh of the model dl_model_key (shadowmesh.py): a skinned entry of its own, freed with the others. 0: none */
+/* the shadow mesh of the model dl_model_key (shadowmesh.py): a skinned entry of its own, freed with the others. 0: none
+ */
 #define SHADOW_K1 0x5AAD0DE5u
 static int dl_shadows_found; /* the disc folder has them */
 static const GeometryEntry *dl_load_shadow(void)
@@ -617,7 +618,7 @@ static const GeometryEntry *dl_load_shadow(void)
         }
     }
     void *blob;
-    if (!glue_ge_find(SHADOW_K1, dl_model_key, &blob, &size)) {
+    if (!ge_store_find(SHADOW_K1, dl_model_key, &blob, &size)) {
         return 0;
     }
     GeometryEntry *e = calloc(1, sizeof *e);

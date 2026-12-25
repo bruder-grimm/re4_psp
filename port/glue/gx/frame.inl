@@ -6,6 +6,8 @@
         if (glue_log_sync == 1 && pad_reads >= 1690)     \
             glue_log("mark: pad %u " w "\n", pad_reads); \
     } while (0)
+static void frame_trace(void); /* gx/frame_trace.inl */
+static void frame_trace_write(void);
 static void swap_now(void)
 {
     if (!swap_deferred) {
@@ -49,6 +51,7 @@ static void swap_now(void)
         }
     }
     if (glue_quit_frame && stat_frames >= glue_quit_frame) {
+        frame_trace_write();
         re4_exit("test script");
     }
     if (glue_shot_user) {
@@ -67,12 +70,13 @@ static void swap_now(void)
         swap_dt_us = swap_stats.ready ? now - swap_stats.last_us : 0;
         re4_frame_stats_sample(&swap_stats, now, sceDisplayGetVcount());
     }
+    frame_trace();
     if (swap_stats.count == 120) {
-        glue_log("cadence: frame %u swap %u intervals mean %u us min %u p95<=%u max %u | >34ms %u late-vblank %u "
-                 "missed-vblanks %u fast-vblank %u\n",
-                 stat_frames, swap_stats.count, (u32)(swap_stats.total_us / swap_stats.count), swap_stats.min_us,
-                 re4_frame_stats_percentile(&swap_stats, 95), swap_stats.max_us, swap_stats.over_budget,
-                 swap_stats.late_vblank, swap_stats.missed_vblanks, swap_stats.fast_vblank);
+        glue_stat("cadence: frame %u swap %u intervals mean %u us min %u p95<=%u max %u | >34ms %u late-vblank %u "
+                  "missed-vblanks %u fast-vblank %u\n",
+                  stat_frames, swap_stats.count, (u32)(swap_stats.total_us / swap_stats.count), swap_stats.min_us,
+                  re4_frame_stats_percentile(&swap_stats, 95), swap_stats.max_us, swap_stats.over_budget,
+                  swap_stats.late_vblank, swap_stats.missed_vblanks, swap_stats.fast_vblank);
         re4_frame_stats_reset_window(&swap_stats);
     }
 }
@@ -91,9 +95,9 @@ static void frame_clear(void)
     sceGuEnable(GU_SCISSOR_TEST);
     shadows_reset();
 }
-/* memory rewritten by a load (dvd.c, io.c; any thread): queued here, the texture caches drop what they made from it at
- * the next frame start (gx/frame.inl tex_written_apply). A piece that continues the last one extends it; more than 16
- * ranges between two frames (room loads) drop everything. */
+/* memory rewritten by a load (dvd.c, io.c, DCFlushRange; any thread): queued here, the caches check what they made from
+ * it after the next frame start (gx/texture_binding.inl tex_written_apply). A piece that touches a queued range extends
+ * it; more than 16 ranges between two frames (room loads) mean all memory. */
 static struct {
     const u8 *p;
     u32 len;
@@ -101,16 +105,23 @@ static struct {
 static volatile int tex_written_count;
 void glue_tex_range_written(const void *p, u32 len)
 {
-    int st = sceKernelCpuSuspendIntr();
-    if (tex_written_count > 16)
+    const u8 *start = p, *end = start + len;
+    int st = sceKernelCpuSuspendIntr(), i = 0;
+    int n = tex_written_count > 16 ? 0 : tex_written_count;
+    while (i < n && (start > tex_written_queue[i].p + tex_written_queue[i].len || end < tex_written_queue[i].p)) {
+        i++;
+    }
+    if (tex_written_count > 16 || !len) {
         ;
-    else if (tex_written_count &&
-             tex_written_queue[tex_written_count - 1].p + tex_written_queue[tex_written_count - 1].len ==
-                 (const u8 *)p) {
-        tex_written_queue[tex_written_count - 1].len += len;
-    } else if (tex_written_count < 16) {
-        tex_written_queue[tex_written_count].p = p;
-        tex_written_queue[tex_written_count].len = len;
+    } else if (i < n) {
+        const u8 *old_end = tex_written_queue[i].p + tex_written_queue[i].len;
+        if (start < tex_written_queue[i].p) {
+            tex_written_queue[i].p = start;
+        }
+        tex_written_queue[i].len = (u32)((end > old_end ? end : old_end) - tex_written_queue[i].p);
+    } else if (n < 16) {
+        tex_written_queue[n].p = start;
+        tex_written_queue[n].len = len;
         tex_written_count++;
     } else {
         tex_written_queue[0].p = 0;
@@ -120,7 +131,8 @@ void glue_tex_range_written(const void *p, u32 len)
     sceKernelCpuResumeIntr(st);
 }
 static void tex_written_apply(void);
-static u32 ge_busy_starts; /* frames begun with the GE still on the last list */
+static void nr_meshes_rewritten(const u8 *a, u32 len); /* mesh_cache.inl */
+static u32 ge_busy_starts;                             /* frames begun with the GE still on the last list */
 static void frame_begin(void)
 {
     if (frame_open) {
@@ -158,11 +170,12 @@ static void frame_begin(void)
             osd_ge_us += t0;
         }
     }
-    /* closed without a present (GXDrawDone in the middle of a frame: esp09, esp0e): the GE may still draw the other list,
-     * and nothing it reads may change (one-frame artifacts on the PSP, 2026-12-22; PPSSPP's GE is always done) */
+    /* closed without a present (GXDrawDone in the middle of a frame: esp09, esp0e): the GE may still draw the other
+     * list, and nothing it reads may change (one-frame artifacts on the PSP, 2026-12-22; PPSSPP's GE is always done) */
     int ge_idle = sceGeDrawSync(1) == 0;
     ge_busy_starts += !ge_idle;
     sceGuStart(GU_DIRECT, ge_command_lists[current_list]);
+    sceGuTexLevelMode(GU_TEXTURE_AUTO, (f32)glue_mip_bias * 0.1f);
     list_qid[current_list] = ge_list_executed[0];
     ge_mark_count = 0; /* gesig markers index this buffer's labels */
     kick_begin();

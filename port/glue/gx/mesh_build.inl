@@ -85,12 +85,14 @@ static int nr_record_part(NrMesh *m, const u8 *part, int far, u32 *bytes, u32 *t
         }
         sceGuEnable(GU_ALPHA_TEST);
         sceGuAlphaFunc(GU_GREATER, part[0x14], 0xFF);
+        m->cut = 1;
     } else {
         if (!tex_bind_native(tp)) {
             nr_reject_counts[28]++;
             return 0;
         }
         sceGuDisable(GU_ALPHA_TEST);
+        m->solid = 1;
     }
     /* no sceGuTexFunc here: its register (201, TFUNC) also holds the colour doubling, which nr_draw sets per draw */
     sceGuEnable(GU_TEXTURE_2D);
@@ -98,9 +100,8 @@ static int nr_record_part(NrMesh *m, const u8 *part, int far, u32 *bytes, u32 *t
         sceGuTexFilter(GU_NEAREST, GU_NEAREST);
     } else {
         /* GU_LINEAR never sampled the levels the bind sends */
-        sceGuTexFilter(bound_mip_levels > 1 && (mip_filter_on || bound_mip_filter) ? GU_LINEAR_MIPMAP_NEAREST
-                                                                                   : GU_LINEAR,
-                       GU_LINEAR);
+        int mip = mip_blend_on ? GU_LINEAR_MIPMAP_LINEAR : GU_LINEAR_MIPMAP_NEAREST;
+        sceGuTexFilter(bound_mip_levels > 1 && (mip_filter_on || bound_mip_filter) ? mip : GU_LINEAR, GU_LINEAR);
     }
     sceGuTexWrap(nr_tex_wrap(tp->ws), nr_tex_wrap(tp->wt));
     f32 sx = (f32)tp->w / pow2(tp->w), sy = (f32)tp->h / pow2(tp->h);
@@ -288,7 +289,6 @@ static void nr_group_parts(NrMesh *m)
         free(order);
         return;
     }
-    m->order = order;
     m->grp = g--;
     m->ngrp = (u16)n;
     for (u32 i = 0; i < np && key[i] != ~0u; i++) {
@@ -304,6 +304,25 @@ static void nr_group_parts(NrMesh *m)
             g->bmin[a] = b->bmin[a] < g->bmin[a] ? b->bmin[a] : g->bmin[a];
             g->bmax[a] = b->bmax[a] > g->bmax[a] ? b->bmax[a] : g->bmax[a];
         }
+    }
+    struct NrPBox *sorted = memalign(64, np * sizeof *sorted);
+    if (sorted) {
+        m->nsolid = 0;
+        for (u32 i = 0; i < np; i++) {
+            sorted[i] = m->pbox[order[i]];
+            m->nsolid += !sorted[i].skip && !sorted[i].cutout;
+        }
+        for (u32 i = 0; i < np; i++) {
+            order[sorted[i].part] = (u16)i;
+        }
+        free(m->pbox);
+        m->pbox = sorted;
+        m->place = order;
+    } else {
+        free(m->grp);
+        m->grp = 0;
+        m->ngrp = 0;
+        free(order);
     }
     free(key);
 }
@@ -413,6 +432,8 @@ static int nr_build_fragments(NrMesh *m)
         for (u32 i = 0; i < np; i++) {
             struct NrPBox *b = &m->pbox[i];
             const GeometryEntry *e = m->ent[i];
+            memset(b, 0, sizeof *b);
+            b->part = (u16)i;
             b->skip = !e;
             if (!e) {
                 continue;
@@ -420,11 +441,16 @@ static int nr_build_fragments(NrMesh *m)
             memcpy(b->bmin, e->h->bmin, sizeof b->bmin);
             memcpy(b->bmax, e->h->bmax, sizeof b->bmax);
             b->small = e->h->small & 1; /* bit 1: cliptab.py cell table */
-            b->seen = 0;
             b->cutout = (cut[i >> 3] >> (i & 7)) & 1;
         }
         nr_group_parts(m);
         m->resident = calloc(NR_LEVELS * np, 1);
     }
     return 1;
+}
+/* 0 = solid, 1 = some parts alpha-tested, 2 = all */
+int nr_mesh_cut(const void *mesh)
+{
+    const NrMesh *m = mesh;
+    return !m->cut ? 0 : m->solid ? 1 : 2;
 }

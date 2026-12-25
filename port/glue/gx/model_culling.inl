@@ -12,142 +12,39 @@ static f32 dl_lod2_dist = 20000.0f;            /* past this view depth rigid par
 /* was 14000 (60 fps goal: fewer triangles) */ /* RE4 Lite: past this view depth (nearest box corner) big static parts
                                                   use idx_lod */
 static f32 dl_lod_dist = 8000.0f;
-static int box_test(const f32 lo[3], const f32 hi[3], int small, f32 *depth);
-/* Support-point AABB test: transform the four side planes once per model,
- * instead of transforming eight corners for every part. Depth remains the
- * nearest corner, so LOD selection retains its original conservative meaning. */
-static int box_test_old(const f32 lo[3], const f32 hi[3], int small, f32 *depth)
+/* 1 = the box is out of view. depth: view depth of its nearest corner. Rigid models: box_view_test.inl */
+static int box_test(const f32 lo[3], const f32 hi[3], int small, f32 *depth)
 {
     const f32(*m)[4] = position_matrices[current_position_matrix];
-    f32 zmax = m[2][3], zmin = m[2][3];
-    for (int k = 0; k < 3; k++) {
-        zmax += m[2][k] * (m[2][k] >= 0 ? hi[k] : lo[k]);
-        zmin += m[2][k] * (m[2][k] >= 0 ? lo[k] : hi[k]);
+    f32 middle[3], half[3], z = m[2][3], z_half = 0.0f;
+    for (int a = 0; a < 3; a++) {
+        middle[a] = (lo[a] + hi[a]) * 0.5f;
+        half[a] = (hi[a] - lo[a]) * 0.5f;
+        z += m[2][a] * middle[a];
+        z_half += fabsf(m[2][a]) * half[a];
     }
-    *depth = -zmax;
+    *depth = -(z + z_half);
     if (projection_type != 0 || (gx_dbg & 0x400)) {
         return 0;
     }
-    if (zmin > -1.0f + 0.01f || -zmax > (small ? dl_far_prop : dl_far) + 0.01f) {
+    if (z - z_half > -1.0f + 0.01f || *depth > (small ? dl_far_prop : dl_far) + 0.01f) {
         return 1;
     }
-    for (int p = 0; p < 4; p++) {
-        int axis = p / 2;
-        f32 sign = (p & 1) ? -1.0f : 1.0f;
-        f32 a = sign * proj[axis][axis], b = sign * proj[axis][2] - 1.0f, pl[4];
-        for (int k = 0; k < 4; k++) {
-            pl[k] = a * m[axis][k] + b * m[2][k];
-        }
-        f32 d = pl[3], mag = fabsf(d);
-        for (int k = 0; k < 3; k++) {
-            f32 v = pl[k] * (pl[k] >= 0 ? hi[k] : lo[k]);
-            d += v;
-            mag += fabsf(v);
-        }
-        if (d < -(0.01f + mag * 0.000001f)) {
-            return 1;
-        }
-    }
-    return 0;
-}
-/* box_test with a plane mask (step 2 of the CPU plan): bits 0-3 the side planes, 4 the near plane, 5 the far
- * distance. box_need_mask tests a model's whole box once; a plane its box is wholly inside cannot cull any of its
- * parts, so the part loop (nr_submit_rigid) tests only the planes the model box straddles. Mask 0 = depth only. */
-static f32 view_planes[4][4], view_planes_abs[4][3];
-static inline void box_planes(const f32 (*m)[4])
-{
-    static u32 epoch;
-    static int slot = -1;
-    if (epoch == box_test_epoch && slot == current_position_matrix) {
-        return;
-    }
-    epoch = box_test_epoch;
-    slot = current_position_matrix;
     for (int p = 0; p < 4; p++) {
         int axis = p / 2;
         f32 sign = (p & 1) ? -1.0f : 1.0f;
         f32 a = sign * proj[axis][axis], b = sign * proj[axis][2] - 1.0f;
-        for (int k = 0; k < 4; k++) {
-            view_planes[p][k] = a * m[axis][k] + b * m[2][k];
-        }
+        f32 d = a * m[axis][3] + b * m[2][3], r = 0.0f;
         for (int k = 0; k < 3; k++) {
-            view_planes_abs[p][k] = fabsf(view_planes[p][k]);
+            f32 n = a * m[axis][k] + b * m[2][k];
+            d += n * middle[k];
+            r += fabsf(n) * half[k];
         }
-    }
-}
-static inline __attribute__((always_inline)) int box_test_mask(const f32 lo[3], const f32 hi[3], int small, f32 *depth,
-                                                               u32 mask)
-{
-    /* A/B: the support-point test */
-    if (__builtin_expect(re4_r2off & 0x10000, 0)) {
-        return box_test_old(lo, hi, small, depth);
-    }
-    const f32(*m)[4] = position_matrices[current_position_matrix];
-    /* centre / half-extent form, straight line (the support-point selects compiled to FPU<->GPR moves, device
-     * cpusamp: box_test 0.6 ms a frame); the same tests up to rounding at the plane, the same 0.01 tolerance */
-    f32 c0 = (lo[0] + hi[0]) * 0.5f, c1 = (lo[1] + hi[1]) * 0.5f, c2 = (lo[2] + hi[2]) * 0.5f;
-    f32 e0 = (hi[0] - lo[0]) * 0.5f, e1 = (hi[1] - lo[1]) * 0.5f, e2 = (hi[2] - lo[2]) * 0.5f;
-    f32 zc = m[2][0] * c0 + m[2][1] * c1 + m[2][2] * c2 + m[2][3];
-    f32 zr = fabsf(m[2][0]) * e0 + fabsf(m[2][1]) * e1 + fabsf(m[2][2]) * e2;
-    f32 zmax = zc + zr, zmin = zc - zr;
-    *depth = -zmax;
-    if (!mask || projection_type != 0 || (gx_dbg & 0x400)) {
-        return 0;
-    }
-    if ((mask & 16) && zmin > -1.0f + 0.01f) {
-        return 1;
-    }
-    if ((mask & 32) && -zmax > (small ? dl_far_prop : dl_far) + 0.01f) {
-        return 1;
-    }
-    if (!(mask & 15)) {
-        return 0;
-    }
-    box_planes(m);
-    for (int p = 0; p < 4; p++) {
-        if (!(mask & (1u << p))) {
-            continue;
-        }
-        f32 d = view_planes[p][0] * c0 + view_planes[p][1] * c1 + view_planes[p][2] * c2 + view_planes[p][3];
-        f32 r = view_planes_abs[p][0] * e0 + view_planes_abs[p][1] * e1 + view_planes_abs[p][2] * e2;
         if (d + r < -0.01f - (fabsf(d) + r) * 0.000001f) {
             return 1;
         }
     }
     return 0;
-}
-static int box_test(const f32 lo[3], const f32 hi[3], int small, f32 *depth)
-{
-    return box_test_mask(lo, hi, small, depth, 63);
-}
-/* the tests a part inside the box lo..hi still needs (box_test_mask's mask): a plane the whole box is inside (with
- * margin) is dropped */
-static u32 box_need_mask(const f32 lo[3], const f32 hi[3])
-{
-    if (projection_type != 0 || (gx_dbg & 0x400) || (re4_r2off & 0x10000)) {
-        return 63;
-    }
-    const f32(*m)[4] = position_matrices[current_position_matrix];
-    f32 c0 = (lo[0] + hi[0]) * 0.5f, c1 = (lo[1] + hi[1]) * 0.5f, c2 = (lo[2] + hi[2]) * 0.5f;
-    f32 e0 = (hi[0] - lo[0]) * 0.5f, e1 = (hi[1] - lo[1]) * 0.5f, e2 = (hi[2] - lo[2]) * 0.5f;
-    f32 zc = m[2][0] * c0 + m[2][1] * c1 + m[2][2] * c2 + m[2][3];
-    f32 zr = fabsf(m[2][0]) * e0 + fabsf(m[2][1]) * e1 + fabsf(m[2][2]) * e2;
-    u32 need = 0;
-    if (zc + zr > -1.0f) {
-        need |= 16; /* a part could reach past the near plane */
-    }
-    if (-(zc - zr) > fminf(dl_far, dl_far_prop)) {
-        need |= 32; /* a part could lie past the draw distance */
-    }
-    box_planes(m);
-    for (int p = 0; p < 4; p++) {
-        f32 d = view_planes[p][0] * c0 + view_planes[p][1] * c1 + view_planes[p][2] * c2 + view_planes[p][3];
-        f32 r = view_planes_abs[p][0] * e0 + view_planes_abs[p][1] * e1 + view_planes_abs[p][2] * e2;
-        if (d - r < (fabsf(d) + r) * 0.0001f + 1.0f) {
-            need |= 1u << p; /* not wholly inside with margin */
-        }
-    }
-    return need;
 }
 
 static inline int clip_on(void);
@@ -199,4 +96,6 @@ typedef struct {
     u32 col;
     u8 spot, slot;
     f32 att, ex[3];
+    f32 over; /* >= 1: the strength col has no room for (Leon's light in r504: 1.64); clamped after the cut's factor, as
+                 the PS2: clamped before, coloured lights went white */
 } GeLight;

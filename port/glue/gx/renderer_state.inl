@@ -81,8 +81,8 @@ static u32 vram_tex_copies, vram_tex_bytes, vram_tex_hits, vram_tex_head, vram_t
  * geometry the rest (1552).
  * Village: 624 KB of textures were not enough (55 KB more from main RAM), the 2D ring used 236 KB at most */
 #define TEXTURE_BYTES (960u * 1024u)
-/* of them the 2D ring (texture_binding.inl): effects, HUD, menus. 192 KB thrashed (device: 7 copies + 10 RAM-textured draws a
- * frame, imm 3.5-5.7 ms) */
+/* of them the 2D ring (texture_binding.inl): effects, HUD, menus. 192 KB thrashed (device: 7 copies + 10 RAM-textured
+ * draws a frame, imm 3.5-5.7 ms) */
 #define VI_SIZE (256u * 1024u)
 /* with 2 MB: all that is left (gu_init) */
 static u32 vram_tex_arena_size = 0x200000u - RE4_FB_END; /* texture arena bytes from RE4_FB_END */
@@ -91,28 +91,38 @@ static u32 vram_tex_arena_size = 0x200000u - RE4_FB_END; /* texture arena bytes 
 #define EFB_COPY_WIDTH 240
 #define EFB_COPY_HEIGHT 136
 #define EFB_COPY_STRIDE 256
+#define EFB_COPY_PSM \
+    GU_PSM_8888 /* 136 KB of EFFECT_MAP_BYTES. 5650: the door's fade copies itself over and over and turned green */
 /* The render target after the depth buffer, in the low 2 MB: the GXCopyTex target, or a character's shadow map (128 KB)
  * with its softened copy (32 KB). Each is drawn and used at once, so they share it */
 #define EFFECT_MAP_BYTES 0x28000u
 /* VRAM offset of the target; 0: no copies (VRAM textures off) */
 static u32 efb_copy_vram_offset;
+static int target_corner; /* the game draws a render target into the corner of the frame (render_targets.inl) */
 /* the immediate path's VRAM ring (vram_imm) */ /* VRAM texture cache (vram_tex) */
 static u32 vram_imm_copies, vram_imm_misses, vram_imm_flip;
+int re4_occl_scenery_on(void);
 int re4_occl_scenery_hidden(const f32 v[3][4], const f32 pm[3][4], const f32 lo[3], const f32 hi[3]);
 static const f32 (*nr_occ_v)[4], (*nr_occ_pm)[4];
 static u32 nr_occl_parts;
-static u32 nr_occl_cells_hidden, nr_occl_cells_tested;   /* occlusion per cliptab cell (mesh_draw.inl) */
-static u32 copy_bytes[4], copy_count[4];   /* per 120 frames: vram_imm, vram_geometry, vram_tex, T4 mips (present.inl) */
+static u32 nr_occl_cells_hidden, nr_occl_cells_tested; /* occlusion per cliptab cell (mesh_draw.inl) */
+static u32 copy_bytes[4], copy_count[4]; /* per 120 frames: vram_imm, vram_geometry, vram_tex, T4 mips (present.inl) */
 static u32 vram_geometry_head, vram_geometry_used, vram_geometry_capacity, vram_geometry_base = 0x200000u;
 /* tex_probe (texprobe.txt, TEMP): every texture reads VRAM garbage: bounds the texel traffic */
 static int vram_textures_on = 1, tex_probe;
+static int fill_cap_on; /* fillcap.txt: big particles fade out (ge_cap) */
+int glue_mip_bias = 5;  /* mipbias.txt: tenths of a mip level added to the GE's automatic choice (below 0: sharper). 5:
+                           ground calmer while walking */
 /* mip_filter_on (default on, nomipf.txt = off): mip filter for textures with levels; bound_mip_filter: T4 levels always
  * take it */
 static int mipmaps_on, mip_filter_on, bound_mip_filter;
+static int mip_blend_on = 1; /* nomipblend.txt: a hard step between two mip levels, seen as a line on the ground before
+                                Leon (PSP, 2026-12-25); blending: +0.4 ms GE */
 /* room change: the VRAM textures and native fragments are dropped at the next synced swap */
 static int mesh_flush_requested;
 static u32 bone_used; /* of one frame's half of the pool */
-/* the frame's bone palettes in the eDRAM (model_geometry.inl); 0: the GE reads them from RAM. The village needs 62 KB */
+/* the frame's bone palettes in the eDRAM (model_geometry.inl); 0: the GE reads them from RAM. The village needs 62 KB
+ */
 #define BONE_VRAM_BYTES (64u * 1024u)
 static u32 bone_vram, bone_copied_bytes;
 static void bones_to_vram(void);
@@ -139,17 +149,20 @@ static int ge_cycle, ge_probe_mode, ge_probe_fixed, ge_busy, ge_sync_probe, fram
         }                                                                                                            \
     } while (0) /* probe: c_ 1 skinned, 2 static, 3 immediate */
 #define GEDRAW(...) GEDRAWC(2, __VA_ARGS__)
-/* gecycle 6: 1 pixel, no fill (GE split probe); 3: 6 + 7 */
-#define sceGuScissor(a_, b_, c_, d_)                                                                     \
-    sceGuScissor(a_, b_, (ge_probe_mode == 6 || ge_probe_mode == 3) && ge_probe_fixed ? (a_) + 1 : (c_), \
-                 (ge_probe_mode == 6 || ge_probe_mode == 3) && ge_probe_fixed ? (b_) + 1 : (d_))
+/* The callers give the corners (left, top, right, bottom); the SDK's call takes a width and height. With the corners
+ * passed on, the characters' shadow was drawn below the screen, into the picture on display (r31c flickered,
+ * 2026-12-23). gecycle 6: 1 pixel, no fill (GE split probe); 3: 6 + 7 */
+#define sceGuScissor(a_, b_, c_, d_)                                                                               \
+    sceGuScissor(a_, b_, (ge_probe_mode == 6 || ge_probe_mode == 3) && ge_probe_fixed ? 1 : (int)(c_) - (int)(a_), \
+                 (ge_probe_mode == 6 || ge_probe_mode == 3) && ge_probe_fixed ? 1 : (int)(d_) - (int)(b_))
 /* enemyoff.txt (hex), docs/devlog.md: bit0 = no Ganado cap (old path), bit1 = test: kill a Ganado every 5 s */
 u32 re4_enemyoff;
 int glue_shd_probe; /* shdprobe.txt: shadow.cpp logs the Id 4 (shadow) lights */
 /* trans.cpp Render: this room and moment may use the W1 cut */
 int re4_w1_on;
-/* trans.cpp: the binocular view is on. It looks across the whole village (r101; its sky dome reaches 113 m: a nearer cut dropped half of it), so the W1 cut moves out and the game's
- * own thin fog stays: at 18 m the view was a wall of fog (2026-12-22) */
+/* trans.cpp: the binocular view is on. It looks across the whole village (r101; its sky dome reaches 113 m: a nearer
+ * cut dropped half of it), so the W1 cut moves out and the game's own thin fog stays: at 18 m the view was a wall of
+ * fog (2026-12-22) */
 int re4_look_view;
 #define LOOK_FAR 130000.0f
 extern int re4_boss_alive; /* game.cpp */
@@ -159,9 +172,11 @@ extern int re4_room_sky;   /* scroll.cpp: the room has a sky dome */
  * link.py stubbed the name as a function and the game read its first instruction word (non-zero), so lit scenery
  * (r100's tree trunks) got no lights and drew black. 0: the game's lights (PS2 baked scenery still skips them) */
 int glue_scenelight_ambient;
-/* W1 draw distance with fog (worldoff.txt second number, game units = mm) */
-f32 re4_w1_far = 18000.0f;
-static f32 fog_fit_far = 18000.0f; /* gx_pixel_state.inl GXSetFog: the game's fog curve is matched up to here */
+#define DRAW_NEAREST 18000.0f          /* the draw distance under fog never gets shorter (render_options.inl) */
+#define ROOM_FAR 100000.0f             /* no room without a sky is longer */
+f32 re4_w1_far = DRAW_NEAREST;         /* the draw distance now, game units = mm */
+static f32 draw_distance_fixed;        /* worldoff.txt second number (tests): this distance in every frame */
+static f32 fog_fit_far = DRAW_NEAREST; /* gx_pixel_state.inl GXSetFog: the game's fog curve is matched up to here */
 /* worldoff.txt (hex): world-render lever items off, bit per item (W0 1, W1 2, W2 4, W3 8; docs/devlog.md) */
 u32 re4_worldoff;
 u32 re4_r2off =
@@ -270,7 +285,8 @@ static u32 stat_near_frames, stat_near_draws;
 static int ge_depth_range_mode;
 static int model_dirty;
 static u32 dl_cache_bytes;
-/* texture_binding.inl: palettes read from the sidecars, and those thrown out of the cache but still held for draw lists */
+/* texture_binding.inl: palettes read from the sidecars, and those thrown out of the cache but still held for draw lists
+ */
 static u32 t4_misses;
 static int t4_old_count;
 /* was 5 MB; the sidecars carry normals now (+33%), the village needs ~6.4 MB. The C heap is a fixed 8 MB block, so this
@@ -279,11 +295,12 @@ static int t4_old_count;
 static void dl_free_all(void);
 static int dl_flush_requested;
 static void vram_tex_reset(void);
-extern u32 glue_quit_frame;      /* io.c */
+extern u32 glue_quit_frame;            /* io.c */
 extern void re4_exit(const char *why); /* psp_main.c */
 /* geometry_residency.inl */
 static void geometry_residency_update(void);
 static void geometry_residency_forget(int entries);
+static void near_cells_forget(void); /* guard_band_clipper.inl */
 struct GeometryEntry;
 static void geometry_want_skin(struct GeometryEntry *e, int lod);
 /* when a draw list last ran: detail level << 6 | frame / 8 */
@@ -294,8 +311,9 @@ void glue_gx_room_change(void)
 {
     dl_flush_requested = 1;
     mesh_flush_requested = 1;
+    ge_store_room_change();
 }
-/* the C heap is full (dvd.c glue_ge_find): the draw caches are emptied after a frame, as for a room change. The request
+/* the C heap is full (ge_store.c): the draw caches are emptied after a frame, as for a room change. The request
  * stays until then: models without memory are marked bad and do not ask again. When it keeps coming back (one view does
  * not fit) the pause doubles, from 1 s to 1 min: parts stay undrawn instead of everything loading again and again */
 #define FLUSH_PAUSE_MIN 30
@@ -313,7 +331,9 @@ static void out_of_memory_flush(void)
     last = stat_frames;
     out_of_memory = 0;
     glue_log("gx: C heap full, draw caches (%u KB) emptied\n", dl_cache_bytes >> 10);
-    glue_gx_room_change();
+    dl_flush_requested = 1;
+    mesh_flush_requested = 1;
+    ge_store_out_of_memory();
 }
 /* shadows of what the GE was last sent (apply_state, bind_texture, dl_draw's model matrix): a draw sends only what
  * changed. Invalid (0) at a frame's start and after a list restart. */
@@ -349,9 +369,9 @@ void *list_mem(int size)
     return p + 2;
 }
 #define sceGuGetMemory list_mem
-/* sceGuClear for the same reason: libgu's takes its vertices from its own sceGuGetMemory, so every frame's clear let the
- * GE run into list words still in the CPU's cache. It read last frame's instead, mostly the same ones; when the scene
- * changed it took vertices for commands and never came back (r100 after a room jump, PSP, 2026-12-22). */
+/* sceGuClear for the same reason: libgu's takes its vertices from its own sceGuGetMemory, so every frame's clear let
+ * the GE run into list words still in the CPU's cache. It read last frame's instead, mostly the same ones; when the
+ * scene changed it took vertices for commands and never came back (r100 after a room jump, PSP, 2026-12-22). */
 static void ge_clear(u32 color, u32 depth, int planes)
 {
     enum { STRIP = RE4_FB32 ? 32 : 64, STRIPS = (RE4_FB_WIDTH + STRIP - 1) / STRIP }; /* fast clear: page wide */
@@ -402,10 +422,7 @@ static u32 gx_rot_vfpu_frame = ~0u;
 static int gx_rot_vfpu_mode;
 static u32 gx_pose_nonuniform_frame = ~0u;
 static int gx_pose_nonuniform_mode;
-int glue_sat_reuse;
 int glue_sat_cache;
-int glue_at_body_batch;
-int glue_at_vfpu; /* atvfpu.txt: 1 selects the PSP collision VFPU candidate, 2 compares and returns scalar */
 int glue_hokan_scale_only;
 u32 glue_hokan_skipped;
 static int light_per_part; /* lightpart.txt: light selection per part box */
@@ -425,3 +442,26 @@ static u8 __attribute__((aligned(64))) vpool[2][VPOOL];
 /* vpool_peak: largest CPU use per 120 frames (VP_CAP = VPOOL - ME_ARENA) */
 static u32 vpool_used, vpool_written_back, vpool_peak;
 #define VP_CAP (VPOOL - ME_ARENA) /* the tail of each pool is the ME's output arena (me.h) */
+
+/* A textured rectangle, u0 v0 u1 v1 onto x0 y0 x1 y1, in upright strips. The GE's texture cache holds 64 x 64 texels of
+ * 16 bits (64 x 32 of 32): one sprite across a wider picture that is not swizzled misses it in every row (16 GE cycles
+ * a pixel, PSP) */
+#define STRIP_TEXELS 32
+static void textured_strips(f32 u0, f32 v0, f32 u1, f32 v1, f32 x0, f32 y0, f32 x1, f32 y1)
+{
+    struct F {
+        f32 u, v, x, y, z;
+    };
+    int n = (int)((u1 - u0) / STRIP_TEXELS) + 1;
+    n = n > (int)(x1 - x0) ? (int)(x1 - x0) : n;
+    n = n < 1 ? 1 : n;
+    struct F *q = sceGuGetMemory(2 * n * (int)sizeof *q);
+    f32 a = x0, scale = (u1 - u0) / (x1 - x0);
+    for (int i = 0; i < n; i++) {
+        f32 b = i + 1 < n ? x0 + (f32)(int)((x1 - x0) * (f32)(i + 1) / (f32)n) : x1; /* on whole pixels */
+        q[2 * i] = (struct F){u0 + (a - x0) * scale, v0, a, y0, 0.0f};
+        q[2 * i + 1] = (struct F){u0 + (b - x0) * scale, v1, b, y1, 0.0f};
+        a = b;
+    }
+    sceGuDrawArray(GU_SPRITES, GU_TEXTURE_32BITF | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 2 * n, 0, q);
+}
