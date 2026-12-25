@@ -188,7 +188,7 @@ static NR_COLD void nr_load_switches(void)
         nr_billboard_texlist_frame = (u32)strtoul(value, NULL, 10);
         glue_log("nr: cached billboard texture lists from frame %u\n", nr_billboard_texlist_frame);
     }
-    nr_billboard_fast_frame = !gx_cpu_baseline && gx_perf_combo_frame == ~0u ? 0 : gx_perf_combo_frame;
+    nr_billboard_fast_frame = 0;
     f = glue_switch_open("bbfast.txt");
     if (f >= 0) {
         char value[16] = {0};

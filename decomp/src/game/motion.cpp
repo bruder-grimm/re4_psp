@@ -415,22 +415,6 @@ void MotionSetCore(cModel* m, void* w_, void* data_, void* seq_, int hokan, int 
 // MotionHokan needs the accumulated pre-blend scales, not the world matrices.
 extern "C" u32 re4_staticoff;   // gx.c staticoff.txt (code-read items, bit set = old path)
 int re4PartsWorldCalcIK(cModel* model);   // model.cpp
-extern "C" int glue_hokan_verify;
-extern "C" u32 glue_hokan_hash, glue_hokan_poses;
-
-void re4HashMotionPose(const cModel* model)
-{
-    u32 hash = glue_hokan_hash;
-    for (const cParts* part = model->pList; part; part = part->pList) {
-        const u8* bytes = (const u8*) part->mat;
-        for (unsigned i = 0; i < sizeof(Mtx); ++i) hash = (hash ^ bytes[i]) * 16777619u;
-        bytes = (const u8*) &part->r_scale;
-        for (unsigned i = 0; i < sizeof(Vec); ++i) hash = (hash ^ bytes[i]) * 16777619u;
-    }
-    glue_hokan_hash = hash;
-    ++glue_hokan_poses;
-}
-
 bool re4ParentFirstPose(cModel* model);
 static bool prepareHokanScales(cModel* model)
 {
@@ -665,9 +649,6 @@ static void motionPose(cModel* pEm, int advB)
             }
         }
     }
-#ifndef RE4_ME_POSE
-    if (glue_hokan_verify) re4HashMotionPose(pEm);
-#endif
 }
 
 // PSP port: the pose batch the Media Engine runs (glue me_task.c ME_JOB_POSE). build.py compiles this file a second
@@ -1616,12 +1597,6 @@ static inline f32 hermiteKeyValue(const u8* key, int format)
     return (f32)(s8)*key * 0.0001f;
 }
 
-static inline void hermite011(const u8* data, int i, int j, f32* val, f32* tan);
-static inline f32 hermiteMotionFast(const f32* x, const f32* v, f32 t);
-
-// Runtime A/B for the hot compact-key format (571 decoder calls/frame in the village profile).
-extern "C" int glue_motion_hermite;
-
 // PSP port: key layout 7 = layout 5 (s16 value, in-, out-tangent) repacked offline (conv.py motion) into
 // one 8-byte record per key {u16 frame, s16 value, s16 in, s16 out} per axis, after the u16 key count: the same axis size
 // (2 + 8n), so offsets stay. The frame search and the key read touch one cache line instead of two (device cpusamp: the
@@ -1701,7 +1676,7 @@ static int HermiteInterpolation7(HERMITE_SET* prm, Vec* out, u16* hist)
             --cnt;
         }
         if (!found) {
-            r = glue_motion_hermite ? hermiteMotionFast(val, tan, (frame - f0) / (f1 - f0)) : hermite(val, tan, (frame - f0) / (f1 - f0));
+            r = hermite(val, tan, (frame - f0) / (f1 - f0));
         }
         o[axis] = r;
     }
@@ -1824,8 +1799,7 @@ int HermiteInterpolation(HERMITE_SET* prm, Vec* out, u16* hist)
                     }
                     f1 = (f32) frames[nx];
                     if (frame < f1) {
-                        if (format == 5 && glue_motion_hermite) hermite011(data, idx, nx, val, tan);
-                        else Fcc_get_data_tbl[format](data, idx, nx, val, tan);
+                        Fcc_get_data_tbl[format](data, idx, nx, val, tan);
                         if (!(prm->Attr & 8)) {
                             *hp = idx;
                         }
@@ -1850,8 +1824,7 @@ int HermiteInterpolation(HERMITE_SET* prm, Vec* out, u16* hist)
             } while (--cnt);
         }
         if (!found) {
-            if (format == 5 && glue_motion_hermite) r = hermiteMotionFast(val, tan, (frame - f0) / (f1 - f0));
-            else r = hermite(val, tan, (frame - f0) / (f1 - f0));
+            r = hermite(val, tan, (frame - f0) / (f1 - f0));
         }
         o[axis] = r;
     }
@@ -1888,27 +1861,6 @@ typedef union {
     cs.b.lo = d[(i) + 1];    \
     (dst) = (f32) cs.s * 0.0001f;
 #define FCC_S8(dst, i) (dst) = (f32) (s8) d[(i)] * 0.0001f;
-
-static inline void hermite011(const u8* data, int i, int j, f32* val, f32* tan)
-{
-    FccS16 cs;
-    const u8* d = data; // FCC_S16 addresses its input through the historical local name `d`.
-    FCC_S16(val[0], i * 6);
-    FCC_S16(val[1], j * 6);
-    FCC_S16(tan[0], i * 6 + 4);
-    FCC_S16(tan[1], j * 6 + 2);
-}
-
-static inline f32 hermiteMotionFast(const f32* x, const f32* v, f32 t)
-{
-    f32 t2 = t * t;
-    f32 t3 = t * t2;
-    f32 h01 = -(t3 + t3) + 3.0f * t2;
-    f32 h11 = t3 - t2;
-    f32 h10 = h11 - t2 + t;
-    f32 h00 = -h01 + 1.0f;
-    return x[0] * h00 + x[1] * h01 + v[0] * h10 + v[1] * h11;
-}
 
 // Key layout 0: f32 value, f32 in-tangent, f32 out-tangent (12 bytes/key); reads keys i0, i1.
 void Fcc_get_data_000(u8* d, int i, int j, f32* x, f32* t)

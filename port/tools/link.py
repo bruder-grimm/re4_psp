@@ -149,7 +149,6 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--glue", help="directory with the SDK glue objects / libraries")
     ap.add_argument("--hot-order", help="override the hot function order for a layout comparison")
-    ap.add_argument("--scratch-concat", action="store_true", help="build the matrix-concat scratchpad experiment")
     a = ap.parse_args()
     hof = a.hot_order or os.path.join(ROOT, "port", "tools", "hot_order.txt")
     hot = []
@@ -187,9 +186,6 @@ def main():
     if os.environ.get("RE4_SCCOUNT"):     # syscall counter probe (port/glue/sccount.c): wraps its SC_LIST names
         mode += ":sccount"
         defines += " -DRE4_SCCOUNT=1"
-    if a.scratch_concat:
-        mode += ":scratch-concat"
-        defines += " -DRE4_SCRATCH_CONCAT=1"
     profile_objects = []
     if profiling:
         for obj in ["psp_main.o", "stubs.o", *portglue]:

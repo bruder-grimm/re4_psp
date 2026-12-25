@@ -313,9 +313,6 @@ static void vram_tex_forget(const u8 *src)
 }
 static const u8 *vram_tex_any(const u8 *src, u32 size, int unaligned_ok)
 {
-    if (tex_probe) {
-        return (const u8 *)(0x04000000u + VT_BASE);
-    }
     if (!vram_textures_on || (((u32)src & 15) && !unaligned_ok) || size > 128 * 1024) {
         return src;
     }

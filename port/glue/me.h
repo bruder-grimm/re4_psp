@@ -281,7 +281,6 @@ u8 *gx_vpool_tail(int list);
 void me_init(void); /* before the AV modules are loaded (MIST resets the ME) */
 void me_lock(void); /* around firmware ME calls (sceSasCore, sceAtrac decode) */
 void me_unlock(void);
-void me_use_published_clip_inputs(void);
 void me_list_begin(int list); /* kick_begin: the list's arena starts over */
 /* NULL: ring full or mode 0 (caller clips on the CPU) */
 u32 *me_clip_submit(const MeClip *c, u32 vt, int *slot);

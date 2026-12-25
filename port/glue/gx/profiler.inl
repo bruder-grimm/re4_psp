@@ -129,30 +129,9 @@ u32 glue_tm[8];
 u32 glue_anim_us, glue_bone_us;
 static void prof_report(int frames)
 {
-    if (glue_rot_vfpu == 2) {
-        glue_log("pose rotation: %u checked, %u mismatches\n", glue_rot_vfpu_checks, glue_rot_vfpu_bad);
-        glue_rot_vfpu_checks = glue_rot_vfpu_bad = 0;
-    }
-    if (glue_pose_nonuniform == 2 && gx_pose_nonuniform_mode != 3) {
-        glue_log("pose scaled: %u checked, %u mismatches\n", glue_pose_nonuniform_checks, glue_pose_nonuniform_bad);
-        glue_pose_nonuniform_checks = glue_pose_nonuniform_bad = 0;
-    }
-    if (glue_pose_fused) {
-        glue_log("pose fuse: %u combined traversals in %d frames\n", glue_pose_fused_count, frames);
-        glue_pose_fused_count = 0;
-    }
-    if (glue_hokan_verify) {
-        glue_log("hokan digest: %u poses %08x\n", glue_hokan_poses, glue_hokan_hash);
-        glue_hokan_poses = 0;
-        glue_hokan_hash = 2166136261u;
-    }
     glue_log("pose skip: %u skipped, %u full poses, %u posed late, %u stale drawn in %d frames\n", glue_pose_skipped,
              glue_pose_full, glue_pose_late, glue_pose_stale_drawn, frames);
     glue_pose_skipped = glue_pose_full = glue_pose_stale_drawn = glue_pose_late = 0;
-    if (glue_hokan_scale_only) {
-        glue_log("hokan: %u full world traversals skipped in %d frames\n", glue_hokan_skipped, frames);
-        glue_hokan_skipped = 0;
-    }
     if (glue_scope_profile) {
         scope_report();
         for (u32 i = 0; i < BONE_CALLER_SLOTS; i++) {

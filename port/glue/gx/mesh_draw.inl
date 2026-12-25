@@ -637,7 +637,7 @@ static int nr_draw_run(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4]
     u32 idp = nr_dump_tris_frame && stat_frames == nr_dump_tris_frame ? nr_draw_id_begin() : 0;
     glue_gx_view_model(v, pm);
     static u32 osd_cam_epoch;
-    if (!gx_view_epoch_mode || osd_cam_epoch != camera_epoch) {
+    if (osd_cam_epoch != camera_epoch) {
         memcpy(osd_camera, v, sizeof osd_camera);
         osd_cam_epoch = camera_epoch;
     }

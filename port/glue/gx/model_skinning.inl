@@ -130,12 +130,12 @@ static void dl_matrices(int frac)
         f32 k = power_of_two(15 - frac);
         ScePspFMatrix4 g;
         dl_model_matrix(&g, m, k);
-        static ScePspFMatrix4 lastm, lastv;
+        static ScePspFMatrix4 lastm;
         static u32 sent_view_epoch;
         ScePspFMatrix4 gv;
         if (split) { /* GU_VIEW = the camera */
             int reload = ge_view_id || !model_shadow_valid;
-            if (!gx_view_epoch_mode || reload || sent_view_epoch != camera_epoch) {
+            if (reload || sent_view_epoch != camera_epoch) {
                 gv.x.x = camera_matrix[0][0];
                 gv.x.y = camera_matrix[1][0];
                 gv.x.z = camera_matrix[2][0];
@@ -152,13 +152,8 @@ static void dl_matrices(int frac)
                 gv.w.y = camera_matrix[1][3];
                 gv.w.z = camera_matrix[2][3];
                 gv.w.w = 1;
-                if (gx_view_epoch_mode || reload || !words_equal(&gv, &lastv, sizeof gv)) {
-                    ge_matrix43(0x3C, GU_VIEW, &gv);
-                    sent_view_epoch = camera_epoch;
-                    if (!gx_view_epoch_mode) {
-                        lastv = gv;
-                    }
-                }
+                ge_matrix43(0x3C, GU_VIEW, &gv);
+                sent_view_epoch = camera_epoch;
             }
             ge_view_id = 0;
         } else if (!ge_view_id) {
@@ -236,11 +231,7 @@ static void nr_forget(void)
     ge_clut = 0;
     ge_double_color = -1;
     if (alpha_test_on) {
-        if (gx_state_groups) {
-            alpha_state_dirty = 1;
-        } else {
-            state_shadow_valid = 0;
-        }
+        alpha_state_dirty = 1;
     }
 }
 void glue_gx_view_model(const f32 v[3][4], const f32 m[3][4]);

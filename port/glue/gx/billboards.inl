@@ -178,11 +178,7 @@ static __attribute__((noinline)) void nr_billboard_draw_view(NrMesh *m, const u8
         sceGuEnable(GU_ALPHA_TEST);
         sceGuAlphaFunc(GU_GREATER, 0x14, 0xFF); /* coverage alpha, blended (bbbake.py ALPHA_MIN) */
         sceGuDisable(GU_CULL_FACE);
-        if (gx_state_groups) {
-            cull_state_dirty = 1;
-        } else {
-            state_shadow_valid = 0;
-        }
+        cull_state_dirty = 1;
         bound_mip_levels = 1;
     }
     if (first || previous->color != col) {

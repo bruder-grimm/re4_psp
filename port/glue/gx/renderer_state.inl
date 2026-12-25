@@ -73,7 +73,6 @@ extern int glue_tm_on;
 static int ge_diff_bad;
 static int wireframe_on; /* wire.txt: wireframe (GEDRAWC) */
 static int osd_on = 1;   /* on-screen stats (osd_draw); noosd.txt: off */
-int glue_mesh_level = 2;
 /* T4 palettes found without levels: VRAM full / none offline (cumulative) */
 static u32 vram_tex_copies, vram_tex_bytes, vram_tex_hits, vram_tex_head, vram_tex_full_count, t4_nomip_vram,
     t4_nomip_none;
@@ -108,8 +107,7 @@ static u32 nr_occl_parts;
 static u32 nr_occl_cells_hidden, nr_occl_cells_tested; /* occlusion per cliptab cell (mesh_draw.inl) */
 static u32 copy_bytes[4], copy_count[4]; /* per 120 frames: vram_imm, vram_geometry, vram_tex, T4 mips (present.inl) */
 static u32 vram_geometry_head, vram_geometry_used, vram_geometry_capacity, vram_geometry_base = 0x200000u;
-/* tex_probe (texprobe.txt, TEMP): every texture reads VRAM garbage: bounds the texel traffic */
-static int vram_textures_on = 1, tex_probe;
+static int vram_textures_on = 1;
 static int fill_cap_on; /* fillcap.txt: big particles fade out (ge_cap) */
 int glue_mip_bias = 5;  /* mipbias.txt: tenths of a mip level added to the GE's automatic choice (below 0: sharper). 5:
                            ground calmer while walking */
@@ -338,11 +336,6 @@ static void out_of_memory_flush(void)
 /* shadows of what the GE was last sent (apply_state, bind_texture, dl_draw's model matrix): a draw sends only what
  * changed. Invalid (0) at a frame's start and after a list restart. */
 static int state_shadow_valid, texture_shadow_valid, model_shadow_valid, texscale_shadow_valid;
-static int gx_state_groups;
-static u32 gx_state_groups_frame = ~0u;
-#ifdef RE4_SCRATCH_CONCAT
-static u32 gx_scratch_concat_frame = ~0u;
-#endif
 static int cull_state_dirty, alpha_state_dirty;
 /* apply_state left the alpha test on (nr fragments change it)*/
 static int alpha_test_on;
@@ -409,30 +402,10 @@ static const u8 ge_onoff_reg[22] = {0x22, 0x23, 0,    0x24, 0x21, 0x1D, 0x20, 0x
 static int kick_every = 6;
 /* immtime.txt: the imm: line's us (off by default, ~330 timer syscalls a frame) */
 static int imm_timing;
-static int gx_view_epoch_mode = 1, gx_light_recip;
-static int gx_cpu_baseline;
-static u32 gx_perf_combo_frame = ~0u;
-static unsigned gx_perf_combo_me = 1;
 int glue_scope_profile;
-int glue_pose_nonuniform = 1;
-u32 glue_pose_nonuniform_checks, glue_pose_nonuniform_bad;
-int glue_rot_vfpu = 1;
-u32 glue_rot_vfpu_checks, glue_rot_vfpu_bad;
-static u32 gx_rot_vfpu_frame = ~0u;
-static int gx_rot_vfpu_mode;
-static u32 gx_pose_nonuniform_frame = ~0u;
-static int gx_pose_nonuniform_mode;
 int glue_sat_cache;
-int glue_hokan_scale_only;
-u32 glue_hokan_skipped;
-static int light_per_part; /* lightpart.txt: light selection per part box */
 int glue_pose_skip = 1;    // PS2 off-screen pose skip (motion.cpp); noposeskip.txt turns it off
-int glue_motion_hermite;   // HermiteInterpolation format-5 compact-key A/B; hermite.txt enables it
 u32 glue_pose_skipped, glue_pose_full, glue_pose_stale_drawn, glue_pose_late;
-int glue_hokan_verify;
-int glue_pose_fused;
-u32 glue_pose_fused_frame, glue_pose_fused_count;
-u32 glue_hokan_hash = 2166136261u, glue_hokan_poses;
 static int kick_hold, kick_draw_count;
 static u32 *kick_last_position;
 /* per-frame vertices (immediate draws, skinned parts): a pool per GE list instead of sceGuGetMemory (which kicks the

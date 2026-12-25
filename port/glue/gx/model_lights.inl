@@ -16,10 +16,8 @@ static inline int lights_select_at(f32 bx, f32 by, f32 bz)
     /* up to 4 lights: all of them, the same for every part until the game loads a slot (it does per model) */
     int split = split_now();
     /* once per model as on PS2 (LightSetModel picks by distance to the model): the selection made for the model's
-     * first part stays until the next model loads its lights. lightpart.txt: the old per-part-box selection with more
-     * than 4 lights */
-    if (selected_light_count >= 0 && mask == selected_light_mask && selected_light_split == split &&
-        (!light_per_part || __builtin_popcount(mask) <= 4)) {
+     * first part stays until the next model loads its lights. */
+    if (selected_light_count >= 0 && mask == selected_light_mask && selected_light_split == split) {
         return selected_light_count;
     }
     return lights_select_new(bx, by, bz, mask, split);
@@ -387,12 +385,7 @@ static __attribute__((noinline)) void ge_send_lights(int n, f32 f)
             if (d > 0.0f && light_bound_radius < light_directional_threshold * d) {
                 f32 den = g->c + g->l * d + g->q * d * d;
                 la[j] = den > 1.0f ? 1.0f / den : 1.0f;
-                if (gx_light_recip) {
-                    f32 inv = 1.0f / d;
-                    ldir[j] = (ScePspFVector3){dx * inv, dy * inv, dz * inv};
-                } else {
-                    ldir[j] = (ScePspFVector3){dx / d, dy / d, dz / d};
-                }
+                ldir[j] = (ScePspFVector3){dx / d, dy / d, dz / d};
             }
         }
     }

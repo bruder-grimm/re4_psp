@@ -1367,37 +1367,15 @@ void cModel::motionPause()
     MotionPause(this);
 }
 
-extern "C" int glue_pose_fused;
-extern "C" u32 glue_pose_fused_frame, glue_pose_fused_count;
-extern "C" u32 glue_frames_presented;
-extern "C" int glue_hokan_verify;
-void re4HashMotionPose(const cModel* model);
-
 // Rebuilds the model matrix (cCoord), all parts matrices and the light volume matrix.
 void cModel::matUpdate()
 {
     cCoord::matUpdate();
-    if (glue_pose_fused && glue_frames_presented >= glue_pose_fused_frame &&
-        re4ParentFirstPose(this)) {
-        // A child is visited after its parent. Keep its freshly built
-        // local matrix hot and avoid copying it to world before overwriting it.
-        ++glue_pose_fused_count;
-        r_scale = scale;
-        for (cParts* part = pList; part; part = part->pList) {
-            TransformMatrix(part->l_mat, &part->ang, &part->pos, &part->scale);
-            if (part->motParts.flags & 2) {
-                PSMTXCopy(part->l_mat, part->mat);
-            } else {
-                updatePartWorld(part);
-            }
-        }
-        Motion.Pos_world = pos;
-    } else if (pList != NULL) {
+    if (pList != NULL) {
         partsMatCalc();
         partsWorldCalc();
     }
     LightInfo.updateMatrix(this);
-    if (glue_hokan_verify) re4HashMotionPose(this);
 }
 
 // Parts constructor: nothing beyond cModel.

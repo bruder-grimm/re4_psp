@@ -49,7 +49,6 @@ extern int glue_stats;
 extern int glue_log_sync;
 void glue_fnprof_init(void); /* fnprof.c: per-function profiler (RE4_FNPROF builds) */
 void glue_fnprof_frame(u32 frame);
-int glue_mtx_concat_scratch(void);
 int glue_dbg_flags(void);   /* gxdbg.txt (gx.c), read on first use */
 extern char glue_root[128]; /* the EBOOT's folder with a trailing '/', e.g. ms0:/PSP/GAME/RE4PSP/ */
 

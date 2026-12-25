@@ -607,8 +607,6 @@ void me_mix(const MeMixJob *j)
     me_mix_run(j);
 }
 
-void me_use_published_clip_inputs(void) { clip_inputs_published = 1; }
-
 void me_list_begin(int list)
 {
     if (want_firmware && !firmware_state) {

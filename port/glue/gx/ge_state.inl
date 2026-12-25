@@ -194,7 +194,7 @@ static __attribute__((noinline)) void apply_state_slow(void)
         k.fe = ramp ? fog_ge_end : fog_end;
         k.fc = fog_color;
     }
-    int all = !gx_state_groups || !state_shadow_valid || applied_state_debug != gx_dbg;
+    int all = !state_shadow_valid || applied_state_debug != gx_dbg;
     if (state_shadow_valid && !cull_state_dirty && !alpha_state_dirty && applied_state_debug == gx_dbg &&
         words_equal(&k, &last, sizeof k)) {
         applied_state_generation = state_generation;

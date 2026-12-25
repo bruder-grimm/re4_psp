@@ -260,8 +260,6 @@ void TransMatrix(Mtx m, Vec* pos)
     m[2][3] = pos->z;
 }
 
-extern "C" int glue_rot_vfpu;
-extern "C" u32 glue_rot_vfpu_checks, glue_rot_vfpu_bad;
 extern "C" u32 re4_r2off;
 
 static void rotMatrixVfpu(Mtx m, const Vec* angle, const Vec* pos, const Vec* scale)
@@ -350,28 +348,13 @@ static void transformReference(Mtx m, Vec* angle, Vec* pos, Vec* scale)
     }
 }
 
-static __attribute__((noinline, cold)) void verifyRotMatrix(Mtx m, Vec* angle, Vec* pos, Vec* scale)
-{
-    Mtx actual;
-    rotMatrixVfpu(actual, angle, pos, scale);
-    transformReference(m, angle, pos, scale);
-    ++glue_rot_vfpu_checks;
-    if (memcmp(m, actual, sizeof actual)) ++glue_rot_vfpu_bad;
-}
-
 void TransformMatrix(Mtx m, Vec* angle, Vec* pos, Vec* scale)
 {
 #ifdef RE4_ME_POSE   // the ME copy (build.py me_pose): no VFPU
     transformReference(m, angle, pos, scale);
-    return;
+#else
+    rotMatrixVfpu(m, angle, pos, scale);
 #endif
-    if (glue_rot_vfpu == 1) {
-        rotMatrixVfpu(m, angle, pos, scale);
-    } else if (glue_rot_vfpu == 2) {
-        verifyRotMatrix(m, angle, pos, scale);
-    } else {
-        transformReference(m, angle, pos, scale);
-    }
 }
 
 // Euler rotation in radians, Rz * Ry * Rx, with translation cleared.

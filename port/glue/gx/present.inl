@@ -26,36 +26,6 @@ void glue_gx_present(void)
     stat_near_frames += near_pass_on;
     glue_fnprof_frame(stat_frames + 1);
     ++stat_frames;
-    if (__builtin_expect(stat_frames == gx_state_groups_frame, 0)) {
-        gx_state_groups = 1;
-    }
-    if (__builtin_expect(stat_frames == gx_rot_vfpu_frame, 0)) {
-        glue_rot_vfpu = gx_rot_vfpu_mode;
-    }
-    if (__builtin_expect(gx_pose_nonuniform_mode == 3 && stat_frames == gx_pose_nonuniform_frame - 8, 0)) {
-        glue_pose_nonuniform = 2;
-    }
-    if (__builtin_expect(stat_frames == gx_pose_nonuniform_frame, 0)) {
-        if (gx_pose_nonuniform_mode == 3) {
-            glue_pose_nonuniform = glue_pose_nonuniform_checks != 0 && !glue_pose_nonuniform_bad;
-            glue_log("pose scaled device guard %s: %u checked, %u mismatches\n",
-                     glue_pose_nonuniform ? "passed" : "failed", glue_pose_nonuniform_checks, glue_pose_nonuniform_bad);
-        } else {
-            glue_pose_nonuniform = gx_pose_nonuniform_mode;
-        }
-    }
-#ifdef RE4_SCRATCH_CONCAT
-    if (__builtin_expect(stat_frames == gx_scratch_concat_frame, 0)) {
-        int ok = glue_mtx_concat_scratch();
-        glue_log("motion: scratchpad concat self-check %s\n", ok ? "passed" : "failed");
-    }
-#endif
-    if (__builtin_expect(stat_frames == gx_perf_combo_frame, 0)) {
-        gx_view_epoch_mode = 1;
-        if (gx_perf_combo_me) {
-            me_use_published_clip_inputs();
-        }
-    }
     { /* the real CPU clock: COP0 Count (profiler word 2) over one frame of wall time (no 32-bit wrap), once cpusamp.prx
        * mapped the counters */
         static u32 c0;
