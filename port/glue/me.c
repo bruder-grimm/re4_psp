@@ -126,7 +126,8 @@ static void me_dead(const char *why)
     /* mode 2 (inline): the CPU wrote every sublist already */
     for (u32 s = CTL_U->rd; me_mode == 1 && s != ctl.wr; s++) {
         MeJob *j = &jobs[s % ME_RING];
-        if (j->kind == ME_JOB_ROUTE || j->kind == ME_JOB_OT || j->kind == ME_JOB_SAT) {
+        if (j->kind == ME_JOB_ROUTE || j->kind == ME_JOB_OT || j->kind == ME_JOB_SAT || j->kind == ME_JOB_LEAVES ||
+            j->kind == ME_JOB_RIPPLES) {
             continue;
         }
         volatile u32 *w = (volatile u32 *)(0x40000000u | (u32)j->sub);
@@ -744,6 +745,68 @@ int me_occl_submit(const MeOccl *o)
     return 1;
 }
 
+/* the next step of the falling leaves. Without an ME (or with a full ring) the CPU makes it here */
+void me_leaves_submit(MeLeaves *b)
+{
+    ++b->ticket;
+    if (me_mode == 1 && ctl.wr - harvested_jobs >= ME_RING) {
+        harvest_results();
+    }
+    if (me_mode != 1 || ctl.wr - harvested_jobs >= ME_RING) {
+        sceKernelDcacheInvalidateRange(b->leaf, sizeof *b - offsetof(MeLeaves, leaf));
+        me_leaves_run(b);
+        b->done = b->ticket;
+        sceKernelDcacheWritebackInvalidateRange(b, sizeof *b);
+        sceKernelDcacheWritebackInvalidateRange(b->out, LEAF_MAX * LEAF_VERTICES * sizeof *b->out);
+        return;
+    }
+    sceKernelDcacheWritebackRange(b, offsetof(MeLeaves, leaf));
+    int slot = (int)(ctl.wr % ME_RING);
+    MeJob *j = &jobs[slot];
+    j->kind = ME_JOB_LEAVES;
+    j->seq = ctl.wr;
+    j->leaves = b;
+    j->sub = NULL;
+    job_fences[slot] = NULL; /* the GE list does not wait for this job */
+    publish_job(j);
+}
+int me_leaves_ready(const MeLeaves *b)
+{
+    return *(const volatile u32 *)((u32)&b->done | 0x40000000u) == b->ticket || me_mode != 1;
+}
+
+/* the next step of the water's waves; without an ME (or with a full ring) the CPU makes it here */
+void me_ripples_submit(MeRipples *b)
+{
+    ++b->ticket;
+    if (me_mode == 1 && ctl.wr - harvested_jobs >= ME_RING) {
+        harvest_results();
+    }
+    if (me_mode != 1 || ctl.wr - harvested_jobs >= ME_RING) {
+        sceKernelDcacheInvalidateRange(&b->quads, 64);
+        me_ripples_run(b);
+        b->done = b->ticket;
+        sceKernelDcacheWritebackInvalidateRange(b, sizeof *b);
+        sceKernelDcacheWritebackInvalidateRange(b->height[0], RIPPLE_CELLS * RIPPLE_CELLS * sizeof(f32));
+        sceKernelDcacheWritebackInvalidateRange(b->height[1], RIPPLE_CELLS * RIPPLE_CELLS * sizeof(f32));
+        sceKernelDcacheWritebackInvalidateRange(b->out, RIPPLE_QUADS * 6 * sizeof *b->out);
+        return;
+    }
+    sceKernelDcacheWritebackRange(b, offsetof(MeRipples, quads));
+    int slot = (int)(ctl.wr % ME_RING);
+    MeJob *j = &jobs[slot];
+    j->kind = ME_JOB_RIPPLES;
+    j->seq = ctl.wr;
+    j->ripples = b;
+    j->sub = NULL;
+    job_fences[slot] = NULL; /* the GE list does not wait for this job */
+    publish_job(j);
+}
+int me_ripples_ready(const MeRipples *b)
+{
+    return *(const volatile u32 *)((u32)&b->done | 0x40000000u) == b->ticket || me_mode != 1;
+}
+
 static MeRouteBatch route_batch;
 static u32 route_end;
 static int route_enabled = -1;
@@ -1091,7 +1154,8 @@ void me_pose_count(int me, int cpu, int blend, int hokan, int layout, int line)
         pose_n[i] += (u32)v[i];
     }
     if (++pose_calls == 600) {
-        glue_log("mepose: 600 frames: %u on the ME, %u on the CPU (blend %u, hokan %u, layout %u, shared line %u), wait %u us "
+        glue_log("mepose: 600 frames: %u on the ME, %u on the CPU (blend %u, hokan %u, layout %u, shared line %u), "
+                 "wait %u us "
                  "a frame, max %u\n",
                  pose_n[0], pose_n[1], pose_n[2], pose_n[3], pose_n[4], pose_n[5], pose_wait_us / 600, pose_wait_max);
         pose_calls = pose_wait_us = pose_wait_max = 0;
@@ -1149,7 +1213,7 @@ void me_drain(void)
         harvest_results();
     }
     if (++stat_frames == 120) {
-        if (me_mode || stat_jobs) {
+        if (glue_stats && (me_mode || stat_jobs)) {
             glue_log("me: mode %d | per frame: %u jobs, %u tasks, ME round trip %u us (task max %u) | drain wait %u "
                      "us/f max %u | ring full %u arena full %u | ME jobs run %u | GE stall clamps %u | publish wakes "
                      "%u skipped %u | ME bad jobs %u\n",
@@ -1161,7 +1225,7 @@ void me_drain(void)
         /* round 2: ME idle passes per second (load = 1 - rate / zero-load rate) and the mix latency */
         if (me_worker) {
             u32 now = sceKernelGetSystemTimeLow(), idle = CTL_U->idle, us = now - st_idle_t0;
-            if (st_idle_t0 && us) {
+            if (st_idle_t0 && us && glue_stats) {
                 glue_log("me: idle %u passes/s | mix %u waits, mean %u us, max %u, over 2 ms %u | mixes %u, between "
                          "jobs %u\n",
                          (unsigned)((u64)(idle - st_idle0) * 1000000u / us), st_mix_n,
@@ -1172,7 +1236,7 @@ void me_drain(void)
             st_idle_t0 = now;
             st_mix_n = st_mix_us = st_mix_max = st_mix_2ms = 0;
         }
-        glue_log("me: bone palette writeback per 120 drains: %u WritebackAll, %u ranges\n", st_bone_all, st_bone_rng);
+        glue_stat("me: bone palette writeback per 120 drains: %u WritebackAll, %u ranges\n", st_bone_all, st_bone_rng);
         st_bone_all = st_bone_rng = 0;
         st_stall_clamps = 0;
         st_publish_kicks = st_skipped_kicks = 0;

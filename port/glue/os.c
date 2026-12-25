@@ -171,12 +171,70 @@ BOOL OSRestoreInterrupts(BOOL level)
 /* ------------------------------------------------------------------ reports */
 /* Every line goes to stdout (PPSSPP's log, PSPLink) and to <root>log.txt on the memory stick. The file is written in
  * blocks, each with open / append / close (the card records a file's size on close, so a crash keeps what was
- * written): glue_log_flush runs every 120 frames (gx.c), when the buffer is three quarters full, on a fatal error and
- * at exit. */
+ * written). A thread does it (glue_log_request), 2 s after the last time or when the buffer is three quarters full:
+ * opening a file on a memory stick takes 17-34 ms, the game must not wait for that. A fatal error and the exit write
+ * at once (glue_log_flush). */
 char glue_root[128] = "ms0:/PSP/GAME/RE4PSP/";
+
+/* The switch files (*.txt) next to the EBOOT, listed once: opening one that is not there takes 17-34 ms on a memory
+ * stick, and there are over a hundred of them. */
+#define SWITCH_MAX 48
+static char switch_names[SWITCH_MAX][24];
+static int switch_count = -1; /* -1 not listed yet, -2 no list: every name is tried */
+static void switches_list(void)
+{
+    char path[sizeof glue_root];
+    snprintf(path, sizeof path, "%s", glue_root);
+    path[strlen(path) - 1] = 0; /* the slash */
+    SceUID folder = sceIoDopen(path);
+    switch_count = folder < 0 ? -2 : 0;
+    if (folder < 0) {
+        return;
+    }
+    static SceIoDirent entry;
+    for (;;) {
+        memset(&entry, 0, sizeof entry);
+        int result = sceIoDread(folder, &entry);
+        if (result <= 0) {
+            if (result < 0) {
+                switch_count = -2;
+            }
+            break;
+        }
+        const char *type = strrchr(entry.d_name, '.');
+        if (!type || strcasecmp(type, ".txt") || strlen(entry.d_name) >= sizeof switch_names[0]) {
+            continue;
+        }
+        if (switch_count == SWITCH_MAX) {
+            switch_count = -2;
+            break;
+        }
+        strcpy(switch_names[switch_count++], entry.d_name);
+    }
+    sceIoDclose(folder);
+}
+static int switch_missing(const char *name)
+{
+    if (switch_count == -1) {
+        switches_list();
+    }
+    const char *type = strrchr(name, '.');
+    if (switch_count < 0 || !type || strcmp(type, ".txt") || strlen(name) >= sizeof switch_names[0]) {
+        return 0;
+    }
+    for (int i = 0; i < switch_count; i++) {
+        if (!strcasecmp(switch_names[i], name)) {
+            return 0;
+        }
+    }
+    return 1;
+}
 
 int glue_switch_open(const char *name)
 {
+    if (switch_missing(name)) {
+        return -1;
+    }
     char path[256];
     snprintf(path, sizeof path, "%s%s", glue_root, name);
     return sceIoOpen(path, PSP_O_RDONLY, 0);
@@ -206,6 +264,7 @@ int glue_switch_text(const char *name, char *text, int size)
 static char log_buffer[32768];
 static int log_length, log_lost, log_started;
 int glue_log_sync = -1;
+static SceUID log_request = -1; /* the log thread's semaphore; < 0 before it runs */
 static void log_add(const char *fmt, va_list ap)
 {
     char line[512];
@@ -242,7 +301,42 @@ static void log_add(const char *fmt, va_list ap)
     }
     if (full || sync || now - last > 2000000u) {
         last = now;
+        if (sync) {
+            glue_log_flush();
+        } else {
+            glue_log_request();
+        }
+    }
+}
+void glue_log_request(void)
+{
+    if (log_request < 0) {
         glue_log_flush();
+    } else {
+        sceKernelSignalSema(log_request, 1);
+    }
+}
+static int log_thread(SceSize args, void *argp)
+{
+    (void)args;
+    (void)argp;
+    for (;;) {
+        sceKernelWaitSema(log_request, 1, 0);
+        while (sceKernelPollSema(log_request, 1) >= 0) {
+        }
+        glue_log_flush();
+    }
+    return 0;
+}
+/* Above the game's threads (DVD task 0x18): most of its time is waiting for the card, and a game stuck in a loop still
+ * gets its last lines written. */
+void glue_log_thread_start(void)
+{
+    SceUID thread = sceKernelCreateThread("re4_log", log_thread, 0x16, 0x2000, PSP_THREAD_ATTR_USER, 0);
+    SceUID request = sceKernelCreateSema("re4_log_request", 0, 0, 1000, 0);
+    if (thread >= 0 && request >= 0) {
+        log_request = request;
+        sceKernelStartThread(thread, 0, 0);
     }
 }
 void glue_log_flush(void)
@@ -293,6 +387,8 @@ void glue_log(const char *fmt, ...)
     log_add(fmt, ap);
     va_end(ap);
 }
+int re4_scene_testing(void); /* port/src/psp/scene_test.cpp */
+void re4_exit(const char *why);
 void glue_fatal(const char *fmt, ...)
 {
     char msg[256];
@@ -303,6 +399,10 @@ void glue_fatal(const char *fmt, ...)
     glue_log("re4 FATAL: %s", msg);
     glue_memmap("fatal");
     glue_log_flush();
+    if (re4_scene_testing()) { /* a stopped game holds the Media Engine: the next start by psplink would freeze the PSP
+                                */
+        re4_exit("fatal error in a scene test");
+    }
     pspDebugScreenInit(); /* say it on screen too: the console has no other output */
     pspDebugScreenPrintf("\n RE4 PSP stopped:\n\n %s\n The log is %slog.txt\n\n Press HOME to exit.\n", msg, glue_root);
     for (;;) {
@@ -546,7 +646,12 @@ void OSResetStopwatch(OSStopwatch *sw) { OSInitStopwatch(sw, sw->name); }
 
 /* ------------------------------------------------------------------ caches, CPU registers: nothing to do on the PSP
  * CPU side */
-void DCFlushRange(void *p, u32 n) { glue_wb(p, n); }
+/* the game calls this after every copy of a loaded file (dvd.cpp, datactrl.cpp, block.cpp) */
+void DCFlushRange(void *p, u32 n)
+{
+    glue_wb(p, n);
+    glue_tex_range_written(p, n);
+}
 void DCStoreRange(void *p, u32 n) { glue_wb(p, n); }
 void DCStoreRangeNoSync(void *p, u32 n) { glue_wb(p, n); }
 void DCInvalidateRange(void *p, u32 n) { sceKernelDcacheWritebackInvalidateRange(p, n); }
@@ -566,7 +671,7 @@ void PPCMtpmc4(u32 v) { (void)v; }
  * their total (port/src/psp/gcram.c declares the pointers): link.py adds it to the stub's memory need. */
 #define RE4_LATE_KB 22956
 #define CARD_SCREEN_BYTES 0x20000 /* etc/memcard.das, 82 KB: all that this buffer holds */
-unsigned *ge_command_lists[2]; /* gx.c: 512 KB each */
+unsigned *ge_command_lists[2];    /* gx.c: 512 KB each */
 extern unsigned char *re4_core_buf, *re4_snd_sub_buf;
 static unsigned char *late_alloc(const char *name, unsigned size)
 {

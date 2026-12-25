@@ -123,6 +123,7 @@ static int entry(SceSize args, void *argp)
     re4_fpu_noexc();
     libc_register(); /* replaces a dead thread's entry on this stack */
     GThread *g = *(GThread **)argp;
+    glue_suspend_point(); /* suspended before it ran (suspend_other) */
     void *r = g->func(g->param);
     (void)r;
     glue_lock();
@@ -217,6 +218,7 @@ s32 OSResumeThread(void *t)
             g->started = 1;
             GThread *arg = g;
             int d = glue_lock_release_all();
+            glue_stress();
             sceKernelStartThread(g->uid, sizeof arg, &arg);
             glue_lock_restore(d);
         } else if (g->pending) { /* never stopped (glue_suspend_point not reached) */
@@ -469,7 +471,10 @@ void __retarget_lock_release_recursive(struct __lock *l)
 }
 
 /* suspends another thread now (the GameCube switches away from it at once), unless it waits for the big lock or is
- * inside libc: then it stops itself (glue_suspend_point) once it has the lock / has left libc */
+ * inside libc: then it stops itself (glue_suspend_point) once it has the lock / has left libc. A thread that
+ * OSResumeThread is about to start is still dormant and the kernel refuses to suspend it: it stops itself in entry().
+ * Without that the DVD task ran on although it counted as suspended, and the main thread never got the CPU back
+ * (2026-12-23) */
 static void suspend_other(GThread *g)
 {
     SceKernelThreadInfo ti;
@@ -477,8 +482,8 @@ static void suspend_other(GThread *g)
     int st = sceKernelCpuSuspendIntr(); /* the check and the suspend in one piece */
     volatile int *d = libc_depth_of(g->uid, 0);
     if ((d && *d > 0) || libc_sp_depth(g->uid) > 0 ||
-        (sceKernelReferThreadStatus(g->uid, &ti) >= 0 && (ti.status & PSP_THREAD_WAITING) &&
-         ti.waitId == glue_lock_uid())) {
+        (sceKernelReferThreadStatus(g->uid, &ti) >= 0 &&
+         ((ti.status & PSP_THREAD_STOPPED) || ((ti.status & PSP_THREAD_WAITING) && ti.waitId == glue_lock_uid())))) {
         if (!g->pending) {
             g->pending = 1;
             pending_any++;
@@ -787,8 +792,8 @@ void glue_thread_dump(void)
                  g->op, g->op_ra, r >= 0 ? ti.status : -1, r >= 0 ? ti.waitType : -1, r >= 0 ? ti.waitId : 0,
                  r >= 0 ? ti.currentPriority : -1, rs >= 0 ? si.currentCount : -1, rs >= 0 ? si.numWaitThreads : -1);
     }
-    { /* the game's task table (scheduler.h TASK, 0x348 bytes: Status +4, Task_no +6, pFunc +0x33C, arg +0x10): which task
-       * ran last (pCTask) and what each slot runs; a task spinning without TaskSleep starves the main thread */
+    { /* the game's task table (scheduler.h TASK, 0x348 bytes: Status +4, Task_no +6, pFunc +0x33C, arg +0x10): which
+       * task ran last (pCTask) and what each slot runs; a task spinning without TaskSleep starves the main thread */
         extern u8 Task[];
         extern u8 *pCTask;
         glue_log("hang: current task %p\n", pCTask);

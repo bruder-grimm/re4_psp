@@ -34,6 +34,17 @@ void glue_fatal(const char *fmt, ...);
 void glue_memmap(const char *why);                   /* memmap.c: user partition map in the log */
 void glue_mm_note(const char *name, void *p, u32 n); /* a partition block for the map */
 void glue_log_flush(void);
+void glue_log_request(void); /* the log thread writes what is there */
+void glue_log_thread_start(void);
+/* 1 = the counters of every part of the port in the log every 120 frames. 65 lines cost 7 ms, so only in scripted runs
+ * (input.txt) and with stats.txt (0 turns it off for a scripted run). */
+extern int glue_stats;
+#define glue_stat(...)             \
+    do {                           \
+        if (glue_stats) {          \
+            glue_log(__VA_ARGS__); \
+        }                          \
+    } while (0)
 /* 1 = logsync.txt is there: lines written at once, frame marks from pad read 1690 */
 extern int glue_log_sync;
 void glue_fnprof_init(void); /* fnprof.c: per-function profiler (RE4_FNPROF builds) */
@@ -59,6 +70,15 @@ extern u32 re4_smalloff;  /* smalloff.txt: small-item speedups off, bit per item
 extern u32 re4_staticoff; /* staticoff.txt: code-read items off, bit per item (gx.c) */
 /* gx/texture_binding.inl: memory rewritten by a load, VRAM texture copies of it are stale */
 void glue_tex_range_written(const void *p, u32 len);
+/* ge_store.c: the GE-ready geometry and textures of the disc files */
+extern const char *glue_converted_dir; /* dvd.c */
+void ge_store_init(void);
+void ge_store_file_opened(u32 file, const char *name);
+void ge_store_file_read(u32 file);
+void ge_store_room_change(void);
+void ge_store_out_of_memory(void);
+int ge_store_find(u32 k1, u32 k2, void **out, u32 *size);
+extern int glue_ge_try_again;
 void sceKernelDcacheWritebackAll(void);
 void sceKernelDcacheWritebackRange(const void *p, unsigned int n);
 static inline void glue_wb(const void *p, u32 n)

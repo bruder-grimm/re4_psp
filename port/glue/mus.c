@@ -945,9 +945,9 @@ int mus_mix(s16 *out, int n)
         for (int i = 0; i < NP; i++) {
             pl += players[i].st == ST_PLAY;
         }
-        glue_log("mus: 5s: playing %d | rms %u peak %u (with SAS) | underruns %u | cB %d %d %d %d\n", pl,
-                 mix_square_count ? (u32)sqrt((double)mix_square_sum / (double)mix_square_count) : 0, mix_peak,
-                 mix_underruns, cB[0], cB[1], cB[2], cB[3]);
+        glue_stat("mus: 5s: playing %d | rms %u peak %u (with SAS) | underruns %u | cB %d %d %d %d\n", pl,
+                  mix_square_count ? (u32)sqrt((double)mix_square_sum / (double)mix_square_count) : 0, mix_peak,
+                  mix_underruns, cB[0], cB[1], cB[2], cB[3]);
         mix_sample_count = 0;
         mix_square_sum = mix_square_count = 0;
         mix_peak = mix_underruns = 0;

@@ -501,6 +501,9 @@ void gameRoomInit()
     EvtDebug.myRoomInit();
     if (!SysFlagChk(pG, SYS_DOORDEMO)) {
         EmMgr.create(0, 0);
+#ifdef __psp__
+        PlDarkRoomInit();
+#endif
         PlRegistRoomEff((PlEffRoom*) effRoom);
     }
     SmdSetup(-1);

@@ -131,13 +131,16 @@ enum {
     ME_JOB_ROUTE = 5,
     ME_JOB_OT = 6,
     ME_JOB_SAT = 7,
-    ME_JOB_POSE = 8
+    ME_JOB_POSE = 8,
+    ME_JOB_LEAVES = 9,
+    ME_JOB_RIPPLES = 10
 };
 
-/* enemy pose batch (mepose.txt; decomp motion.cpp MotionPoseFlush): the ME runs the game's own pose code on these models
- * (me_MotionPoseBatch: build.py's VFPU-free copy, functions prefixed me_) while the CPU poses the others. The ME writes
- * the models themselves, so the CPU writes its whole cache back before the kick, touches none of them until the job is
- * done, then drops its lines of every range (model object, parts array). count / model / range: CPU; done: ME. */
+/* enemy pose batch (mepose.txt; decomp motion.cpp MotionPoseFlush): the ME runs the game's own pose code on these
+ * models (me_MotionPoseBatch: build.py's VFPU-free copy, functions prefixed me_) while the CPU poses the others. The ME
+ * writes the models themselves, so the CPU writes its whole cache back before the kick, touches none of them until the
+ * job is done, then drops its lines of every range (model object, parts array). count / model / range: CPU; done: ME.
+ */
 #define ME_POSE_MAX 64
 typedef struct {
     void *model[ME_POSE_MAX];
@@ -151,6 +154,67 @@ typedef struct {
     u32 pad1[15];
 } __attribute__((aligned(64))) MePoseBatch;
 void me_MotionPoseBatch(void **model, int n); /* game_all.o: the ME copy of motion.cpp MotionPoseBatch */
+
+/* falling leaves (gx/leaves.inl): the ME moves them in a box ahead of the camera and writes their triangles; the CPU
+ * only asks for the next frame's and draws the last ones. Units mm, vertices relative to center. */
+#define LEAF_MAX 96
+#define LEAF_VERTICES 6
+#define LEAF_ROOMS 8 /* indoor areas; r100 and r103 have 5 each */
+typedef struct {
+    u32 color;
+    s16 x, y, z, pad;
+} LeafVertex;
+typedef struct {
+    f32 center[3], eye[3], light[3]; /* center: of the box; light: the scene's colour, 0..1 */
+    u32 serial, ticket;              /* serial: a change scatters the leaves anew */
+    LeafVertex *out;                 /* LEAF_MAX * LEAF_VERTICES, 64-byte aligned */
+    u32 rooms;                       /* indoor areas in room[] */
+    f32 grow;                        /* 0..1, 0 while the player is indoors */
+    u32 pad0[2];
+    f32 room[LEAF_ROOMS]
+            [10]; /* floor, top, four corners x z: no leaf in there. The size keeps leaf[] on a cache line */
+    /* from here on written by the ME only */
+    struct {
+        f32 p[3], turn, tumble, speed; /* turn, tumble: 0..1 */
+    } leaf[LEAF_MAX];
+    u32 made, random;
+    volatile u32 done;
+    u32 pad1[13];
+} __attribute__((aligned(64))) MeLeaves;
+void me_leaves_run(MeLeaves *b); /* the kernel (CPU and ME) */
+void me_leaves_submit(MeLeaves *b);
+int me_leaves_ready(const MeLeaves *b);
+
+/* waves on water (gx/water_ripples.inl): a field of heights that moves with the camera, its cells fixed to the world */
+#define RIPPLE_CELLS 64
+#define RIPPLE_SIZE 150 /* mm */
+#define RIPPLE_QUADS 768
+#define RIPPLE_PUSHES 16
+typedef struct {
+    u32 color;
+    s16 x, y, z, pad;
+} RippleVertex;
+typedef struct {
+    s32 x, z;           /* the field's first cell */
+    f32 toward[2];      /* flat direction to the eye */
+    u32 serial, ticket; /* serial: a change starts with still water */
+    RippleVertex *out;  /* RIPPLE_QUADS * 6 */
+    f32 *height[2];     /* now, before: the ME's own */
+    u32 light, pushes;
+    struct {
+        s32 x, z;
+        f32 power;
+    } push[RIPPLE_PUSHES];
+    u32 pad0[5];
+    /* from here on written by the ME only */
+    u32 quads, made, turn;
+    s32 old_x, old_z;
+    volatile u32 done;
+    u32 pad1[10];
+} __attribute__((aligned(64))) MeRipples;
+void me_ripples_run(MeRipples *b); /* the kernel (CPU and ME) */
+void me_ripples_submit(MeRipples *b);
+int me_ripples_ready(const MeRipples *b);
 
 typedef struct {
     u32 kind, seq;
@@ -166,6 +230,8 @@ typedef struct {
         MeOtBatch *ot;
         MeSatBatch *sat;
         MePoseBatch *pose;
+        MeLeaves *leaves;
+        MeRipples *ripples;
         struct {
             const f32 (*mat)[3][4];
             u32 (*words)[16];

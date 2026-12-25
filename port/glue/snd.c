@@ -50,6 +50,7 @@ typedef struct {
 
 typedef struct {
     int used, running, age;
+    int paused; /* by the game's pause: the voice keeps its place in the sample */
     void (*drop)(void *);
     u32 cur, end, loop; /* nibble addresses as programmed */
     int loopflag;
@@ -75,7 +76,8 @@ static u8 *retired_tmp[NV];
 static void (*frame_cb)(void);
 static SceLwMutexWorkarea sound_mutex;
 static volatile int sound_running;
-static u32 stat_key_on, stat_ended, stat_callbacks, stat_no_free_voice, stat_unmapped, stat_acquired, stat_on_requests;
+static u32 stat_key_on, stat_ended, stat_callbacks, stat_no_free_voice, stat_unmapped, stat_copied, stat_acquired,
+    stat_on_requests;
 
 static void sound_lock(void)
 {
@@ -142,14 +144,31 @@ static void apply_pitch(int i)
 {
     u32 p = (u32)(((u64)voices[i].ratio * 32000u * 0x1000u / OUT_RATE) >> 16);
     voice_inputs[i].pitch = p < 1 ? 1 : p > 0x4000 ? 0x4000 : (int)p;
+    if (own_mixer && voices[i].paused) {
+        voice_inputs[i].pitch = 0; /* me_mix_run leaves the voice where it is */
+    }
     if (!own_mixer) {
         __sceSasSetPitch(&sas, i, voice_inputs[i].pitch);
+    }
+}
+
+static void voice_pause(int i, int on)
+{
+    if (voices[i].paused == on) {
+        return;
+    }
+    voices[i].paused = on;
+    if (own_mixer) {
+        apply_pitch(i);
+    } else {
+        __sceSasSetPause(&sas, 1u << i, on);
     }
 }
 
 static void voice_off(int i)
 {
     Voice *v = &voices[i];
+    voice_pause(i, 0); /* a paused voice would never reach its end */
     if (v->running) {
         if (own_mixer) {
             voice_inputs[i].off = 1;
@@ -193,7 +212,8 @@ static void voice_on(int i)
     }
     u8 *tmp = 0;
     u8 *p = glue_aram_ptr(from, bytes);
-    if (!p) { /* crosses a 1 MB page: copy */
+    if (!p) { /* its ARAM pages do not lie next to each other: copy */
+        stat_copied++;
         tmp = memalign(64, bytes);
         /* the ME reads it */
         if (tmp) {
@@ -440,6 +460,23 @@ void AXSetVoiceState(void *p, u16 state)
         voice_on(i);
     } else if (!state) {
         voice_off(i);
+    }
+    sound_unlock();
+}
+
+/* The game's pause (snd_iss4.cpp axv_work_update). An AX voice stopped with state 0 goes on from its current address
+ * with state 1; voice_off / voice_on would play the sample from its start again. A voice that ended meanwhile stays 0.
+ */
+void glue_voice_pause(void *p, int on)
+{
+    int i = voice_index(p);
+    if (i < 0) {
+        return;
+    }
+    sound_lock();
+    if (voices[i].running) {
+        voice_pause(i, on);
+        voice_blocks[i].pb[PB_STATE] = !on;
     }
     sound_unlock();
 }
@@ -700,7 +737,7 @@ static int snd_thread(SceSize a, void *p)
             /* output rate check: samples played per wall second */
             static u32 t_5s;
             u32 now = sceKernelGetSystemTimeLow();
-            if (t_5s) {
+            if (t_5s && glue_stats) {
                 glue_log("snd: output rate %u Hz (%u rounds in %u us)\n",
                          (u32)((u64)rounds * GRAIN * 1000000u / (now - t_5s)), rounds, now - t_5s);
             }
@@ -709,13 +746,14 @@ static int snd_thread(SceSize a, void *p)
             for (int i = 0; i < NV; i++) {
                 act += voices[i].running;
             }
-            glue_log("snd: 5s: acquire %u on-req %u keyon %u end %u cb %u active %d nofree %u unmapped %u | mix rms %u "
-                     "peak %u | thread us avg %u max %u gap max %u late %u | ax max %u lock wait %u burst %u | big "
-                     "lock hold max %u at %p | stack free %d\n",
-                     stat_acquired, stat_on_requests, stat_key_on, stat_ended, stat_callbacks, act, stat_no_free_voice,
-                     stat_unmapped, (u32)sqrt((double)sq / (double)cnt), peak, t_sum / rounds, t_max, gap_max, late,
-                     st_axmax, st_axwait, st_axburst, glue_lock_hold_max, glue_lock_hold_ra,
-                     sceKernelGetThreadStackFreeSize(0));
+            glue_stat("snd: 5s: acquire %u on-req %u keyon %u end %u cb %u active %d nofree %u unmapped %u copied %u | "
+                      "mix rms %u "
+                      "peak %u | thread us avg %u max %u gap max %u late %u | ax max %u lock wait %u burst %u | big "
+                      "lock hold max %u at %p | stack free %d\n",
+                      stat_acquired, stat_on_requests, stat_key_on, stat_ended, stat_callbacks, act, stat_no_free_voice,
+                      stat_unmapped, stat_copied, cnt ? (u32)sqrt((double)sq / (double)cnt) : 0, peak, t_sum / rounds,
+                      t_max, gap_max, late, st_axmax, st_axwait, st_axburst, glue_lock_hold_max, glue_lock_hold_ra,
+                      sceKernelGetThreadStackFreeSize(0));
             glue_lock_hold_max = 0;
             rounds = t_sum = t_max = peak = gap_max = late = 0;
             sq = cnt = 0;

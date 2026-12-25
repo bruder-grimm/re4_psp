@@ -42,13 +42,13 @@ static struct {
     u32 packs_left;   /* 2 KB packs not read yet */
     volatile int decoded, shown, quit, done;
     volatile int step, result, put, avail; /* decoder: the call it is in (0 between pictures), last results (log) */
-    int open, audio, paused, late, ticks; /* late: ticks whose due picture was not decoded yet */
-    int stall, stall_at; /* ticks since the decoder's last picture, that picture */
+    int open, audio, paused, late, ticks;  /* late: ticks whose due picture was not decoded yet */
+    int stall, stall_at;                   /* ticks since the decoder's last picture, that picture */
     u32 t0, tpause;
     char sound[160]; /* the .vgs, started with the first picture; "" after that */
 } movie;
 static TexObj tob __attribute__((aligned(16)));
-static int mov_lost; /* a decoder thread never came back: no more movies until a restart */
+static int mov_lost;    /* a decoder thread never came back: no more movies until a restart */
 #define STALL_TICKS 180 /* 3 s at 60 ticks */
 
 #define PMF_PACKS 192 /* packet ring: 384 KB, seconds of film */
@@ -289,6 +289,20 @@ int re4_mov_open(const char *fname)
     return 1;
 }
 
+/* event.cpp: waits until this picture is due, at most two vertical blanks. Without it the sound's clock and the game's
+ * frames drift against each other, and a game frame without an event frame has no button prompt and drops the press */
+void re4_mov_wait(int picture)
+{
+    for (int i = 0; i < 33 && movie.audio && !movie.paused && movie.shown >= 0 && picture < (int)movie.n; i++) {
+        int ended, pos = mus_movie_pos(&ended);
+        if (ended || pos < 0 || movie.done ||
+            (movie.decoded >= picture && (long long)pos * 30000 / (1001LL * 44100) >= picture)) {
+            return;
+        }
+        sceKernelDelayThread(1000);
+    }
+}
+
 /* one game frame: 1 while playing, 0 at the end (or when nothing is open) */
 int re4_mov_tick(void)
 {
@@ -326,9 +340,10 @@ int re4_mov_tick(void)
         movie.shown = (int)t;
     }
     if (++movie.ticks % 600 == 0) {
-        glue_log("mov: tick %d shown %d decoded %d audio %d pos %d ended %d paused %d | step %d au %08x put %d avail %d left %u\n",
-                 movie.ticks, movie.shown, movie.decoded, movie.audio, pos, ended, movie.paused, movie.step, movie.result,
-                 movie.put, movie.avail, movie.packs_left);
+        glue_log("mov: tick %d shown %d decoded %d audio %d pos %d ended %d paused %d | step %d au %08x put %d avail "
+                 "%d left %u\n",
+                 movie.ticks, movie.shown, movie.decoded, movie.audio, pos, ended, movie.paused, movie.step,
+                 movie.result, movie.put, movie.avail, movie.packs_left);
     }
     if (movie.shown >= (int)movie.n - 1 && (!movie.audio || ended)) {
         return 0;

@@ -254,6 +254,7 @@ static void ddrFlush(u32 value) {
   meLibSync();
 }
 
+// RE4 port: only through kcall, which holds the interrupts off (kernel/main.c)
 void meLibReset() {
 
   #define me_section_size (&__stop__me_section - &__start__me_section)

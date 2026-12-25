@@ -119,25 +119,40 @@ typedef struct {
     u32 room, rsf;
 } PadEvt;
 void re4_test_teleport(float x, float y, float z, float ry);
+u32 re4_scene_test(u32 read_no); /* scenetest.txt: port/src/psp/scene_test.cpp */
+u32 re4_test_walk(u32 read_no);  /* the stick and buttons of a route.txt run */
 void re4_test_room(unsigned room, float x, float y, float z, float ry, unsigned rsf);
 void re4_test_save(void);
 void re4_test_aim(void);
 void re4_test_pose(unsigned read_no);
 void re4_test_goitem(void);
-void re4_test_arm(unsigned item);
+void re4_test_arm(unsigned item, unsigned part);
 static PadEvt pad_evt[512];
 static int npad_evt = -1;
 u32 pad_reads; /* gx.c logs it with SHOTF shots (test) */
 u32 glue_shotf[16];
-int glue_shotf_n;   /* SHOTF frames (gx.c) */
+int glue_shotf_n;    /* SHOTF frames (gx.c) */
 u32 glue_quit_frame; /* QUIT (gx.c swap_now) */
-int glue_shot_user; /* SELECT + Circle: gx.c swap_now writes shot_rNNN_NN.png */
-u32 glue_shot_req;  /* gx.c swap_now writes the finished frame */
+int glue_shot_user;  /* SELECT + Circle: gx.c swap_now writes shot_rNNN_NN.png */
+u32 glue_shot_req;   /* gx.c swap_now writes the finished frame */
 int glue_pad_scripted(void) { return npad_evt > 0; }
+int glue_stats;
+static void stats_switch(int scripted)
+{
+    char value = scripted ? '1' : '0';
+    SceUID f = glue_switch_open("stats.txt");
+    if (f >= 0) {
+        value = '1';
+        sceIoRead(f, &value, 1);
+        sceIoClose(f);
+    }
+    glue_stats = value != '0';
+}
 static void pad_script_load(void)
 {
     npad_evt = 0;
     SceUID f = glue_switch_open("input.txt");
+    stats_switch(f >= 0);
     if (f < 0) {
         glue_log("pad: no input script (%08x)\n", f);
         return;
@@ -179,8 +194,8 @@ static void pad_script_load(void)
             }
             continue;
         }
-        /* "<frame> QUIT": leave the game as HOME does, by presented frame (test). psplink's reset kills the game with the
-         * Media Engine still running, which froze the PSP */
+        /* "<frame> QUIT": leave the game as HOME does, by presented frame (test). psplink's reset kills the game with
+         * the Media Engine still running, which froze the PSP */
         if (sscanf(line, "%u %63s", &at, btn) == 2 && !strcmp(btn, "QUIT")) {
             glue_quit_frame = at;
             continue;
@@ -210,13 +225,15 @@ static void pad_script_load(void)
             continue;
         }
         unsigned rm, rsf = 0;
-        /* "<read no> ARM id" (item id, hex): get 10 of a weapon item and equip it (test) */
-        if (sscanf(line, "%u ARM %x", &at, &rm) == 2) {
+        /* "<read no> ARM id [part]" (item ids, hex): get 10 of a weapon item, put the part on it as the case does,
+         * equip it (test) */
+        if (sscanf(line, "%u ARM %x %x", &at, &rm, &rsf) >= 2) {
             PadEvt *e = &pad_evt[npad_evt++];
             e->at = at;
             e->hold = 1;
             e->b = 0x02000000u;
             e->room = rm;
+            e->rsf = rsf;
             continue;
         }
         /* "<read no> ROOM 101 x y z rot [room save flags, hex]": door jump (room tour) */
@@ -266,13 +283,34 @@ static void pad_script_load(void)
     glue_log("pad: %d scripted inputs\n", npad_evt);
 }
 
+static u8 debug_menu_combo; /* pad reads it stays valid */
+/* SELECT + L + R was pressed (once per press): ss_pzzl.cpp, ss_item.cpp */
+int glue_debug_menu_combo(void)
+{
+    int pressed = debug_menu_combo != 0;
+    debug_menu_combo = 0;
+    return pressed;
+}
+
 u32 PADRead(PADStatus *st)
 {
     SceCtrlData d;
     sceCtrlPeekBufferPositive(&d, 1);
+    /* What happened between two reads (one per game frame, 33-50 ms): a tap that is already over still counts as
+     * pressed, and a button let go and pressed again shows its release for one read. Quick prompts lost presses. */
+    SceCtrlLatch latch;
+    static u32 last_buttons, last_read;
+    u32 now_us = sceKernelGetSystemTimeLow(), gap = now_us - last_read;
+    last_read = now_us;
+    if (sceCtrlReadLatch(&latch) > 0 && gap < 100000) { /* longer: a load; presses made meanwhile stay ignored */
+        u32 now = d.Buttons;
+        d.Buttons = (now | (latch.uiMake & ~last_buttons)) & ~(latch.uiBreak & now & last_buttons);
+    }
+    last_buttons = d.Buttons;
     memset(st, 0, 4 * sizeof *st);
     u16 b = 0;
-    /* the d-pad is the right analog stick and nothing else; menus use the analog nub */
+    /* in the game the d-pad is the right analog stick; menus read it as directions, like the nub (Key_type_tbl,
+     * pad.cpp) */
     u16 dp = (d.Buttons & PSP_CTRL_LEFT ? GC_LEFT : 0) | (d.Buttons & PSP_CTRL_RIGHT ? GC_RIGHT : 0) |
              (d.Buttons & PSP_CTRL_DOWN ? GC_DOWN : 0) | (d.Buttons & PSP_CTRL_UP ? GC_UP : 0);
     if (d.Buttons & PSP_CTRL_CROSS) {
@@ -304,6 +342,7 @@ u32 PADRead(PADStatus *st)
     if (npad_evt < 0) {
         pad_script_load();
     }
+    b |= dp;
     u32 sb = 0;
     for (int k = 0; k < npad_evt; k++) {
         if (pad_reads >= pad_evt[k].at && pad_reads < pad_evt[k].at + pad_evt[k].hold) {
@@ -326,7 +365,7 @@ u32 PADRead(PADStatus *st)
                 }
             } else if (pad_evt[k].b == 0x02000000u) {
                 if (pad_reads == pad_evt[k].at) {
-                    re4_test_arm(pad_evt[k].room);
+                    re4_test_arm(pad_evt[k].room, pad_evt[k].rsf);
                 }
             } else if (pad_evt[k].b == 0x04000000u) {
                 if (pad_reads == pad_evt[k].at) {
@@ -344,14 +383,40 @@ u32 PADRead(PADStatus *st)
             }
         }
     }
+    sb |= re4_test_walk(pad_reads);
+    sb |= re4_scene_test(pad_reads);
     b |= (u16)sb;
+    st[0].triggerLeft = sb & GC_L ? 255 : st[0].triggerLeft;
+    st[0].triggerRight = sb & GC_R ? 255 : st[0].triggerRight;
     pad_reads++;
-    /* SELECT + Circle = screenshot. The game sees neither of them, so SELECT alone (map) counts when it is let go */
+    /* SELECT + Circle = screenshot. The game sees neither of them, so SELECT alone (map) counts when it is let go.
+     * SELECT + L + R = the inventory's debug menus (glue_debug_menu_combo). L and R pressed while SELECT is down stay
+     * hidden until they are let go: each alone turns the inventory's page */
     {
         static u8 sel, combo, pulse;
+        static u16 seen, hidden;
+        u16 lr = b & (GC_L | GC_R);
+        if (b & GC_Z) {
+            hidden |= lr & ~seen;
+        }
+        hidden &= lr;
+        seen = lr;
+        b &= ~hidden;
+        if (hidden & GC_L) {
+            st[0].triggerLeft = 0;
+        }
+        if (hidden & GC_R) {
+            st[0].triggerRight = 0;
+        }
+        if (debug_menu_combo) {
+            debug_menu_combo--;
+        }
         if (b & GC_Z) {
             if ((b & GC_X) && !combo) {
                 combo = glue_shot_user = 1;
+            } else if (lr == (GC_L | GC_R) && !combo) {
+                combo = 1;
+                debug_menu_combo = 2;
             }
             sel = 1;
             b &= ~(GC_Z | GC_X);
@@ -422,8 +487,9 @@ void PADControlMotor(s32 chan, u32 cmd)
 
 /* ------------------------------------------------------------------ ARAM: 16 MB like the GameCube, DMA = memcpy */
 /* The game uses fixed ARAM windows near the top (the sub screen at 0xD00000..0x1000000) as well as ARAlloc'd ones,
- * so the address space is the full 16 MB; it is backed by 1 MB pages taken from the user partition on first write
- * (reads of a page never written give zeros). */
+ * so the address space is the full 16 MB; it is backed by 64 KB pages taken on the first write that is not all zeros
+ * (reads of a page never written give zeros). Pages of 1 MB held 8 MB for 4.1 MB of data: with the inventory, a file or
+ * the radio open a PSP had no memory left for a thread's stack (OSCreateThread: 80020190, 2026-12-23). */
 static int vol_held;
 /* at exit: give the volatile partition and the power lock back (psp_main.c exit callback) */
 void glue_volatile_release(void)
@@ -437,100 +503,120 @@ void glue_volatile_release(void)
 }
 #define ARAM_SIZE (16u << 20)
 #define ARAM_BASE 0x4000u
-#define ARAM_PAGE (1u << 20)
+#define ARAM_PAGE (1u << 16)
+#define ARAM_CHUNK (4 * ARAM_PAGE)      /* taken from the partition or the C heap at once */
+#define PARTITION_RESERVE (1024 * 1024) /* stays free for thread stacks, the movie modules and the save screen */
 static u8 *aram_page[ARAM_SIZE / ARAM_PAGE];
-static u8 *vol_base; /* the volatile partition's first byte, 0 until locked */
-static int is_zero_4k(const u8 *b)
+static int is_zero(const u8 *b, u32 n)
 {
-    const u32 *w = (const u32 *)b;
-    for (int i = 0; i < 1024; i++) {
-        if (w[i]) {
+    while (n && ((u32)b & 3)) {
+        if (*b++) {
+            return 0;
+        }
+        n--;
+    }
+    for (; n >= 4; n -= 4, b += 4) {
+        if (*(const u32 *)b) {
+            return 0;
+        }
+    }
+    while (n--) {
+        if (*b++) {
             return 0;
         }
     }
     return 1;
 }
-/* memmap.c: how much of each ARAM page holds data (non-zero 4 KB blocks) */
+/* memmap.c: the pages held, one line per MB ('#' data, 'z' only zeros, '.' none) */
 void glue_aram_usage(void)
 {
-    u32 tot = 0, pages = 0;
-    for (u32 pg = 0; pg < ARAM_SIZE / ARAM_PAGE; pg++) {
-        if (!aram_page[pg]) {
-            continue;
-        }
-        u32 nz = 0, last = 0;
-        for (u32 o = 0; o < ARAM_PAGE; o += 4096) {
-            if (!is_zero_4k(aram_page[pg] + o)) {
-                nz++;
-                last = o + 4096;
+    u32 data = 0, held = 0;
+    for (u32 mb = 0; mb < ARAM_SIZE >> 20; mb++) {
+        char map[17] = {0};
+        int any = 0;
+        for (u32 k = 0; k < 16; k++) {
+            const u8 *page = aram_page[mb * 16 + k];
+            map[k] = page ? 'z' : '.';
+            for (u32 o = 0; page && o < ARAM_PAGE; o += 4096) {
+                if (!is_zero(page + o, 4096)) {
+                    map[k] = '#';
+                    data += 4;
+                }
             }
+            any |= page != 0;
+            held += page != 0;
         }
-        glue_log("  ARAM page %2u at %p: %4u KB non-zero, last at %4u KB\n", pg, aram_page[pg], nz * 4, last >> 10);
-        tot += nz * 4;
-        pages++;
+        if (any) {
+            glue_log("  ARAM MB %2u %s\n", mb, map);
+        }
     }
-    glue_log("  ARAM: %u pages held, %u KB non-zero\n", pages, tot);
+    glue_log("  ARAM: %u KB held, %u KB non-zero\n", held * (ARAM_PAGE >> 10), data);
 }
 static u32 aram_top = ARAM_BASE;
-static u8 *aram_get(u32 a, int alloc)
+/* the next page: the 4 MB volatile partition first (outside the user partition), then the user partition down to the
+ * reserve, then the C heap, and the reserve only when that is full too */
+static u8 *aram_new_page(void)
 {
-    u32 pg = a / ARAM_PAGE;
-    if (pg >= ARAM_SIZE / ARAM_PAGE) {
-        return 0;
+    static u8 *next;
+    static int left = -1; /* bytes at next; -1 = the volatile partition is not locked yet */
+    if (left < 0) {
+        void *p = 0;
+        int sz = 0;
+        int r = sceKernelVolatileMemTryLock(0, &p, &sz);
+        next = r == 0 ? (u8 *)p : 0;
+        left = r == 0 ? sz : 0;
+        /* sleep / power-off wait while it is ours (it is not kept over sleep) */
+        int pl = r == 0 ? scePowerLock(0) : 0;
+        glue_log("ARAM: volatile memory lock %08x: %p, %d KB; power lock %08x\n", (unsigned)r, p, sz >> 10,
+                 (unsigned)pl);
+        vol_held = r == 0;
     }
-    if (!aram_page[pg] && alloc) {
-        /* the 4 MB volatile partition first (outside the user partition) */
-        static u8 *vol;
-        static int vol_left = -1;
-        if (vol_left < 0) {
-            void *p = 0;
-            int sz = 0;
-            int r = sceKernelVolatileMemTryLock(0, &p, &sz);
-            vol = r == 0 ? (u8 *)p : 0;
-            vol_base = vol;
-            vol_left = r == 0 ? sz : 0;
-            /* sleep / power-off wait while it is ours (it is not kept over sleep) */
-            int pl = r == 0 ? scePowerLock(0) : 0;
-            glue_log("ARAM: volatile memory lock %08x: %p, %d KB; power lock %08x\n", (unsigned)r, p, sz >> 10,
-                     (unsigned)pl);
-            vol_held = r == 0;
+    if (left < (int)ARAM_PAGE) {
+        const char *from = "partition";
+        next = 0;
+        for (int pass = 0; pass < 2 && !next; pass++) {
+            if (pass || sceKernelTotalFreeMemSize() >= PARTITION_RESERVE + ARAM_CHUNK) {
+                SceUID id = sceKernelAllocPartitionMemory(2, "re4_aram", PSP_SMEM_High, ARAM_CHUNK, 0);
+                if (id >= 0) {
+                    next = sceKernelGetBlockHeadAddr(id);
+                    glue_mm_note("re4_aram", next, ARAM_CHUNK);
+                }
+            }
+            if (!next && !pass && (next = memalign(64, ARAM_CHUNK))) {
+                from = "C heap";
+            }
         }
-        if (vol && vol_left >= (int)ARAM_PAGE) {
-            aram_page[pg] = vol;
-            vol += ARAM_PAGE;
-            vol_left -= ARAM_PAGE;
+        if (!next) {
+            glue_fatal("ARAM: no memory (%u KB free)\n", (unsigned)(sceKernelMaxFreeMemSize() >> 10));
         }
-        SceUID id = aram_page[pg] ? 0 : sceKernelAllocPartitionMemory(2, "re4_aram", PSP_SMEM_High, ARAM_PAGE, 0);
-        if (aram_page[pg])
-            ;
-        else if (id >= 0) {
-            aram_page[pg] = sceKernelGetBlockHeadAddr(id);
-            glue_mm_note("re4_aram page", aram_page[pg], ARAM_PAGE);
-        } else if (!(aram_page[pg] = memalign(64, ARAM_PAGE))) { /* then the C heap */
-            glue_fatal("ARAM: no memory for page %u (%u KB free)\n", pg, (unsigned)(sceKernelMaxFreeMemSize() >> 10));
-        }
-        memset(aram_page[pg], 0, ARAM_PAGE);
-        sceKernelDcacheWritebackInvalidateAll();
-        glue_log("ARAM: page %u at %p\n", pg, aram_page[pg]);
+        left = ARAM_CHUNK;
+        glue_log("ARAM: %u KB from the %s at %p, %u KB free\n", ARAM_CHUNK >> 10, from, next,
+                 (unsigned)(sceKernelTotalFreeMemSize() >> 10));
     }
-    return aram_page[pg] ? aram_page[pg] + a % ARAM_PAGE : 0;
+    u8 *page = next;
+    next += ARAM_PAGE;
+    left -= ARAM_PAGE;
+    memset(page, 0, ARAM_PAGE);
+    return page;
 }
 static void aram_copy(u32 a, u8 *m, u32 len, int to_aram)
 {
     while (len) {
-        u32 n = ARAM_PAGE - a % ARAM_PAGE;
-        if (n > len) {
-            n = len;
+        u32 at = a % ARAM_PAGE, n = ARAM_PAGE - at < len ? ARAM_PAGE - at : len;
+        u8 **page = &aram_page[a / ARAM_PAGE];
+        if (to_aram && !*page && !is_zero(m, n)) {
+            *page = aram_new_page();
+            sceKernelDcacheWritebackRange(*page, ARAM_PAGE); /* the ME mixer reads RAM (snd.c) */
         }
-        u8 *p = aram_get(a, to_aram);
-        /* the ME mixer reads RAM (snd.c) */
-        if (to_aram) {
-            memcpy(p, m, n);
-            sceKernelDcacheWritebackRange(p, n);
-        } else if (p) {
-            memcpy(m, p, n);
+        if (!*page) {
+            if (!to_aram) {
+                memset(m, 0, n);
+            }
+        } else if (to_aram) {
+            memcpy(*page + at, m, n);
+            sceKernelDcacheWritebackRange(*page + at, n);
         } else {
-            memset(m, 0, n);
+            memcpy(m, *page + at, n);
         }
         a += n;
         m += n;
@@ -593,13 +679,21 @@ void ARQPostRequest(void *req, u32 owner, u32 type, u32 prio, u32 src, u32 dst, 
 }
 
 /* ------------------------------------------------------------------ audio: snd.c (AX / MIX on sceSasCore) */
-/* the sound driver's ARAM samples: a host pointer when the range lies in one page (a page never written: 0) */
+/* the sound driver's ARAM samples: a host pointer when the range's pages lie next to each other in RAM (those filled by
+ * one load do); a page never written: 0 */
 u8 *glue_aram_ptr(u32 a, u32 len)
 {
-    if (!len || a > ARAM_SIZE || len > ARAM_SIZE - a || a / ARAM_PAGE != (a + len - 1) / ARAM_PAGE) {
+    if (!len || a > ARAM_SIZE || len > ARAM_SIZE - a) {
         return 0;
     }
-    return aram_get(a, 0);
+    u32 first = a / ARAM_PAGE, last = (a + len - 1) / ARAM_PAGE;
+    u8 *page = aram_page[first];
+    for (u32 i = first; i <= last; i++) {
+        if (!page || aram_page[i] != page + (i - first) * ARAM_PAGE) {
+            return 0;
+        }
+    }
+    return page + a % ARAM_PAGE;
 }
 void glue_aram_read(u32 a, u8 *dst, u32 len)
 {

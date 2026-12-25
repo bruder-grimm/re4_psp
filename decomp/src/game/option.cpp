@@ -1145,6 +1145,21 @@ void ChapterEnd::init(void* d, u8 no)
     _chapter = (CHAPTER_NO) no;
 }
 
+// The PS2's chapter screen has a fourth digit for the kills, on a unit of its own (0x155640 and 0x155768 of its program).
+static void kills(int no, int mark_bottom, int thousands)
+{
+    ID_UNIT* u = IdSys.unitPtr((u8) thousands, IDC_TITLE);
+
+    num(no, 3, no < 1000, mark_bottom, IDC_TITLE, 1);
+    if (no < 1000) {
+        u->be_flag &= ~8;
+    } else {
+        u->be_flag |= 8;
+        u->tex_flag |= 2;
+        u->texNo = no / 1000 % 10;
+    }
+}
+
 // Fills the chapter result: this chapter / next chapter numbers ("chap-sec"), chapter and total hit
 // rates, kills and continues (c_* chapter counters, g_* game counters). Never returns 1: the
 // scenario task ends the screen.
@@ -1203,8 +1218,8 @@ int ChapterEnd::move()
     u = IdSys.unitPtr(0xD, IDC_TITLE);
     u->tex_flag |= 2;
     u->texNo = char_per;
-    num(pG->c_kill_cnt, 3, 1, 0x10, IDC_TITLE, 1);
-    num(pG->g_kill_cnt, 3, 1, 0x13, IDC_TITLE, 1);
+    kills(pG->c_kill_cnt, 0x10, 0x1B);
+    kills(pG->g_kill_cnt, 0x13, 0x1C);
     num(pG->c_continue_cnt, 3, 1, 0x16, IDC_TITLE, 1);
     num(pG->g_continue_cnt, 3, 1, 0x19, IDC_TITLE, 1);
     return 0;

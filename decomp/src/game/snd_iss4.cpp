@@ -234,6 +234,7 @@ void axv_work_adsr(SND_AXV* axv)
     axv->update |= 0x1;
 }
 
+extern "C" void glue_voice_pause(void* voice, int on);
 // Pushes the upd bits to the hardware: pause (0x100: input muted, voice stopped) / resume (0x200),
 // then volume / pan, AUX, LPF, pitch; clears upd.
 void axv_work_update(SND_AXV* axv)
@@ -241,11 +242,11 @@ void axv_work_update(SND_AXV* axv)
     if (axv->update & 0x100) {
         axv->ax_vol = Snd_vol_syn_to_ax(0);
         MIXSetInput(axv->ax_voice, axv->ax_vol);
-        AXSetVoiceState(axv->ax_voice, 0);
+        glue_voice_pause(axv->ax_voice, 1);   // PSP port: a voice that was stopped would start again from the beginning
     }
     if (axv->update & 0x200) {
         axv->update |= 0x1;
-        AXSetVoiceState(axv->ax_voice, 1);
+        glue_voice_pause(axv->ax_voice, 0);
     }
     axv_work_update_vol_pan(axv);
     axv_work_update_aux(axv);

@@ -83,8 +83,13 @@ struct SaveHeader {
 };
 
 struct MesPos {
+#ifdef RE4_PSP
+    s16 x;
+    s16 y;
+#else
     u8 x;
     u8 y;
+#endif
     u16 no;
 };
 
@@ -187,6 +192,23 @@ MesPos mes_pos_tbl_jpn[] = {
     { 0x28, 0x6E, 0x002C }, { 0x8C, 0x6E, 0x0026 }, { 0x28, 0x6E, 0x0027 },
 };
 
+#ifdef RE4_PSP   // the PS2's (SLUS_211.34 2EFC08), for its texts: -1 = centred
+MesPos mes_pos_tbl_usa[] = {
+    { -1, -1, 0 }, { -1, -1, 1 }, { -1, -1, 2 }, { -1, -1, 3 },
+    { -1, -1, 4 }, { -1, -1, 5 }, { -1, -1, 6 }, { -1, -1, 7 },
+    { -1, -1, 8 }, { -1, -1, 9 }, { -1, -1, 10 }, { -1, 205, 11 },
+    { -1, 210, 12 }, { -1, 205, 13 }, { -1, 210, 14 }, { -1, -1, 15 },
+    { -1, 205, 16 }, { -1, -1, 17 }, { -1, 205, 18 }, { -1, 205, 19 },
+    { -1, -1, 20 }, { -1, -1, 21 }, { -1, -1, 22 }, { -1, -1, 23 },
+    { -1, -1, 24 }, { -1, -1, 25 }, { -1, -1, 26 }, { -1, -1, 27 },
+    { -1, -1, 28 }, { -1, -1, 29 }, { -1, -1, 30 }, { -1, -1, 31 },
+    { -1, -1, 32 }, { -1, -1, 33 }, { -1, -1, 34 }, { -1, -1, 35 },
+    { -1, -1, 36 }, { -1, -1, 37 }, { -1, 205, 38 }, { -1, -1, 39 },
+    { -1, -1, 40 }, { -1, -1, 41 }, { -1, -1, 42 }, { -1, -1, 43 },
+    { -1, -1, 44 }, { -1, -1, 45 }, { -1, -1, 46 }, { -1, -1, 38 },
+    { -1, 205, 47 }, { -1, 205, 9 }, { -1, 205, 48 }, { -1, 205, 49 },
+};
+#else
 MesPos mes_pos_tbl_usa[] = {
     { 0x64, 0x6E, 0x0000 }, { 0x64, 0xD2, 0x0001 }, { 0x64, 0x5A, 0x0002 }, { 0x64, 0x6E, 0x0003 },
     { 0x64, 0x6E, 0x0004 }, { 0x64, 0x6E, 0x0005 }, { 0x64, 0x6E, 0x0006 }, { 0x64, 0x6E, 0x0007 },
@@ -201,6 +223,7 @@ MesPos mes_pos_tbl_usa[] = {
     { 0x64, 0x96, 0x0028 }, { 0x64, 0x96, 0x0029 }, { 0x64, 0x6E, 0x002A }, { 0x64, 0x82, 0x002B },
     { 0x64, 0x6E, 0x002C }, { 0x64, 0x82, 0x0026 }, { 0x64, 0xD2, 0x0027 },
 };
+#endif
 
 MesPos* mes_pos_tbl[8] = {
     mes_pos_tbl_jpn, mes_pos_tbl_usa, mes_pos_tbl_usa, mes_pos_tbl_usa,
@@ -310,7 +333,11 @@ void cCard::inSlotCheck()
     case 0:
         setMsgWindow(1, 1);
         if (pG->CardStatus & 0x80) {
+#ifdef RE4_PSP   // "Now accessing" without the window: 45 on the GameCube, 47 on the PS2
+            cardMesSet(MES_CARD_ACCESS2, 0, 0);
+#else
             cardMesSet(MES_NOT_MAKE_NEW_FILE, 0, 0);
+#endif
         } else {
             cardMesSet(MES_CARD_ACCESS, 0, 0);
         }
@@ -1434,6 +1461,14 @@ void cCard::errorDisp()
     case 0:
         CoreSeCall(0x2A, 0, 0, 0, 0);
         cardcheck = 1;
+#ifdef RE4_PSP   // the PS2's "card broken" texts are empty ("dammy"): a failed write or read says so
+        if (m_ErrCode == -5 || m_ErrCode == -0x80) {
+            m_ErrCode = m_aMode == 2 ? -0x206 : m_aMode == 1 ? -0x203 : -0x204;
+            if (m_aMode != 2) {
+                setMsgWindow(0, 1);
+            }
+        }
+#endif
         switch (m_ErrCode) {
         case -3:
             if (m_aMode == 2) {
@@ -3059,7 +3094,12 @@ void cCard::screenTrans()
 void cCard::cardMesSet(int mes_no, int wk_no, u32 attr)
 {
     MesPos* p = &mes_pos_tbl[pSys->language][mes_no];
+#ifdef RE4_PSP
+    attr |= (p->x != -1 ? 0x20000 : 0) | (p->y == -1 ? 0x10000 : 0);   // as the PS2's (10BFF8)
+    cMes.MesSet(p->no, p->x, p->y, attr | 0x01000051, wk_no, 0, 4);
+#else
     cMes.MesSet(p->no, p->x, p->y, attr | 0x01020051, wk_no, 0, 4);
+#endif
 }
 
 // Relocates an in-file TPL in place (offsets -> pointers).

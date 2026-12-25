@@ -19,6 +19,17 @@
 PSP_MODULE_INFO("kcall", 0x1006, 1, 1);
 PSP_NO_CREATE_MAIN_THREAD();
 
+// RE4 port (2026-12-24): interrupts are off from here, a kernel address, until f is back. f may run at a user address in kernel mode:
+// an interrupt taken there stops the kernel's handler with a break (hang at the game's start and at a movie's end).
+static inline unsigned int intrOff(void) {
+  unsigned int ic;
+  asm volatile("mfic %0, $0\n mtic $0, $0\n sync\n" : "=r"(ic) : : "memory");
+  return ic;
+}
+static inline void intrBack(unsigned int ic) {
+  asm volatile("sync\n mtic %0, $0\n sync\n" : : "r"(ic) : "memory");
+}
+
 int kcall(FCall const f, const unsigned int seg) {
   const unsigned int addr = (seg | (unsigned int)f);
   sceKernelIcacheInvalidateAll();
@@ -29,13 +40,19 @@ int kcall(FCall const f, const unsigned int seg) {
     case 3: return ((FCall)(0xa0000000 | (unsigned int)f))();
   }
   */
-  return ((FCall)addr)();
+  const unsigned int ic = intrOff();
+  const int r = ((FCall)addr)();
+  intrBack(ic);
+  return r;
 }
 
 int kcall(FPCall const f, const unsigned int seg, void* const param) {
   const unsigned int addr = (seg | (unsigned int)f);
   sceKernelIcacheInvalidateAll();
-  return ((FPCall)addr)(param);
+  const unsigned int ic = intrOff();
+  const int r = ((FPCall)addr)(param);
+  intrBack(ic);
+  return r;
 }
 
 int kinit(const void* const handler) {

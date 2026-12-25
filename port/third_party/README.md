@@ -1,7 +1,7 @@
 # Third-party code
 
 Two Media Engine libraries by mcidclan (m-c/d), MIT licence (LICENSE.md in each folder), unmodified except the ME's start
-(`me-core.h` meLibHandler: cache tags cleared; `me-core-custom.c` meLibReset: held in reset while its code changes; 2026-12-22, marked "RE4 port"):
+(`me-core.h` meLibHandler: cache tags cleared; `me-core-custom.c` meLibReset: held in reset while its code changes; 2026-12-22; `kernel/main.c` kcall: interrupts off during the call, 2026-12-24; marked "RE4 port"):
 
 | Folder | Source | Commit |
 |---|---|---|

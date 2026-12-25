@@ -232,9 +232,10 @@ void me_clip_run(MeClip *c)
 
 /* a clip job: outputs from the list's arena half, then the sublist the CPU's CALL points at. No room: the part is
  * drawn unclipped (as nr_clip_part's caller does when the vertex pool is full). */
-/* The red bytes, with holes of a single pixel closed: at most the farthest neighbour's depth (cracks between wall pieces
- * kept whole houses visible, r101; such a hole is ~5 screen pixels). Must be quick: the characters are tested right after
- * the frame starts, and a test before the pyramid is ready counts as visible (2026-12-22: 19 a frame did). */
+/* The red bytes, with holes of a single pixel closed: at most the farthest neighbour's depth (cracks between wall
+ * pieces kept whole houses visible, r101; such a hole is ~5 screen pixels). Must be quick: the characters are tested
+ * right after the frame starts, and a test before the pyramid is ready counts as visible (2026-12-22: 19 a frame did).
+ */
 static u8 occl_red[OCCL_H][OCCL_W] __attribute__((aligned(64)));
 void me_occl_run(const MeOccl *o)
 {
@@ -344,6 +345,212 @@ void me_job_run(MeJob *j, u32 *cursor, u8 *const *arena)
         }
     }
     s[w++] = GECMD(0x0B, 0); /* RET */
+}
+
+/* ---- falling leaves (gx/leaves.inl) ---- */
+#define LEAF_BOX 5000.0f  /* half the box ahead of the camera; vertically half of that */
+#define LEAF_LENGTH 48.0f /* half */
+#define LEAF_WIDTH 24.0f
+/* sine of t turns (t >= 0), a parabola per half: off by at most 6 % */
+static inline f32 leaf_wave(f32 t)
+{
+    t -= (f32)(int)t;
+    return t < 0.5f ? 16.0f * t * (0.5f - t) : -16.0f * (t - 0.5f) * (1.0f - t);
+}
+static inline f32 leaf_random(MeLeaves *b) /* 0..1 */
+{
+    b->random = b->random * 0x19660Du + 0x3C6EF35Fu;
+    return (f32)(b->random >> 16) * (1.0f / 65536.0f);
+}
+/* areaHitCheck_xz4 (area.cpp), the check of the game's rain */
+static int leaf_indoors(const MeLeaves *b, const f32 *p)
+{
+    for (u32 i = 0; i < b->rooms; i++) {
+        const f32 *r = b->room[i], *q = r + 2;
+        if (p[1] >= r[0] && p[1] < r[1] && (q[6] - q[0]) * (p[2] - q[1]) <= (q[7] - q[1]) * (p[0] - q[0]) &&
+            (q[2] - q[0]) * (p[2] - q[1]) >= (q[3] - q[1]) * (p[0] - q[0]) &&
+            (q[6] - q[4]) * (p[2] - q[5]) >= (q[7] - q[5]) * (p[0] - q[4]) &&
+            (q[2] - q[4]) * (p[2] - q[5]) <= (q[3] - q[5]) * (p[0] - q[4])) {
+            return 1;
+        }
+    }
+    return 0;
+}
+void me_leaves_run(MeLeaves *b)
+{
+    static const f32 tint[4][3] = {{205, 130, 60}, {165, 95, 45}, {195, 160, 85}, {130, 85, 50}};
+    int scatter = b->made != b->serial;
+    b->made = b->serial;
+    LeafVertex *v = b->out;
+    for (int i = 0; i < LEAF_MAX; i++) {
+        f32 *p = b->leaf[i].p;
+        if (scatter) {
+            for (int a = 0; a < 3; a++) {
+                p[a] = b->center[a] + (leaf_random(b) * 2.0f - 1.0f) * (a == 1 ? LEAF_BOX * 0.5f : LEAF_BOX);
+            }
+            b->leaf[i].turn = leaf_random(b);
+            b->leaf[i].tumble = leaf_random(b);
+            b->leaf[i].speed = 0.7f + 0.6f * leaf_random(b);
+        }
+        f32 speed = b->leaf[i].speed, turn = b->leaf[i].turn + 0.006f * speed,
+            tumble = b->leaf[i].tumble + 0.017f * speed;
+        turn -= (f32)(int)turn;
+        tumble -= (f32)(int)tumble;
+        b->leaf[i].turn = turn;
+        b->leaf[i].tumble = tumble;
+        /* a glide to and fro across the turn, slower at its ends; a light wind along +x */
+        f32 st = leaf_wave(turn), ct = leaf_wave(turn + 0.25f), sway = leaf_wave(tumble),
+            flat = leaf_wave(tumble + 0.25f);
+        p[0] += 6.0f + 16.0f * sway * ct * speed;
+        p[1] -= (13.0f + 9.0f * sway * sway) * speed;
+        p[2] += 16.0f * sway * st * speed;
+        f32 d[3], size = 1.0f;
+        for (int a = 0; a < 3; a++) {
+            f32 half = a == 1 ? LEAF_BOX * 0.5f : LEAF_BOX;
+            d[a] = p[a] - b->center[a];
+            if (d[a] > half || d[a] < -half) { /* back in on the other side; after a camera jump anywhere */
+                d[a] += d[a] > 0.0f ? -2.0f * half : 2.0f * half;
+                if (d[a] > half || d[a] < -half) {
+                    d[a] = (leaf_random(b) * 2.0f - 1.0f) * half;
+                }
+                p[a] = b->center[a] + d[a];
+            }
+            f32 edge = (half - (d[a] < 0.0f ? -d[a] : d[a])) * (1.0f / 600.0f); /* grows in from the sides */
+            size = edge < size ? edge : size;
+        }
+        f32 ex = p[0] - b->eye[0], ey = p[1] - b->eye[1], ez = p[2] - b->eye[2];
+        size *= b->grow;
+        if (ex * ex + ey * ey + ez * ez < 600.0f * 600.0f || leaf_indoors(b, p)) {
+            size = 0.0f; /* not as a wall in front of the lens, not under a roof */
+        }
+        /* along the leaf, across it (rolled by the sway), its normal */
+        f32 tilt = 0.5f * flat, level = 1.0f - 0.5f * tilt * tilt, roll = 0.8f * sway,
+            even = 1.0f - 0.45f * roll * roll;
+        f32 along[3] = {ct * level, tilt, st * level}, up[3] = {-ct * tilt, level, -st * tilt},
+            side[3] = {-st, 0.0f, ct};
+        f32 length = LEAF_LENGTH * size, width = LEAF_WIDTH * size;
+        s16 corner[4][3]; /* tip, stem, left, right */
+        for (int a = 0; a < 3; a++) {
+            f32 across = (side[a] * even + up[a] * roll) * width, fold = up[a] * width * 0.35f;
+            corner[0][a] = (s16)(d[a] + along[a] * length);
+            corner[1][a] = (s16)(d[a] - along[a] * length);
+            corner[2][a] = (s16)(d[a] + across + fold);
+            corner[3][a] = (s16)(d[a] - across + fold);
+        }
+        for (int half = 0; half < 2; half++) { /* the halves catch the light differently */
+            f32 shade = 0.75f + (half ? 0.25f : -0.25f) * roll * 1.2f;
+            u32 color = 0xFF000000u;
+            for (int a = 0; a < 3; a++) {
+                f32 c = tint[i & 3][a] * b->light[a] * shade;
+                color |= (u32)(c > 255.0f ? 255.0f : c) << (8 * a);
+            }
+            for (int k = 0; k < 3; k++, v++) {
+                const s16 *c = corner[k == 2 ? 2 + half : k];
+                v->color = color;
+                v->x = c[0];
+                v->y = c[1];
+                v->z = c[2];
+            }
+        }
+    }
+}
+
+/* ---- waves on water (gx/water_ripples.inl) ----
+ * The wave equation on a torus: a cell's place in the field is its world cell modulo the size, so the field moves with
+ * the camera without copying; cells that come in start still. */
+#define RIPPLE_MASK (RIPPLE_CELLS - 1)
+#define RIPPLE_AT(h, x, z) ((h)[((z) & RIPPLE_MASK) * RIPPLE_CELLS + ((x) & RIPPLE_MASK)])
+void me_ripples_run(MeRipples *b)
+{
+    int still = b->made != b->serial, first_x = b->x, first_z = b->z;
+    if (still) {
+        b->turn = 0;
+        b->old_x = first_x;
+        b->old_z = first_z;
+    }
+    /* after the reset: with the turn before it the next step read the two fields the wrong way round */
+    f32 *now = b->height[b->turn & 1], *next = b->height[~b->turn & 1];
+    int dx = first_x - b->old_x;
+    for (int z = first_z; z < first_z + RIPPLE_CELLS; z++) {
+        int new_row = still || z < b->old_z || z >= b->old_z + RIPPLE_CELLS;
+        if (!new_row && !dx) {
+            continue;
+        }
+        for (int x = first_x; x < first_x + RIPPLE_CELLS; x++) {
+            if (new_row || x < b->old_x || x >= b->old_x + RIPPLE_CELLS) {
+                RIPPLE_AT(now, x, z) = 0.0f;
+                RIPPLE_AT(next, x, z) = 0.0f;
+            }
+        }
+    }
+    b->made = b->serial;
+    b->old_x = first_x;
+    b->old_z = first_z;
+    b->turn++;
+    for (u32 i = 0; i < b->pushes && i < RIPPLE_PUSHES; i++) { /* a soft dent of 3 x 3 cells */
+        for (int z = -1; z <= 1; z++) {
+            for (int x = -1; x <= 1; x++) {
+                RIPPLE_AT(now, b->push[i].x + x, b->push[i].z + z) -= b->push[i].power * (x && z   ? 0.25f
+                                                                                          : x || z ? 0.5f
+                                                                                                   : 1.0f);
+            }
+        }
+    }
+    for (int z = first_z + 1; z < first_z + RIPPLE_CELLS - 1; z++) {
+        const f32 *row = &now[(z & RIPPLE_MASK) * RIPPLE_CELLS], *up = &now[((z - 1) & RIPPLE_MASK) * RIPPLE_CELLS],
+                  *down = &now[((z + 1) & RIPPLE_MASK) * RIPPLE_CELLS];
+        f32 *to = &next[(z & RIPPLE_MASK) * RIPPLE_CELLS];
+        for (int x = first_x + 1; x < first_x + RIPPLE_CELLS - 1; x++) {
+            int i = x & RIPPLE_MASK;
+            f32 h =
+                0.25f * (row[(x - 1) & RIPPLE_MASK] + row[(x + 1) & RIPPLE_MASK] + up[i] + down[i]) + row[i] - to[i];
+            to[i] = h * 0.95f;
+        }
+    }
+    /* a vertex is a cell; colour: the slope toward the eye, light or dark. Fades out toward the field's edge */
+    RippleVertex *v = b->out;
+    u32 quads = 0;
+    static const u8 corner[6][2] = {{0, 0}, {1, 0}, {0, 1}, {0, 1}, {1, 0}, {1, 1}};
+    u32 color[2][RIPPLE_CELLS];
+    s16 lift[2][RIPPLE_CELLS];
+    for (int z = 1; z < RIPPLE_CELLS - 1; z++) {
+        int wz = first_z + z;
+        const f32 *row = &next[(wz & RIPPLE_MASK) * RIPPLE_CELLS], *up = &next[((wz - 1) & RIPPLE_MASK) * RIPPLE_CELLS],
+                  *down = &next[((wz + 1) & RIPPLE_MASK) * RIPPLE_CELLS];
+        u32 *c = color[z & 1];
+        s16 *l = lift[z & 1];
+        int edge_z = z < RIPPLE_CELLS - 1 - z ? z : RIPPLE_CELLS - 1 - z;
+        for (int x = 1; x < RIPPLE_CELLS - 1; x++) {
+            int wx = first_x + x, i = wx & RIPPLE_MASK, edge = x < RIPPLE_CELLS - 1 - x ? x : RIPPLE_CELLS - 1 - x;
+            edge = edge < edge_z ? edge : edge_z;
+            f32 slope = (row[(wx - 1) & RIPPLE_MASK] - row[(wx + 1) & RIPPLE_MASK]) * b->toward[0] +
+                        (up[i] - down[i]) * b->toward[1];
+            f32 steep = slope < 0.0f ? -slope : slope;
+            f32 a = 150.0f * (steep - 0.008f) / (steep + 0.05f); /* wading: slopes of 0.02 to 0.2, a splash up to 0.4 */
+            a *= edge > 8 ? 1.0f : (f32)(edge - 1) * (1.0f / 8.0f);
+            c[x] = a < 1.0f ? 0 : (u32)a << 24 | (slope > 0.0f ? b->light : 0);
+            f32 h = row[i] * 30.0f;
+            l[x] = (s16)(15.0f + (h > 40.0f ? 40.0f : h < -10.0f ? -10.0f : h));
+        }
+        for (int x = 1; z > 1 && x < RIPPLE_CELLS - 2; x++) { /* the row of cells between z - 1 and z */
+            const u32 *c0 = color[~z & 1], *c1 = color[z & 1];
+            if (!((c0[x] | c0[x + 1] | c1[x] | c1[x + 1]) >> 24)) {
+                continue;
+            }
+            if (quads == RIPPLE_QUADS) {
+                break;
+            }
+            quads++;
+            for (int k = 0; k < 6; k++, v++) {
+                int px = x + corner[k][0], pz = z - 1 + corner[k][1];
+                v->color = color[pz & 1][px];
+                v->x = (s16)(px * RIPPLE_SIZE);
+                v->y = lift[pz & 1][px];
+                v->z = (s16)(pz * RIPPLE_SIZE);
+            }
+        }
+    }
+    b->quads = quads;
 }
 
 /* ---- the sound mixer: replaces __sceSasCore ----
@@ -522,10 +729,10 @@ void me_mix_run(const MeMixJob *j)
         for (u32 v = 0; v < nv; v++) {
             MeVoiceSt *s = &j->st[v];
             u32 ph = s->phase;
-            if (!ph) {
+            const MeVoiceIn *in = &j->in[v];
+            if (!ph || !in->pitch) { /* pitch 0: paused (snd.c voice_pause) */
                 continue;
             }
-            const MeVoiceIn *in = &j->in[v];
             const s32 pitch = in->pitch, vl = in->vl, vr = in->vr;
             const u32 loop = in->loop;
             s32 cur = s->cur, nxt = s->nxt, frac = s->frac, env = s->env;
@@ -643,6 +850,12 @@ static int me_job_ok(const MeCtl *ctl, const MeJob *j)
     }
     if (j->kind == ME_JOB_POSE) {
         return me_addr_ok(j->pose, sizeof *j->pose) && !((u32)j->pose & 63);
+    }
+    if (j->kind == ME_JOB_LEAVES) {
+        return me_addr_ok(j->leaves, sizeof *j->leaves) && !((u32)j->leaves & 63);
+    }
+    if (j->kind == ME_JOB_RIPPLES) {
+        return me_addr_ok(j->ripples, sizeof *j->ripples) && !((u32)j->ripples & 63);
     }
     if (j->kind == ME_JOB_BONE_PROBE || j->kind == ME_JOB_BLEND_PROBE) {
         return j->bones.count <= 4096 && me_addr_ok(j->bones.words, j->bones.count * sizeof *j->bones.words);
@@ -788,6 +1001,37 @@ static int run_pending_jobs(MeCtl *ctl, int max)
                 ((volatile MePoseBatch *)((u32)b | 0x40000000u))->done = b->ticket;
             } else {
                 ctl->bad++; /* the CPU's join times out and poses them */
+            }
+        } else if (j->kind == ME_JOB_LEAVES) {
+            MeLeaves *b = j->leaves;
+            dcache_invalidate(b, sizeof *b);
+            u32 bytes = LEAF_MAX * LEAF_VERTICES * sizeof *b->out;
+            if (me_addr_ok(b->out, bytes)) {
+                me_leaves_run(b);
+                dcache_writeback(b->out, bytes);
+                __asm__ volatile("sync" ::: "memory");
+                b->done = b->ticket;
+                dcache_writeback(b->leaf, sizeof *b - offsetof(MeLeaves, leaf));
+            } else {
+                ctl->bad++;
+            }
+        } else if (j->kind == ME_JOB_RIPPLES) {
+            MeRipples *b = j->ripples;
+            dcache_invalidate(b, sizeof *b);
+            u32 grid = RIPPLE_CELLS * RIPPLE_CELLS * sizeof(f32), bytes = RIPPLE_QUADS * 6 * sizeof *b->out;
+            if (me_addr_ok(b->out, bytes) && me_addr_ok(b->height[0], grid) && me_addr_ok(b->height[1], grid)) {
+                /* written back below: none of these lines is dirty here */
+                dcache_invalidate(b->height[0], grid);
+                dcache_invalidate(b->height[1], grid);
+                me_ripples_run(b);
+                dcache_writeback(b->out, b->quads * 6 * sizeof *b->out);
+                dcache_writeback(b->height[0], grid);
+                dcache_writeback(b->height[1], grid);
+                __asm__ volatile("sync" ::: "memory");
+                b->done = b->ticket;
+                dcache_writeback(&b->quads, sizeof *b - offsetof(MeRipples, quads));
+            } else {
+                ctl->bad++;
             }
         } else if (j->kind == ME_JOB_OCCL) {
             dcache_invalidate(j->o.src, OCCL_W * OCCL_H * 4);

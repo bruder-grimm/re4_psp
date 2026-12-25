@@ -434,7 +434,7 @@ int sndWallCheckSub(Vec* pos)
     b.x = pPL->pos.x;
     b.y = pPL->pos.y + 1500.0f;
     b.z = pPL->pos.z;
-    if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0x404000) != 0) {
+    if (EatMgr.lineBlocked(&a, &b, 0, 0x404000) != 0) {
         ret = 1;
     }
     return ret;
@@ -743,15 +743,14 @@ u32 SndCall(u16 blk, u16 no, Vec* pos, int id, int vol, cUnit* obj)
     int i;
 
 #ifdef __psp__
-    {   // PSP port: selog.txt next to the EBOOT logs every SE request (block, number, caller) to find stray sounds
-        static int on = -1;
-        if (on < 0) {
-            on = glue_switch_present("selog.txt");
-        }
-        if (on) {
-            OSReport("se: blk %d no %d id %d vol %x obj %p from %p room r%03x\n", blk, no, id, vol, obj,
-                     __builtin_return_address(0), pG->room_id);
-        }
+    // PSP port: selog.txt next to the EBOOT logs every SE request (block, number, caller) to find stray sounds
+    static int log_requests = -1;
+    if (log_requests < 0) {
+        log_requests = glue_switch_present("selog.txt");
+    }
+    if (log_requests) {
+        OSReport("se: blk %d no %d id %d vol %x obj %p from %p room r%03x\n", blk, no, id, vol, obj,
+                 __builtin_return_address(0), pG->room_id);
     }
 #endif
     if (DbgFlagChk(pG, DBG_SE_STOP)) {
@@ -1005,7 +1004,7 @@ u32 SndCall(u16 blk, u16 no, Vec* pos, int id, int vol, cUnit* obj)
         }
 
 #ifdef __psp__
-        if (glue_switch_present("selog.txt")) {   // PSP port: what the request became
+        if (log_requests) {   // PSP port: what the request became
             Vec* e = &pG->Camera.param.Campos;
             OSReport("sev: blk %d no %d vol %d svol %d pan %d dist %d curve %d\n", blk, no, v, sv, pan,
                      pos ? (int) sqrtf((pos->x - e->x) * (pos->x - e->x) + (pos->z - e->z) * (pos->z - e->z)) : -1, vol_calc);
@@ -1177,7 +1176,13 @@ u32 SndStrReq(int blk, int no, int flg, int time, int vol, f32 s_time)
             }
         } else {
             if (w->stop_req != 1) {
+#if RE4_PSP
+                // already playing: its handle. Callers store the result to stop the stream later; the save screen asks
+                // again every 90 s and its PS2 track loops, so a 0 here left the music on for good
+                return w->play_id;
+#else
                 return 0;
+#endif
             }
             SndSetVol(w->play_id, w->def_play_vol, 2);
             w->stop_req = 0;

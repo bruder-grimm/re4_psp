@@ -195,7 +195,8 @@ RESTART:
 #if RE4_PSP
             // The game's black bars frame this picture (play, item pick-up, fades): the part between them fills the PSP screen.
             // The bar frame ids are gone in the save screen; the menus cover the bars.
-            if (IdSys.setCk(IDC_CINESCO) && !StaFlagChk(pG, STA_SUB_SCRN)) {
+            // The results screens (chapter end, game clear, The Mercenaries) are IDC_TITLE pictures with the same bars.
+            if ((IdSys.setCk(IDC_CINESCO) || IdSys.setCk(IDC_TITLE)) && !StaFlagChk(pG, STA_SUB_SCRN)) {
                 glue_band_force();
             }
 #endif

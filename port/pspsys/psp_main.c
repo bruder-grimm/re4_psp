@@ -4,10 +4,13 @@
 #include <pspdebug.h>
 #include <psppower.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 void glue_log(const char *fmt, ...);
 void glue_log_flush(void);
+void glue_log_thread_start(void);
+void ge_store_init(void); /* port/glue/ge_store.c */
 void glue_volatile_release(void);
 extern char glue_root[128];
 
@@ -85,6 +88,15 @@ int main(int argc, char **argv)
              glue_root, (unsigned)(sceKernelTotalFreeMemSize() >> 10), (unsigned)(sceKernelMaxFreeMemSize() >> 10),
              scePowerGetCpuClockFrequency());
     glue_log_flush(); /* the first lines reach the card even if the boot freezes */
+    { /* memhold.txt: KB taken away, so PPSSPP (33555 KB free here) has no more than a PSP (28152 KB: 5403) */
+        int glue_switch_text(const char *name, char *text, int size);
+        char kb[16];
+        if (glue_switch_text("memhold.txt", kb, sizeof kb)) {
+            SceUID block = sceKernelAllocPartitionMemory(2, "re4_hold", PSP_SMEM_High, atoi(kb) * 1024, 0);
+            glue_log("re4: %s KB held back (%08x), %u KB free\n", kb, block,
+                     (unsigned)(sceKernelTotalFreeMemSize() >> 10));
+        }
+    }
     { /* the real clock without touching it (the old check set 222 MHz and restored the getter's value, which could
        * lower a CFW overclock). 64 dependent addu per pass + 3 loop instructions = 67 cycles at 1 instruction per cycle
        * (pipeline forwarding, no memory access); gx.c prof_report logs the exact value from the COP0 cycle counter. */
@@ -116,6 +128,8 @@ int main(int argc, char **argv)
         void glue_snd_init(void);
         glue_snd_init();
     } /* sound on unless nosound.txt (snd.c) */
+    glue_log_thread_start();
+    ge_store_init();
     SceUID cb = sceKernelCreateThread("re4_exit_cb", cb_thread, 0x11, 0x1000, PSP_THREAD_ATTR_USER, 0);
     if (cb >= 0) {
         sceKernelStartThread(cb, 0, 0);
