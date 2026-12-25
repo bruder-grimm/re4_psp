@@ -7,7 +7,7 @@ The single list of open defects. A line goes away only after a check on a real P
 - r31c: a dark rectangle flickered at the fort. Fixed 2026-12-23 (PPSSPP): every drawing area not starting at the top left corner reached too
   far, into the picture on display. It may also explain other one-frame artifacts and r208's flicker. On the PSP r31c runs at 29.9 fps with it;
   the picture there still to be looked at.
-- Blotchy textures (seen on r11c's cabinet, all rooms): fixed in the converters and in r11c 2026-12-23; the other rooms are not converted yet.
+- Blotchy textures (seen on r11c's cabinet, all rooms): fixed in the converters 2026-12-23, all rooms converted; to be confirmed by eye.
 - PSP only: artifacts for one frame at a time, and now and then a freeze with garbage on the screen at a room's first scene (user, 2026-12-22). Fixed: 7 of 7 PSP runs without a freeze. The artifacts: to be confirmed by eye.
 - PSP only: the picture stands and the sound goes on after a scene change (r100, 2026-12-22). Fixed (`ge_clear`); room jumps on the PSP ran clean. Watch for it in normal play.
 - PSP only: spikes at Leon's elbows (2026-12-22). Fixed, clean in 8 of 8 PSP pictures; to be confirmed by eye.
@@ -51,10 +51,10 @@ The single list of open defects. A line goes away only after a check on a real P
   on a PSP; the inside of its last house not looked at.
 - Doors: the effect no longer turns green (PPSSPP); not compared with the PS2, the loading screen is open. The camera jump while Leon pushes
   furniture is not reproduced (r101, r20e steady). Grenades show their model in the hand and in the close look.
-- r101: the water at x -30964 z 10393 shows through the fog. Where the port's fog does not cover the sky, the sky draws black.
 - Codec and inventory portraits: less zoomed than on the PS2; the refraction warp of the screen copy (heat shimmer) is not ported.
 - Codec: Leon was reported unlit once (2026-12-22), not reproduced.
-- 256-colour menu pictures other than the codec glow are still DXT1 (banding).
+- Title, chapter ends, results, The Mercenaries' menus, item icons: drawn with 16 colours (the title lost its colours). Fixed in the converter 2026-12-25
+  (`build/disc_r15`), PPSSPP with a PSP's memory; PSP not checked. Still 16: r51f's pages (`id51f.dat`).
 
 ## Speed (target: 33.3 ms of CPU per frame, 30 fps)
 

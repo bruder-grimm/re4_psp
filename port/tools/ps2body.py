@@ -1107,6 +1107,11 @@ SS_ENG = ("chap", "id", "omk_", "ss_cap", "ss_cmmn", "ss_file", "ss_item", "ss_m
 SS_CMN = ("save_", "ss_oc", "ss_tel", "ss_wep")
 
 
+# Menu files that keep their 256-colour pictures: 16 colours drew them grainy (error 8 to 14 of 255; the title lost its colours).
+# Full-screen pages have the memory of a room to spare; the menus opened in a room take 14 to 190 KB more
+T8_MENUS = tuple("ss/eng/" + n for n in ("ss_term", "chap", "result", "title", "omk_", "ss_item", "ss_pzzl", "ss_cap", "ss_shop"))
+
+
 class Ps2Disc:
     """conv.Disc stand-in over the PS2 BIO4DAT.AFS: GC paths of what the PS2 disc can supply so far (rooms)"""
     id = "SLUS21134"
@@ -1183,7 +1188,7 @@ class Ps2Disc:
             # 2026-12-19: menu art keeps its size (GE limit 512) like conv.tpl; the 3D cap of 128 blurred every menu (codec 512x256 -> 128x64)
             old, ps2swap.DEFAULT_CAP[0] = ps2swap.DEFAULT_CAP[0], 512
             ps2swap.T8.clear()
-            ps2swap.KEEP_T8[0] = path == "ss/eng/ss_term.dat"
+            ps2swap.KEEP_T8[0] = path.startswith(T8_MENUS)
             try:
                 return bytearray(body_be(raw))
             finally:

@@ -35,6 +35,8 @@ CHANGES = [
     ("conv", "st?/*", "room textures at the PS2's size (256); halved ones keep their grain instead of flat patches; hair without holes in the room files"),
     ("conv", "st?/*", "thin layers of scenery and doors lie at least 12 mm in front of the surface behind them"),
     ("conv", "st?/*,em/*", "the corners that cut big triangles cover the crack to the neighbour part (dots along seams, r308's ceiling)"),
+    ("conv", "ss/eng/chap*,ss/eng/result*,ss/eng/title*,ss/eng/omk_*,ss/eng/ss_item*,ss/eng/ss_pzzl*,ss/eng/ss_cap*,ss/eng/ss_shop*",
+     "title, results and menus with all 256 colours"),
 ]
 LIST = ".converted"                              # OUT/.converted: "version path" for every file conv.py finished, last line wins
 

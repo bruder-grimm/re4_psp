@@ -44,6 +44,10 @@ The map of the repository is in the [README](../README.md#find-your-way-around).
 - **All 157 rooms** (s108, `disc_r14`): every one loads, no fatal line. r117's rain streaks are on the PS2 picture too, fainter. r20b, r30c, r11c, r212,
   r102, r105, r106 and r100's trees match the PS2. r206's missing obm5500 belongs to a scene that is a movie: no fault.
 - `snap.sh` refuses a snapshot without `re4.prx`: an empty one hung the PSP.
+- **Menu pictures had 16 colours.** `ps2swap.gc_tpl` cut every opaque 256-colour picture of the menu files to 16, except the codec's. Error 8 to 14
+  of 255, and the title lost its green and brown. `ps2body.T8_MENUS` names the files that keep 256: title, chapter ends, results, `omk_*`, item, puzzle,
+  bottle cap and merchant screens. Up to 190 KB more in a menu opened in a room, 1.7 MB on the title (10 MB free there). Data: `build/disc_r15`.
+- r101 at x -30964 z 10393: neither the water in the fog nor the black sky is there any more (four directions, PPSSPP).
 - Finished A/B switches are gone (perfbaseline, perfcombo, stategroups, scratchconcat, viewepoch, lightrecip, posevfpu, rotvfpu, posefuse,
   hokanscale, hokanverify, hermite, texprobe, meshlvl, lightpart). Results: performance.md. Old test gates gone: `roomsweep.sh`, `pprun.sh`.
 
