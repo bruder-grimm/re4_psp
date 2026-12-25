@@ -58,6 +58,16 @@ The map of the repository is in the [README](../README.md#find-your-way-around).
 - **Menu pictures had 16 colours.** `ps2swap.gc_tpl` cut every opaque 256-colour picture of the menu files to 16, except the codec's. Error 8 to 14
   of 255, and the title lost its green and brown. `ps2body.T8_MENUS` names the files that keep 256: title, chapter ends, results, `omk_*`, item, puzzle,
   bottle cap and merchant screens. Up to 190 KB more in a menu opened in a room, 1.7 MB on the title (10 MB free there). Data: `build/disc_r15`.
+- **Village frames: rigid models in runs (71c0831).** Without the fog limit the village walk had 39 slow frames of 1689 (it had 6 with it). Timed step by step on
+  the PSP, a rigid model cost 133 us, 80 of them fixed: a prop of 12 triangles nearly as much as a house. Causes and fixes: every model sent its whole state
+  (now only on a change, `nr_draw_run_model`); a tint, which half of r101's scenery has, ended the run of the far models (now only the colour is sent); baked scenery
+  chose lights it does not use; the test for a character's shadow missed the cache between the draws (now one loop per batch); `hot_order.txt` was from November
+  and covered 11 % of the samples (made anew by `hotorder.py` from PC samples).
+  Work a frame, two standing views: 32.0 -> 30.3 and 36.8 -> 32.6 ms. Walk: 39 -> 21 slow frames, 29.63 -> 29.80 fps. Those runs did not yet have the two
+  last parts: scenery reached by a scene light, and frames of the near pass (camera against a wall) also take the short way. Not measured on the PSP yet.
+  Pictures of 40 rooms and 18 places against walls: the same but for smoke, rain and moving characters.
+  A model with an effect of its own in `nr_draw` / `nb_draw` must be kept out of the runs (`nr_run_ready`, `ModelBatchAdd`).
+- Scenery occlusion outdoors, tried again without the draw limit (`occlforce.txt`): hides 35 of 85 tested parts and costs 1.5 ms more than it saves. Stays off.
 - r101 at x -30964 z 10393: neither the water in the fog nor the black sky is there any more (four directions, PPSSPP).
 - Finished A/B switches are gone (perfbaseline, perfcombo, stategroups, scratchconcat, viewepoch, lightrecip, posevfpu, rotvfpu, posefuse,
   hokanscale, hokanverify, hermite, texprobe, meshlvl, lightpart). Results: performance.md. Old test gates gone: `roomsweep.sh`, `pprun.sh`.
