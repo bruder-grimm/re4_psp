@@ -48,8 +48,9 @@ void cPlAshley::moveMatCalcBefore()
 {
 }
 
-// Loads the body (archive 4/5) and adds the face (7/9, also Body->pShape for the face morphs), hair
-// (6/0xB), the skirt (8, be_flag 0x40) and 0xA, then the default face and empty hands.
+// Loads the body (archive 4/5, head included) and adds the skirt (8/0xB, be_flag 0x40), then the empty
+// hands. The slots are the PS2's (SLUS_211.34 0x155e40, hands 0x156588 / 0x156798): the GameCube file has
+// face and hair apart and other numbers, with them the Ashley section halted ("not a model", 2026-12-23).
 void cPlAshley::setModel()
 {
     cModelInfo* info;
@@ -59,32 +60,12 @@ void cPlAshley::setModel()
         pLog->err(0, 0, "cPlAshley::setModel() failed.");
         return;
     }
-    info = ModInfoMgr.create(PL_ARC_PTR(pG->pPlayer, 7), PL_ARC_PTR(pG->pPlayer, 9));
-    if (!VALID_PTR(info)) {
-        pLog->err(0, 0, "cPlAshley::setModel() failed.");
-        return;
-    }
-    addModel(info);
-    Body->m_pFace = info;
-    Body->pHeadData = PL_ARC_PTR(pG->pPlayer, 7);
-    info = ModInfoMgr.create(PL_ARC_PTR(pG->pPlayer, 6), PL_ARC_PTR(pG->pPlayer, 0xB));
-    if (!VALID_PTR(info)) {
-        pLog->err(0, 0, "cPlAshley::setModel() failed.");
-        return;
-    }
-    addModel(info);
-    info = ModInfoMgr.create(PL_ARC_PTR(pG->pPlayer, 8), PL_ARC_PTR(pG->pPlayer, 5));
+    info = ModInfoMgr.create(PL_ARC_PTR(pG->pPlayer, 8), PL_ARC_PTR(pG->pPlayer, 0xB));
     if (!VALID_PTR(info)) {
         pLog->err(0, 0, "cPlAshley::setModel() failed.");
         return;
     }
     info->be_flag |= 0x40;
-    addModel(info);
-    info = ModInfoMgr.create(PL_ARC_PTR(pG->pPlayer, 0xA), PL_ARC_PTR(pG->pPlayer, 5));
-    if (!VALID_PTR(info)) {
-        pLog->err(0, 0, "cPlAshley::setModel() failed.");
-        return;
-    }
     addModel(info);
     setTevScaleGroup(1);
     setFace(0);
@@ -172,7 +153,7 @@ void pl01weaponSet(cPlayer* pEm)
     }
 }
 
-// Right hand model: 0 = empty hand (room 20E variant 0xA7/0xA8, else 0x11/5), 1 = the weapon hand
+// Right hand model: 0 = empty hand (room 20E variant 0xA8/0xA9, else 0x11/0xA7), 1 = the weapon hand
 // (Body->pWepHand). A create failure HALTs.
 void cPlAshley::setRightHand(int type)
 {
@@ -191,16 +172,16 @@ void cPlAshley::setRightHand(int type)
     case 0:
     default:
         if (pG->stage_no == 2 && pG->room_no == 0xE) {
-            data = (cModelInfo*) PL_ARC_PTR(pG->pPlayer, 0xA7);
-            tpl = PL_ARC_PTR(pG->pPlayer, 0xA8);
+            data = (cModelInfo*) PL_ARC_PTR(pG->pPlayer, 0xA8);
+            tpl = PL_ARC_PTR(pG->pPlayer, 0xA9);
         } else {
             data = (cModelInfo*) PL_ARC_PTR(pG->pPlayer, 0x11);
-            tpl = PL_ARC_PTR(pG->pPlayer, 5);
+            tpl = PL_ARC_PTR(pG->pPlayer, 0xA7);
         }
         break;
     case 1:
         data = (cModelInfo*) Body->pWepHand;
-        tpl = PL_ARC_PTR(pG->pPlayer, 5);
+        tpl = PL_ARC_PTR(pG->pPlayer, 0xA7);
         break;
     }
     if ((info = ModInfoMgr.create(data, tpl)) != 0) {
@@ -240,7 +221,7 @@ void cPlAshley::setLeftHand(u32 type)
     }
     Body->oldLhandNo = Body->nowLhandNo;
     Body->nowLhandNo = type;
-    info = ModInfoMgr.create(data, PL_ARC_PTR(pG->pPlayer, 5));
+    info = ModInfoMgr.create(data, PL_ARC_PTR(pG->pPlayer, 0xA7));
     if (info == 0) {
         pLog->err(0, 0, "cLeon::setLeftHand() ModInfoMgr.create() failed");
     } else {

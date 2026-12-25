@@ -23,6 +23,7 @@
 #include "player.h"
 #include "mercenaries.h"
 #include "rnd.h"
+#include "emdoor.h"
 #include <string.h>
 
 
@@ -115,6 +116,12 @@ void R400Init()
     SceSetItemEvent(0xB, 0x98, 3, -1, r400_TreasureBoxOpen, r400_TreasureBoxOpened, (void*) 0x46, 0);
     SceSetItemEvent(0xD, 0x9A, 4, -1, r400_TreasureBoxOpen, r400_TreasureBoxOpened, (void*) 0x47, 0);
     SceSetItemEvent(0xE, 0x9B, 5, -1, r400_TreasureBoxOpen, r400_TreasureBoxOpened, (void*) 0x48, 0);
+#ifdef RE4_PSP   // as the PS2's
+    cEmDoor* door[2];
+    if (getRoomEtcDoor(37, &door[0], 1) && getRoomEtcDoor(38, &door[1], 1)) {
+        door[0]->setDoor(door[1]);   // the two halves of a double door
+    }
+#endif
 }
 
 // Item-event opener: chest `no` lid up (+X).
@@ -300,6 +307,10 @@ void reset_item2()
 // near refill; after 10 kills the boss pair (0x11/0x12), after 25 kills boss 0x61.
 void R400Main()
 {
+#ifdef RE4_PSP   // as the PS2's
+    static const u8 grp[] = {30};
+    SmdHideSw(0, pG->Room_flg[3] & 0x40000000, grp, sizeof(grp));
+#endif
     SceDebugDisp("");
     SceDebugDisp("");
     SceDebugDisp("");

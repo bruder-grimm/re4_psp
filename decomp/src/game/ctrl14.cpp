@@ -392,7 +392,7 @@ int cCtrl14::ckHitFireBlocked()
         PSMTXMultVec(w->pDragon[1]->mat, &b, &b);
         a.y = pPL->pos.y + 1600.0f;
         b.y = pPL->pos.y + 1600.0f;
-        if (EatMgr.hitCheck(&a, &b, NULL, NULL, 0, 0x400000)) {
+        if (EatMgr.lineBlocked(&a, &b, 0, 0x400000)) {
             return 0;
         }
         a.x = 0.0f;
@@ -405,7 +405,7 @@ int cCtrl14::ckHitFireBlocked()
         PSMTXMultVec(w->pDragon[1]->mat, &b, &b);
         a.y = pPL->pos.y + 1600.0f;
         b.y = pPL->pos.y + 1600.0f;
-        if (EatMgr.hitCheck(&a, &b, NULL, NULL, 0, 0x400000)) {
+        if (EatMgr.lineBlocked(&a, &b, 0, 0x400000)) {
             return 0;
         }
         a.x = 0.0f;
@@ -418,7 +418,7 @@ int cCtrl14::ckHitFireBlocked()
         PSMTXMultVec(w->pDragon[1]->mat, &b, &b);
         a.y = pPL->pos.y + 1600.0f;
         b.y = pPL->pos.y + 1600.0f;
-        return EatMgr.hitCheck(&a, &b, NULL, NULL, 0, 0x400000) == 0;
+        return EatMgr.lineBlocked(&a, &b, 0, 0x400000) == 0;
     }
     return 0;
 }

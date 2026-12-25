@@ -64,6 +64,15 @@ static void snd_tbl_set()
     SndBgmTblSet(0x405, 3);
 }
 
+#ifdef RE4_PSP
+// The PS2's continue point (st4_0.rel D3F8, area 10): autosave.
+static void r405_continue()
+{
+    RsfSet(G_ROOM_ID, 3);
+    GameSave.save(pSaveData, -1);
+}
+#endif
+
 // Room init (Assignment Ada starts here): sets the Ada game flag (st4_initAdaGame), resets the game
 // points, and sets up the two enemy waves and the s00 event on the first visit.
 void R405Init()
@@ -81,6 +90,11 @@ void R405Init()
     if (RsfCheck(G_ROOM_ID, 2) == 0) {
         SceAtDataSet_exec(9, SCE_LEVEL10, 0, (TaskFunc) em_set3, 0, 1);
     }
+#ifdef RE4_PSP
+    if (RsfCheck(G_ROOM_ID, 3) == 0) {
+        SceAtDataSet_exec(10, SCE_LEVEL10, 0, (TaskFunc) r405_continue, 0, 1);
+    }
+#endif
     if (RsfCheck(G_ROOM_ID, 0) == 0) {
         SceExec(0x12, (TaskFunc) R405ExecEventS00, 0, 0, SCE_PRIO_DEF_2, 0);
         EvtMgr.EvtReadAram("event/evd/r405s00.evd", (u8) GetEmIdFromList(0), 0, 0, 0);

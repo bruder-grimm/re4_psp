@@ -20,6 +20,29 @@
 
 // Store through a reference: a scalar (non-struct) MEM, so pG is reloaded after every store.
 
+#ifdef __psp__
+// PSP port: from the PS2 version. The lamp on Leon's belt (not on costume 4, the armour) and the dark edges of the picture.
+void PlDarkRoomSet(cModel* pl, u16 flg, u8 kind)
+{
+    if (pG->pl_costume != 4) {
+        EstSet(pl, -1, 0, 0, EFF_PL00, 0x2A, flg, kind, 0, 0);
+    }
+    EstSet(pl, -1, 0, 0, EFF_PL00, 0x2B, flg, kind, 0, 0);
+}
+// At the room start, once Leon is made (cPlLeon::construct2, 0x15a460)
+void PlDarkRoomInit()
+{
+    if (pG->pl_type != 0) {
+        return;
+    }
+    switch (pG->room_id) {
+    case 0x10C: case 0x10F: case 0x111: case 0x112: case 0x113: case 0x118: case 0x11A: case 0x11B: case 0x11C: case 0x11D:
+    case 0x20E: case 0x229: case 0x325: case 0x326:
+        PlDarkRoomSet(pPL, 0x800, ESP_CORE_KIND_NONE);
+    }
+}
+#endif
+
 // Builds the main player (Leon, and the other gun-carrying characters through pl_type / costume):
 // common init, model set, the equipped weapon (weapon_no / weapon_type) and its motion table, the
 // extra motions, effect data (archive 0x1A), foot shadows.

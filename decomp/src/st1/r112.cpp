@@ -21,6 +21,7 @@ struct R112Work {
 static R112Work* r112_work;
 
 void r102_checkBgm();
+void r102_checkLantern();
 static void r112_ThunderMove();
 
 // Room init: no water on the espgen42 (rain) effect, then the thunder task and r102's shared BGM
@@ -33,6 +34,9 @@ void R112Init()
     Espgen42SetNoWater(1);
     SceExec(0x12, (TaskFunc) r112_ThunderMove, 0, 0, SCE_PRIO_DEF_2, 0);
     SceExec(0x12, (TaskFunc) r102_checkBgm, 0, 0, SCE_PRIO_DEF_2, 0);
+#ifdef RE4_PSP
+    SceExec(0x12, (TaskFunc) r102_checkLantern, 0, 0, SCE_PRIO_DEF_2, 0);
+#endif
 }
 
 // Per-frame room main: nothing.

@@ -304,7 +304,11 @@ static void wep11_r3_fire00(cPlayer* pl)
     pl->Body->waistMove();
     pl->partsWorldCalc();
     parts = pl->getPartsPtr(0xA);
+#ifdef RE4_PSP
+    p0.x = 0.0f;    // the PS2's (wep11.rel 16C8)
+#else
     p0.x = -265.5f;
+#endif
     p0.y = -24.0f;
     p0.z = 38.33f;
     PSMTXMultVec(parts->mat, &p0, &p0);

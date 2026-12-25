@@ -57,6 +57,13 @@ struct ItemSet {
 // cItem::bullet: 3-bit attribute and 13-bit bullet count
 #define BULLET(p) ((p)->bullet & 0x1FFF)
 
+static inline void tompsonLevels(cItem* p)   // PS2 0x11DE4C
+{
+    p->setBulletLevel(6);
+    p->setPowerLevel(6);
+    p->setSpeedLevel(0);
+    p->setReloadLevel(0);
+}
 // Sets the loaded bullet count (low 13 bits of cItem::bullet), keeping the attribute bits.
 static inline void setBullet(cItem* p, u16 n)
 {
@@ -103,11 +110,11 @@ const ITEM_WEAPON_INFO wep_info[] = {
     {0xAB, 0, 0x0E, 1, 1, 0x46, {5, 7, 10, 0, 0, 0, 0}},
     {0x2A, 0, 0x06, 0, 1, 0x00, {7, 10, 14, 0, 0, 0, 0}},
     {0x2B, 0, 0x06, 1, 1, 0x00, {7, 10, 14, 0, 0, 0, 0}},
-    {0x34, 0, 0x0C, 0, 0, 0x6A, {20, 25, 30, 35, 40, 50, 0xFFFF}},
+    {0x34, 0, 0x0C, 0, 0, 0x6A, {20, 25, 30, 35, 40, 50, INFINITE_CHARGE}},
     {0x35, 0, 0x0D, 0, 0, 0xFF, {1, 1, 1, 0, 0, 0, 0}},
     {0x17, 0, 0x0D, 1, 0, 0xFF, {1, 1, 1, 0, 0, 0, 0}},
     {0x6D, 0, 0x0D, 2, 0, 0xFF, {1, 1, 1, 0, 0, 0, 0}},
-    {0x37, 0, 0x0F, 0, 0, 0x1A, {3, 4, 5, 6, 8, 10, 0xFFFF}},
+    {0x37, 0, 0x0F, 0, 0, 0x1A, {3, 4, 5, 6, 8, 10, INFINITE_CHARGE}},
     {0x38, 0, 0x10, 0, 0, 0xFF, {1, 1, 1, 0, 0, 0, 0}},
     {0x01, 0, 0x13, 0, 0, 0xFF, {1, 1, 1, 0, 0, 0, 0}},
     {0x02, 0, 0x16, 0, 0, 0xFF, {1, 1, 1, 0, 0, 0, 0}},
@@ -128,7 +135,7 @@ const WEAPON_LEVEL wep_level_info[] = {
     {0x2D, {6, 1, 3, 6}}, {0x94, {6, 1, 3, 6}}, {0x2E, {6, 1, 3, 6}}, {0x6B, {6, 1, 3, 6}},
     {0x99, {6, 1, 3, 6}}, {0x2F, {6, 1, 3, 6}}, {0x6C, {6, 1, 3, 6}}, {0x51, {6, 1, 3, 6}},
     {0x30, {6, 1, 3, 6}}, {0x31, {6, 1, 3, 6}}, {0x32, {6, 1, 3, 6}}, {0x33, {6, 1, 3, 6}},
-    {0x3E, {6, 1, 3, 6}}, {0x36, {3, 1, 2, 3}}, {0xAB, {3, 1, 2, 3}}, {0x34, {6, 1, 3, 6}},
+    {0x3E, {6, 1, 3, 6}}, {0x36, {3, 1, 2, 3}}, {0xAB, {3, 1, 2, 3}}, {0x34, {6, 1, 1, 6}},
     {0x2A, {3, 1, 3, 3}}, {0x2B, {3, 1, 3, 3}}, {0x37, {6, 1, 3, 6}},
 };
 
@@ -240,7 +247,7 @@ f32 getBulletRatio(ITEM_ID id, int level)
     if (itemType(id) != 1) {
         return 0.0f;
     }
-    return (u8) WeaponId2ChargeNum(id, level);
+    return WeaponId2ChargeNum(id, level);
 }
 
 // Empties every slot and the availability flags (new game).
@@ -1654,10 +1661,7 @@ void cItemMgr::construct(cItem* p, ITEM_ID id)
             p->setBulletLevel(0);
             break;
         case 0x34:
-            p->setBulletLevel(5);
-            p->setPowerLevel(6);
-            p->setSpeedLevel(0);
-            p->setReloadLevel(2);
+            tompsonLevels(p);
             break;
         default:
             p->setBulletLevel(0);
@@ -2397,7 +2401,7 @@ int cItemMgr::combine(cItem* a, cItem* b, int flag)
         if (ret != 0) {
             a->num--;
             b->num--;
-            if (a->num != 0) {
+            if (a->num != 0 || (itemType(newId) == 5 && num(newId) != 0)) {   // PS2 0x11F634: joins the stack it has
                 get(newId, 1);
             } else {
                 itemType(newId);
@@ -2551,6 +2555,11 @@ int cItemMgr::reloadable()
 
 // 1 when the weapon is not full and ammo of its current (or, for flag, the other) attribute is
 // carried; the rocket launcher 0x52 counts loose rockets; debug infinite ammo always 1.
+int cItemMgr::isInfinite(cItem* p)
+{
+    return p && itemType(p->id) == 1 && WeaponId2ChargeNum(p->id, p->getBulletLevel() + 1) == INFINITE_CHARGE;
+}
+
 int cItemMgr::reloadable(cItem* p, int flag)
 {
     int ret = 0;
@@ -2566,7 +2575,9 @@ int cItemMgr::reloadable(cItem* p, int flag)
     if (id == 0x52) {
         return 0;
     }
-    WeaponId2ChargeNum(id, p->getBulletLevel() + 1);
+    if (isInfinite(p)) {
+        return 1;
+    }
     have = BULLET(p);
     chargeNum = WeaponId2ChargeNum(id, p->getBulletLevel() + 1);
     max = chargeNum;
@@ -2606,6 +2617,9 @@ int cItemMgr::reload(cItem* p, int flag)
     id = weaponId(p);
     if (itemType(id) != 1) {
         goto done;
+    }
+    if (isInfinite(p)) {
+        return 1;
     }
     if (DbgFlagChk(pG, DBG_INF_BULLET2)) {
         setBullet(p, WeaponId2ChargeNum(id, p->getBulletLevel() + 1));
@@ -2692,7 +2706,9 @@ int cItemMgr::trigger(cItem* p)
     if (p->id == 0x6D) {
         return 1;
     }
-    WeaponId2ChargeNum(p->id, p->getBulletLevel() + 1);
+    if (isInfinite(p)) {
+        return 1;
+    }
     switch (itemType(p->id)) {
     case 1: {
         int n;
@@ -2835,6 +2851,9 @@ u16 cItemMgr::bulletNum(cItem* p)
         if (p->id == 0x52) {
             return num(0x72);
         }
+        if (isInfinite(p)) {
+            return 1;
+        }
         n = BULLET(p);
         break;
     case 3:
@@ -2939,6 +2958,9 @@ void cItemMgr::load(void* pData)
                 p->lv = s[i].num;
                 p->bullet = s[i].bullet;
                 p->num = 1;
+                if (p->id == 0x34) {
+                    tompsonLevels(p);   // saves from before 2026-12-24 hold a 50-round one
+                }
                 break;
             case 9:
                 p->lv = s[i].num;
@@ -3146,7 +3168,7 @@ u16 WeaponId2ChargeNum(ITEM_ID id, int level)
 
     for (i = 0; i < tbl_num; i++) {
         if (id == wep_info[i].weapon_id) {
-            return (u8) wep_info[i].charge_num[level - 1];
+            return wep_info[i].charge_num[level - 1];
         }
     }
     pLog->err(0, 0, "WeaponId2ChargeNum(): id 0x%02x not found.", id);

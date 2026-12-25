@@ -532,7 +532,7 @@ void emTree_R1_Throw(cEmTree* pEm)
     }
     w->throw_v.y -= 15.0f;
     PSVECAdd(&pEm->pos, &w->throw_v, &pEm->pos);
-    if (EatMgr.hitCheck(&pEm->pos_old, &pEm->pos, 0, 0, 0, 0)) {
+    if (EatMgr.lineBlocked(&pEm->pos_old, &pEm->pos, 0, 0)) {
         pEm->setFall();
         if (w->seWall[0] != 0xFF && w->seWall[1] != 0xFF) {
             SndCall(w->seWall[0], w->seWall[1], &pEm->pos, w->seWall[2], 0, pEm);

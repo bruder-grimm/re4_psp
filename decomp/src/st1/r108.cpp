@@ -23,6 +23,7 @@
 #include "cam_ctrl.h"
 #include "sscrn.h"
 #include "math_sub.h"
+#include "player.h"
 
 // Room 1-08 (D:/Bio4/Prog/r108.cpp, in st1_1 and st1_3): the church; the symbol puzzle on the
 // balcony, the bell, the doors and the battle streams.
@@ -158,6 +159,15 @@ static void r108_operator()
 // three of the eleven listed ESL entries as reinforcements.
 void r108_checkEmReset()
 {
+#if RE4_PSP   // the PS2's rule (st1_1.rel 0xfc28): one of two groups, by the side Leon stands on
+    static const u8 groups[2][6] = {{0x47, 0x4B, 0x4D, 0x67, 0x6A}, {1, 2, 0x2D, 0x33, 0x35, 0x3B}};
+    const u8* g = groups[pPL->pos.x > 13500.0f];
+    if (SceCountEmAlive(0x10, 0x20) <= 7) {
+        for (int i = 0, cnt = 0; i < 6 && g[i] && cnt < 3; i++) {
+            cnt += setEm(g[i], -1, 0, 1, 1) != 0;
+        }
+    }
+#else
     int list[11] = {1, 2, 0x2D, 0x47, 0x4B, 0x4D, 0x33, 0x35, 0x3B, 0x67, 0x6A};
     int* tbl = list;
     u32 n;
@@ -180,14 +190,23 @@ void r108_checkEmReset()
             }
         }
     }
+#endif
 }
 
 // The church bell: a hit enemy on the scroll object; shots ring it.
 static void r108_initChurchBell()
 {
+#if !RE4_PSP
     cObj* bell;
+#endif
     cEmHit* hit;
 
+#if RE4_PSP   // PS2 scenery: 0x1C is the whole church there, at 0 0 0; the PS2's code has the bell's place (st1_1.rel 0xfdb0)
+    Vec bellPos = {36794.0f, 24251.0f, -23146.0f};
+    Vec bellAng = {0.0f, -1.192f, 0.0f};
+    hit = SetEmHit(CORE_ARC(CORE_DUMMY_BIN), CORE_ARC(CORE_DUMMY_TPL), &bellPos, &bellAng, 1);
+    YarareInitCube(hit, 0.0f, 0.0f, 500.0f, 1000.0f, 3000.0f, 1000.0f, 0, YAT_FLAG_ON);
+#else
     bell = SmdGetObjPtr(0x1C);
     hit = SetEmHit(CORE_ARC(CORE_DUMMY_BIN), CORE_ARC(CORE_DUMMY_TPL), &bell->pos, &bell->ang, 1);
     {
@@ -199,6 +218,7 @@ static void r108_initChurchBell()
         const f32 z = 500.0f;
         YarareInitCube(hit, x, x, z, w, h, w, 0, YAT_FLAG_ON);
     }
+#endif
     for (;;) {
         if (hit->ckStatus() == 1) {
             switch (hit->dmg.m_Wep) {
@@ -206,10 +226,10 @@ static void r108_initChurchBell()
             case 0xF:
             case 0x12:
             case 0x13:
-                SndCall(6, 0xD, &bell->pos, 0, 0, 0);
+                SndCall(6, 0xD, &hit->pos, 0, 0, 0);
                 break;
             default:
-                SndCall(6, 0xC, &bell->pos, 0, 0, 0);
+                SndCall(6, 0xC, &hit->pos, 0, 0, 0);
                 break;
             }
             r108_checkEmReset();

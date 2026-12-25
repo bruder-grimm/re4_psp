@@ -264,6 +264,9 @@ void R30fInit()
 
         r30f_work->lift = SetObjSmd(ROOM_ARC_PTR(pG->pRoom, 0x15), ROOM_ARC_PTR(pG->pRoom, 0x16), &zero, &zero, 0x10, 1);
         if (r30f_work->lift) {
+#if RE4_PSP
+            r30f_work->lift->LightInfo.EnableMask = 4;   // PS2 (st3_1.rel 0x86c0)
+#endif
 #line 195 "D:/Bio4/Prog/r30f.cpp"
             r30f_work->lift->Motion.pAttachCam = (ATTACH_CAMERA*) MEM_ALLOC(0x98, 1, 0xd);
         }

@@ -137,6 +137,12 @@ void R225Init()
         }
     }
     ScfFlagOn(pG, SCF_R225_IN);
+#if RE4_PSP   // PS2 (st2_3.rel 0x1790c): the item also takes the scenery's lights
+    if (cModel* m = SceAtItemModelPtr(0x89)) {
+        m->setNoSuspend(1);
+        m->LightInfo.EnableMask |= 0x10;
+    }
+#endif
 }
 
 // Per-frame room main: nothing.

@@ -250,7 +250,7 @@ void cPlKlauser::setModel()
     krModel[0] = info;
     info->be_flag |= 0x20;
     addModel(info);
-    info = ModInfoMgr.create(PL_ARC(0xA), PL_ARC(0xB));
+    info = ModInfoMgr.create(PL_ARC(0xA), PL_ARC(0x10));
     if (!VALID_PTR(info)) {
         pLog->err(0, 0, "cPlKlauser::setModel() failed.");
         return;
@@ -260,7 +260,7 @@ void cPlKlauser::setModel()
     info->be_flag |= 0x20;
     info->be_flag &= ~8;
     addModel(info);
-    info = ModInfoMgr.create(PL_ARC(0xE), PL_ARC(9));
+    info = ModInfoMgr.create(PL_ARC(0xD), PL_ARC(9));
     if (!VALID_PTR(info)) {
         pLog->err(0, 0, "cPlLeon::setModel() failed.");
         return;
@@ -268,7 +268,7 @@ void cPlKlauser::setModel()
     addModel(info);
     Body->m_pKnife = info;
     Body->setKnife(false);
-    info = ModInfoMgr.create(PL_ARC(0xF), PL_ARC(0x10));
+    info = ModInfoMgr.create(PL_ARC(0xE), PL_ARC(0xF));
     if (!VALID_PTR(info)) {
         pLog->err(0, 0, "cPlLeon::setModel() failed.");
         return;
@@ -385,7 +385,7 @@ void cPlKlauser::setFace(int no)
 {
 }
 
-// Head swap by number (only 0 does anything): replaces the head model with the archive's 0xC and
+// Head swap by number (only 0 does anything): replaces the head model with the archive's 0xB and
 // forgets Body->pShape.
 void cPlKlauser::setHead(int no)
 {
@@ -399,7 +399,7 @@ void cPlKlauser::setHead(int no)
     }
     deleteModelInfo(Body->m_pFace);
     Body->m_pFace = 0;
-    info = ModInfoMgr.create(PL_ARC_PTR(pG->pPlayer, 0xC), PL_ARC_PTR(pG->pPlayer, 7));
+    info = ModInfoMgr.create(PL_ARC_PTR(pG->pPlayer, 0xB), PL_ARC_PTR(pG->pPlayer, 7));
     if (info) {
         addModel(info);
     }
@@ -430,7 +430,7 @@ static void pl_R1_KlauserAttack(cPlayer* pl)
 
     switch (pl->r_no_2) {
     case 0:
-        pl->motionSet(PL_ARC(0x8A), 5, 0, 1, 0);
+        pl->motionSet(PL_ARC(0x8E), 5, 0, 1, 0);
         pl->x890 = 10;
         StaFlagOn(pG, STA_KLAUSER_TRANSFORM);
         pl->Neck->clear();
@@ -450,7 +450,7 @@ static void pl_R1_KlauserAttack(cPlayer* pl)
         }
         break;
     case 0xA:
-        pl->motionSet(PL_ARC(0x8B), 5, 0, 1, 0);
+        pl->motionSet(PL_ARC(0x8F), 5, 0, 1, 0);
         pl->r_no_2 = 0xB;
         break;
     case 0xB:
@@ -468,7 +468,7 @@ static void pl_R1_KlauserAttack(cPlayer* pl)
         }
         break;
     case 0x14:
-        pl->motionSet(PL_ARC(0x8C), 5, 0, 1, 0);
+        pl->motionSet(PL_ARC(0x90), 5, 0, 1, 0);
         pl->atari.setPriority(PRI_LV2);
         pl->dmg.set(0, 0x80);
         EstSet(pl, -1, 0, 0, EFF_PL00, 0xB, 0, ESP_CORE_KIND_MARK, pl, 0);
@@ -498,7 +498,7 @@ static void pl_R1_KlauserAttack(cPlayer* pl)
         }
         break;
     case 0x1E:
-        pl->motionSet(PL_ARC(0x89), 5, 0, 1, 0);
+        pl->motionSet(PL_ARC(0x8D), 5, 0, 1, 0);
         pl->x890 = 0x14;
         StaFlagOff(pG, STA_KLAUSER_TRANSFORM);
         pl->krEffWait = 1;

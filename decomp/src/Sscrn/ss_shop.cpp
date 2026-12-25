@@ -2134,9 +2134,13 @@ void levelItemDisp(SUB_SCREEN* wk, int sw)
             }
             {
             int digit[3];
+            int infinite = val[cur] == INFINITE_CHARGE;
             for (j = 0; j < 3; j++) {
                 digit[j] = val[cur] % 10;  // `cur * 4`: gcse's cprop cannot fold a constant into `ashift`
                 val[cur] /= 10;            // (operand 1 must be a register); loop.c hoists it (`slwi r7,r0,2`)
+            }
+            if (infinite) {
+                digit[0] = digit[1] = digit[2] = 13;
             }
             i = 0;  // the leading-zero flag reuses the function's `i` (r31: it outranks `j` in global-alloc)
             for (j = 2; j >= 0; j--) {
@@ -2726,8 +2730,9 @@ void weaponLevelDisp(cItem* item, u16 id, int sw, int level)
             b->col0[2] = src->col0[2];
             b->col0[3] = src->col0[3];
         }
+        int infinite = val == INFINITE_CHARGE;
         for (int i = 0; i < 3; i++) {
-            digit[i] = val % 10;
+            digit[i] = infinite ? 13 : val % 10;
             val /= 10;
         }
         on = 0;

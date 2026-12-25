@@ -694,7 +694,7 @@ int lockEmCk(cEm* pEm, Vec* pPos)
         }
     }
     PSMTXMultVec(pEm->getPartsPtr(pEm->lockParts)->mat, &pEm->lockOfs, &v);
-    return EatMgr.hitCheck(pPos, &v, 0, 0, 0x800, 0) == 0;
+    return EatMgr.lineBlocked(pPos, &v, 0x800, 0) == 0;
 }
 
 // Dead-stripped by the original linker (STRIP_UNUSED): pools -2pi, 0, 2pi and 0, pi between
@@ -848,13 +848,13 @@ int cnCkSub(Vec* pPlPos, Vec* pNorm, f32 sideDist, Vec* rPos, Vec* rAng)
     RotVector(pNorm, &angR, &v);
     PSVECScale(&v, &v, sideDist);
     PSVECAdd(&v, pPlPos, &v);
-    if (SatMgr.hitCheck(pPlPos, &v, 0, 0, 0, 0)) {
+    if (SatMgr.lineBlocked(pPlPos, &v, 0, 0)) {
         return 0;
     }
     RotVector(pNorm, &angB, &w);
     PSVECScale(&w, &w, 1000.0f);
     PSVECAdd(&w, &v, &w);
-    if (SatMgr.hitCheck(&v, &w, 0, 0, 0, 0)) {
+    if (SatMgr.lineBlocked(&v, &w, 0, 0)) {
         return 0;
     }
     *rPos = v;
@@ -1132,7 +1132,7 @@ void wepSetWaterShot(Vec* p0, Vec* p1, u8 wepNo)
 
     PSVECSubtract(p1, p0, &d);
     if (GetWaterCrossPos(p0, &d, &cross)) {
-        if (EatMgr.hitCheck(p0, &cross, 0, 0, 0x800, 0) == 0) {
+        if (EatMgr.lineBlocked(p0, &cross, 0x800, 0) == 0) {
             setWaterShot(&cross);
         }
     }

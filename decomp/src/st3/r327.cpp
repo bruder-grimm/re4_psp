@@ -192,6 +192,10 @@ void R327Init()
 // ones that may be reset are destroyed; debug count of 0x1D enemies.
 void R327Main()
 {
+#ifdef RE4_PSP   // as the PS2's
+    static const u8 grp[] = {124, 8, 125};
+    SmdHideSw(0, SceAtHitCheck(12), grp, sizeof(grp));
+#endif
     int i;
 
     for (i = 0; i < 32; i++) {

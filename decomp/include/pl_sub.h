@@ -62,6 +62,10 @@ void PlDataRelease();
 void SetSubDamage(cEm* em, void (*ft)());
 
 int PlSetCostume();
+#ifdef __psp__
+void PlDarkRoomSet(cModel* pl, u16 flg, u8 kind);
+void PlDarkRoomInit();
+#endif
 void PlChangeData();
 
 #endif

@@ -720,7 +720,7 @@ void emWep_R1_Throw(cEmWep* pEm)
     }
     w->throw_v.y -= w->Gravity;
     PSVECAdd(&pEm->pos, &w->throw_v, &pEm->pos);
-    if (EatMgr.hitCheck(&pEm->pos_old, &pEm->pos, 0, 0, 0, 0)) {
+    if (EatMgr.lineBlocked(&pEm->pos_old, &pEm->pos, 0, 0)) {
         pEm->setFall(0, 0, 20.0f);
         if (w->seHitWall[0] != 0xFF && w->seHitWall[1] != 0xFF && w->Water_ck == 0) {
             SndCall(w->seHitWall[0], w->seHitWall[1], &pEm->pos, w->seHitWall[2], 0, pEm);
@@ -801,7 +801,7 @@ void emWep_R1_ThrowScythe(cEmWep* pEm)
         break;
     }
     PSVECAdd(&pEm->pos, &w->throw_v, &pEm->pos);
-    if (EatMgr.hitCheck(&pEm->pos_old, &pEm->pos, 0, 0, 0, 0)) {
+    if (EatMgr.lineBlocked(&pEm->pos_old, &pEm->pos, 0, 0)) {
         pEm->setFall(0, 0, 20.0f);
         if (w->seHitWall[0] != 0xFF && w->seHitWall[1] != 0xFF && w->Water_ck == 0) {
             SndCall(w->seHitWall[0], w->seHitWall[1], &pEm->pos, w->seHitWall[2], 0, pEm);

@@ -19,6 +19,9 @@
 
 typedef void (*EmTorchFunc)(cEmTorch*);
 
+#ifdef RE4_PSP
+void LightFlameOut(const Vec* pos);   // light.cpp
+#endif
 static EmTorchFunc EmTorch_R0_move_tbl[4] = {
     emTorch_R0_Init,
     emTorch_R0_Move,
@@ -140,6 +143,9 @@ cEmTorch* SetTorch(void* bin, void* tpl, Vec* pos, Vec* rot, int type, int etcNo
     flg = GetEtcFlgPtr(etcNo, pG->room_id);
     if (flg && (*flg & 1)) {
         em->hp = 0;
+#ifdef RE4_PSP
+        LightFlameOut(&em->pos);
+#endif
     }
     if (em->hp <= 0) {
         em->r_no_0 = 1;
@@ -308,6 +314,9 @@ void emTorchSetBreak(cEmTorch* em, u32 kind)
     FREE_EMTORCH* w = EMTORCH_WK(em);
 
     em->hp = 0;
+#ifdef RE4_PSP
+    LightFlameOut(&em->pos);
+#endif
     if (w->Eff_id != 0xFF && em->type != 5) {
         EffectEspDelete(1, w->EffKindId, em, 0);
         EffectEspgenDelete(1, w->EffKindId, em);

@@ -770,7 +770,7 @@ int cSubChar::readyOkCheck()
     if (GetDistance(&pPL->pos, &pos) > 302500.0f) {
         return 0;
     }
-    return SatMgr.hitCheck(&pPL->pList->world, &pList->world, 0, 0, 0, 0) == 0;
+    return SatMgr.lineBlocked(&pPL->pList->world, &pList->world, 0, 0) == 0;
 }
 
 // Routine 0 / 2 (and 5): stand behind the aiming player, cover the ears.
@@ -1751,13 +1751,13 @@ void cSubChar::moveFallWait()
         }
     }
     if (m_Work1) {
-        if (GetDistance(&v, &pPL->pos) < 9000000.0f && !SatMgr.hitCheck(&v, &pPL->pList->world, 0, 0, 0, 0) &&
-            !SatMgr.hitCheck(&pPL->pList->world, &v, 0, 0, 0, 0)) {
+        if (GetDistance(&v, &pPL->pos) < 9000000.0f && !SatMgr.lineBlocked(&v, &pPL->pList->world, 0, 0) &&
+            !SatMgr.lineBlocked(&pPL->pList->world, &v, 0, 0)) {
             ActBtn.set(ACT_CATCH, 6, (void*) catchOn, 0, ACTCTR_NONE, DISP_A_NORMAL, ACT_FUNC_NORMAL, 0);
             m_Work3 = 1;
         }
     }
-    if (!SatMgr.hitCheck(&pList->world, &pPL->pList->world, 0, 0, 0, 0)) {
+    if (!SatMgr.lineBlocked(&pList->world, &pPL->pList->world, 0, 0)) {
         status.off(S_FALL_WINDOW);
         setRno(0, 0, 0, 0);
     }
@@ -1783,8 +1783,8 @@ void cSubChar::moveLadderWait()
         motionMove();
         break;
     }
-    if (!SatMgr.hitCheck(&pList->world, &pPL->pList->world, 0, 0, 0, 0) &&
-        !SatMgr.hitCheck(&pPL->pList->world, &pList->world, 0, 0, 0, 0)) {
+    if (!SatMgr.lineBlocked(&pList->world, &pPL->pList->world, 0, 0) &&
+        !SatMgr.lineBlocked(&pPL->pList->world, &pList->world, 0, 0)) {
         setRno(0, 0, 0, 0);
     }
 }
@@ -1809,8 +1809,8 @@ void cSubChar::moveWindowWait()
         motionMove();
         break;
     }
-    if (!SatMgr.hitCheck(&pList->world, &pPL->pList->world, 0, 0, 0, 0) &&
-        !SatMgr.hitCheck(&pPL->pList->world, &pList->world, 0, 0, 0, 0)) {
+    if (!SatMgr.lineBlocked(&pList->world, &pPL->pList->world, 0, 0) &&
+        !SatMgr.lineBlocked(&pPL->pList->world, &pList->world, 0, 0)) {
         setRno(0, 0, 0, 0);
     }
 }
@@ -2285,7 +2285,7 @@ int cSubChar::fanceCheck()
     b.z = 1000.0f;
     PSMTXMultVec(pEm->mat, &a, &a);
     PSMTXMultVec(pEm->mat, &b, &b);
-    if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+    if (SatMgr.lineBlocked(&a, &b, 0, 0)) {
         return 0;
     }
     PSVECScale(&nrm, &a, -1500.0f);
@@ -2413,7 +2413,7 @@ int cSubChar::actionCheck()
     PSMTXMultVec(mat, &a, &a);
     b = pPL->pos;
     b.y += 300.0f;
-    if (!SatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+    if (!SatMgr.lineBlocked(&a, &b, 0, 0)) {
         return 0;
     }
     if (satAttr & 0x200000) {
@@ -2548,7 +2548,7 @@ void cSubChar::pantsCheck()
     if (fabsf(Muku(hp, sp, pPL->ang.y, 6.2831855f)) > 0.78539819f) {
         return;
     }
-    if (EatMgr.hitCheck(hp, sp, 0, 0, 0, 0)) {
+    if (EatMgr.lineBlocked(hp, sp, 0, 0)) {
         return;
     }
     status.on(S_PANTS);
@@ -2763,7 +2763,7 @@ int cSubChar::checkBackEm()
                 continue;
             }
         }
-        if (SatMgr.hitCheck(&pList->world, &em->pList->world, 0, 0, 0, 0)) {
+        if (SatMgr.lineBlocked(&pList->world, &em->pList->world, 0, 0)) {
             continue;
         }
         return 1;
@@ -2840,7 +2840,7 @@ void cSubChar::analyze()
     if (pAnotherRoute && moveAnotherRoute()) {
         pAnotherRoute = 0;
     }
-    if (m_PlActTime && !SatMgr.hitCheck(&pList->world, &pPL->pList->world, 0, 0, 0, 0)) {
+    if (m_PlActTime && !SatMgr.lineBlocked(&pList->world, &pPL->pList->world, 0, 0)) {
         m_PlActTime = 0;
     }
     up = 0;
@@ -2891,7 +2891,7 @@ void cSubChar::analyze()
             if (fl != -100000.0f) {
                 distPos.y = fl + 100.0f;
             }
-            if (SatMgr.hitCheck(&pPL->pList->world, &distPos, 0, 0, 0, 0)) {
+            if (SatMgr.lineBlocked(&pPL->pList->world, &distPos, 0, 0)) {
                 PSVECSubtract(&distPos, &pPL->pList->world, &d);
 #line 3781 "D:/Bio4/Prog/pl_npc.cpp"
                 VECNormalize(&d, &d);
@@ -2904,7 +2904,7 @@ void cSubChar::analyze()
             r = RouteCkToPos(this, &distPos, &distPos, up, &Route_h);
         }
     }
-    if (SatMgr.hitCheck(&pos, &distPos, 0, 0, 0, 0)) {
+    if (SatMgr.lineBlocked(&pos, &distPos, 0, 0)) {
         dist = GetDistance3(&pos, &distPos);
     } else {
         d.x = distPos.x;

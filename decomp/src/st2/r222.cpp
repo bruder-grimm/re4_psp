@@ -102,6 +102,28 @@ void em_reset();
 
 // Room init (the dragon hall). Room_flg bits 0/1/2 mark the fallen dragons. A fallen dragon sets up
 // its collision pieces and the boxes it revealed, a standing one its hit boxes and the dragon enemy.
+// PSP port: only the PS2's r222 has this task: effect 0x12 replaces 0x11 and 0x13 (hidden by their flag 0x400)
+// in the thermal scope.
+static void r222_thermoEffect()
+{
+    int kind = EspPullCoreKind();
+    int on = 0;
+
+    for (;;) {
+        int thermo = StaFlagChk(pG, STA_THERMO_GRAPH) != 0;
+
+        if (thermo && !on) {
+            EstSet(0, -1, 0, 0, EFF_ROOM, 0x12, 0x901, (u8) kind, 0, 0);
+        } else if (!thermo && on) {
+            EffectEspDelete(0, (u8) kind, 0, 0);
+            EffectEspgenDelete(0, (u8) kind, 0);
+            EffectEfmDelete(0, (u8) kind, 0);
+        }
+        on = thermo;
+        SceSleep(1);
+    }
+}
+
 void R222Init()
 {
     cModel* m;
@@ -225,6 +247,10 @@ void R222Init()
     SceSetItemEvent(1, 0x80, 6, 8, r222_TreasureBoxOpen, r222_TreasureBoxOpened, (void*) 0x1A, 0);
     SceSetItemEvent(9, 0x82, 7, 0xD, r222_TreasureBox2Open, r222_TreasureBox2Opened, (void*) 9, 0);
     SceSetItemEvent(0xA, 0x81, 8, 0xF, r222_TreasureBox2Open, r222_TreasureBox2Opened, (void*) 7, 0);
+    // PSP port: only the PS2's version of this room starts these effects of its disc data
+    EstSet(0, -1, 0, 0, EFF_ROOM, 0x11, 0xC01, ESP_CORE_KIND_NONE, 0, 0);
+    EstSet(0, -1, 0, 0, EFF_ROOM, 0x13, 0xC01, ESP_CORE_KIND_NONE, 0, 0);
+    SceExec(0x12, (TaskFunc) r222_thermoEffect, 0, 0, SCE_PRIO_DEF_2, 0);
 }
 
 // Item-event opener: chest `id` lid up (+Z).

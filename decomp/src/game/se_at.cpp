@@ -76,7 +76,8 @@ void SeAtCheck()
                     at->call_num--;
                 }
                 if (at->interval == 0) {
-                    at->ctr = at->rnd_base + Rnd() % at->rnd_interval;
+                    // PSP port: 0 as on the PS2 (0x276190), its rooms have such emitters (r50e: division by zero, 2026-12-25)
+                    at->ctr = at->rnd_base + (at->rnd_interval ? Rnd() % at->rnd_interval : Rnd());
                 } else {
                     at->ctr = at->interval;
                 }

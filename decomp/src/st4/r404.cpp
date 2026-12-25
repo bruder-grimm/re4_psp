@@ -171,6 +171,14 @@ void R404Init()
 // Per frame: debug lines only.
 void R404Main()
 {
+#ifdef RE4_PSP   // as the PS2's
+    static const u8 grpA[] = {24, 25, 90, 105, 110, 111, 118, 120, 173, 175, 176, 177};
+    SmdHideSw(0, pG->Room_flg[2] & 0x80000000, grpA, sizeof(grpA));
+    static const u8 grpB[] = {24, 25, 56, 90, 105, 108, 160, 161, 162, 163, 164, 165, 166, 167, 176, 177};
+    SmdHideSw(1, pG->Room_flg[2] & 0x40000000, grpB, sizeof(grpB));
+    static const u8 grpC[] = {42, 50, 66, 70, 71, 72, 73, 82, 83, 91, 94, 116, 117, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 173, 174, 175, 176, 177, 178, 179, 180};
+    SmdHideSw(2, pG->Room_flg[2] & 0x20000000, grpC, sizeof(grpC));
+#endif
     SceDebugDisp("");
     SceDebugDisp("");
     SceDebugDisp("");
@@ -212,6 +220,10 @@ u8 r404_initEmSet()
     u8 n = Rnd() % 3;
     Vec pos[3] = {{-640.0f, 0.0f, -15890.0f}, {2734.0f, 8000.0f, -26577.0f}, {26356.0f, 3000.0f, -32655.0f}};
     Vec rot[3] = {{0.0f, 3.13f, 0.0f}, {0.0f, -2.18f, 0.0f}, {0.0f, -3.06f, 0.0f}};
+#ifdef RE4_PSP   // the original finds rot by its distance from pos on the GameCube's stack (0x28)
+    Vec* b = &pos[n];
+    Vec* r = &rot[n];
+#else
     // `&rot[n]` as the pos base plus the frame-slot distance, computed AFTER the two template copies.
     // ONE variable `t` serves both address chains so cse1 keeps a second real mulli and the re-set
     // chain gives the target's issue order.
@@ -222,6 +234,7 @@ u8 r404_initEmSet()
     t += (u32) &pos;
     t += 0x28;
     Vec* r = (Vec*) t;
+#endif
     cPlayer* pl = pPL;
 
     pl->setPos(b);

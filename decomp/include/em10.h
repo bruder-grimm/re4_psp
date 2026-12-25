@@ -166,7 +166,7 @@ struct FREE_EM10 {
     u8 Bomb_se_wait;              // 0x6A4 (0xA84)  bomb fuse SE every 6 frames (PS2 Bomb_se_wait)
     u8 Look_cnt;              // 0x6A5 (0xA85)  EM10_ROUTE_SIGHT_CK side alternation (PS2 Look_cnt)
     u8 Gatling_roll;              // 0x6A6 (0xA86)  em10GatlingRollMove on (PS2 Gatling_roll)
-    u8 pad_6A7;
+    u8 Route_slot;              // 0x6A7 (0xA87)  PSP port: the frame of eight in which em10RouteCk plans the way
     u32 Gatling_seid;             // 0x6A8 (0xA88)  gatling roll SndCall handle (PS2 Gatling_seid)
     u8 Route_type;              // 0x6AC (0xA8C)  em10RouteCk switch (PS2 Route_type)
     u8 Hand_type;              // 0x6AD (0xA8D)  em10HandSet (PS2 Hand_type)

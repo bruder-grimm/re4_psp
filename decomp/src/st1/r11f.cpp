@@ -107,11 +107,15 @@ void R11fInit()
             SubCharCtrl(SCC_CHASE, 0);
         }
         SceAtSetEnable(8, 0);
+        PlDarkRoomSet(pPL, 1, ESP_CORE_KIND_ROOM01);   // PSP port: as on the PS2, off in the burning barn
     } else {
         r11f_DoorReplace();
         SmdSetTrans(0x14, 0);
         SmdSetTrans(0x15, 1);
         SceAtSetEnable(4, 0);
+        // PSP port: only the PS2's version of this room starts these effects of its disc data
+        EstSet(0, -1, 0, 0, EFF_ROOM, 0x0, 0xA01, ESP_CORE_KIND_NONE, 0, 0);
+        EstSet(0, -1, 0, 0, EFF_ROOM, 0x6, 0x1, ESP_CORE_KIND_NONE, 0, 0);
     }
     if (getRoomEtcWindow(0xB, &r11f_work->win, 1)) {
         r11f_work->win->SetEnableDamage(0);
@@ -205,6 +209,9 @@ static void r11f_EventS00()
         }
         SceEventEnd(0);
         StaFlagOn(pG, STA_LASERSITE_NOADD);
+        EffectEspDelete(1, ESP_CORE_KIND_ROOM01, 0, 0);
+        EffectEspgenDelete(1, ESP_CORE_KIND_ROOM01, 0);
+        EffectEfmDelete(1, ESP_CORE_KIND_ROOM01, 0);
         EstSet(0, -1, 0, 0, EFF_ROOM, 0, 0x801, ESP_CORE_KIND_NONE, 0, 0);
         EstSet(0, -1, 0, 0, EFF_ROOM, 4, 0x801, ESP_CORE_KIND_ROOM00, 0, 0);
         SceExec(0x12, r11f_EventS10, 0, 0, SCE_PRIO_DEF_2, 0);
@@ -607,6 +614,7 @@ static void r11f_EventS11()
     EffectEspgenDelete(0x801, ESP_CORE_KIND_ROOM00, 0);
     EffectEfmDelete(0x801, ESP_CORE_KIND_ROOM00, 0);
     EstSet(0, -1, 0, 0, EFF_ROOM, 5, 1, ESP_CORE_KIND_NONE, 0, 0);
+    PlDarkRoomSet(pPL, 1, ESP_CORE_KIND_ROOM01);
     StaFlagOff(pG, STA_LASERSITE_NOADD);
     SceExec(0x12, r11f_AshleyRunUp, 0, 0, SCE_PRIO_DEF_2, 0);
 }

@@ -769,7 +769,7 @@ static void em23_R1_Landing(cEm23* em)
                 fl = v.y;
             }
             v.y = fl + 500.0f;
-            if (SatMgr.hitCheck(&em->pos, &v, 0, 0, 0, 0)) {
+            if (SatMgr.lineBlocked(&em->pos, &v, 0, 0)) {
                 goto takeoff;
             }
         }

@@ -110,118 +110,69 @@ void YarareAddCube(cEm* em, YARARE_INFO* box, f32 x, f32 y, f32 z, f32 w, f32 h,
 // body's world position (m_flag 0x200, non-zero radius), pushes `em` against every other
 // character and then every object (__em_at_core), stores the old positions and recomputes the
 // parts world positions. A body without collision only marks m_stat bit0.
-// PSP: the active characters and objects are collected into arrays. EmAtCheck runs for every
-// character and walked both active lists three times (village: 50 characters, 246 objects, none collidable): ~22k list
-// nodes a frame, 9 % of the device frame (dev_27). The collidable ones (the original's test) are kept; the arrays are
-// rebuilt each frame and when any list link or head changes (re4_unit_link_gen), and each call tests them again. A unit
-// that turns collidable later in the frame joins the next frame. the be_flag filter is gone (not in the
-// original; enemies were seen inside Leon), and every active unit in the arrays cost 6.5 ms on the device (dev_147).
-// Over AT_MAX of a kind: the old walk.
-#define AT_MAX 512
-static cModel* atEm[AT_MAX];
-static cModel* atObj[AT_MAX];
-static int atNe, atNo;
+// PSP port: the collidable bodies (the original's test) are collected once a frame into an array with their place and
+// reach, and a body is only touched when it is near enough to meet the mover: the original read the place of every body in
+// the room for every character that moved (r101: 60 bodies, 17 characters). BODY_SLACK is what a body may have moved
+// since the array was filled. The array is filled again when a list link or head changes (re4_unit_link_gen); a body that
+// turns collidable later in the frame joins in the next one. Over BODY_MAX: the original's walk over all lists.
+#define BODY_MAX 384
+#define BODY_SLACK 1000.0f
+struct AtBody {
+    f32 x, z, reach;
+    cModel* model;
+};
+static AtBody atBody[BODY_MAX];
+static int atBodyNum;
 static u32 atFrame = ~0u, atGen;
 static void *atHe, *atHo;   // list heads: a head change is not a setNext
 extern "C" u32 re4_unit_link_gen;
+
 static inline int atOn(cModel* m) { return (m->atari.m_flag & 0x200) && m->atari.m_radius2 != 0.0f; }
-static int atCollect()
+
+static inline f32 atReach(cModel* m) { return fabsf(m->atari.m_radius) + fabsf(m->atari.m_radius2) + 0.5f * BODY_SLACK; }
+
+static void atRefresh(AtBody* body)
 {
-    u32 f = pG->Frame_cnt;   // the game's loop count (also ticks without a GX frame: loads, dialogs)
-    if (f != atFrame || atGen != re4_unit_link_gen || atHe != (void*) EmMgr.getActiveWork() || atHo != (void*) ObjMgr.getActiveWork()) {
-        atFrame = f;
+    cAtariInfo* at = &body->model->atari;
+
+    at->getPos(body->model, &at->m_Pos);
+    body->x = at->m_Pos.x;
+    body->z = at->m_Pos.z;
+    body->reach = atReach(body->model);
+}
+
+static void atAdd(cModel* m, cModel* mover)
+{
+    if (!atOn(m) || atBodyNum++ >= BODY_MAX) {
+        return;
+    }
+    AtBody* body = &atBody[atBodyNum - 1];
+    body->model = m;
+    atRefresh(body);
+    if (m != mover) {
+        m->atari.m_oldPos = m->atari.m_Pos;
+    }
+}
+
+static int atCollect(cModel* mover)
+{
+    u32 frame = pG->Frame_cnt;   // the game's loop count (also ticks without a GX frame: loads, dialogs)
+
+    if (frame != atFrame || atGen != re4_unit_link_gen || atHe != (void*) EmMgr.getActiveWork() || atHo != (void*) ObjMgr.getActiveWork()) {
+        atFrame = frame;
         atGen = re4_unit_link_gen;
         atHe = EmMgr.getActiveWork();
         atHo = ObjMgr.getActiveWork();
-        atNe = atNo = 0;
+        atBodyNum = 0;
         for (cEm* m = EmMgr.getActiveWork(); m != 0; m = EmMgr.getNext(m)) {
-            if (atOn(m) && atNe++ < AT_MAX) atEm[atNe - 1] = m;
+            atAdd(m, mover);
         }
         for (cObj* o = ObjMgr.getActiveWork(); o != 0; o = ObjMgr.getNext(o)) {
-            if (atOn(o) && atNo++ < AT_MAX) atObj[atNo - 1] = o;
+            atAdd(o, mover);
         }
     }
-    return atNe <= AT_MAX && atNo <= AT_MAX;
+    return atBodyNum <= BODY_MAX;
 }
-
-#ifdef RE4_PSP
-extern "C" int glue_at_body_batch;
-extern "C" void glue_log(const char*, ...);
-
-// Reject only sphere pairs separated along at least one horizontal axis.
-// The padding covers the scalar near-zero distance rule and rounding at contact.
-static unsigned atSeparatedFour(cModel* mover, cModel* const* bodies)
-{
-    struct __attribute__((aligned(16))) {
-        f32 dx[4], dz[4], limit[4];
-    } lanes;
-    for (int lane = 0; lane < 4; ++lane) {
-        const cAtariInfo& body = bodies[lane]->atari;
-        lanes.dx[lane] = body.m_Pos.x - mover->atari.m_Pos.x;
-        lanes.dz[lane] = body.m_Pos.z - mover->atari.m_Pos.z;
-        lanes.limit[lane] = fabsf(body.m_radius2 + mover->atari.m_radius2) + 0.01f;
-    }
-    f32 result[4] __attribute__((aligned(16)));
-    asm volatile(
-        "lv.q C000, 0(%1)\n"
-        "lv.q C010, 16(%1)\n"
-        "lv.q C020, 32(%1)\n"
-        "vabs.q C000, C000\n"
-        "vabs.q C010, C010\n"
-        "vmax.q C000, C000, C010\n"
-        "vslt.q C000, C020, C000\n"
-        "sv.q C000, 0(%0)\n"
-        : : "r"(result), "r"(&lanes) : "memory");
-    unsigned separated = 0;
-    for (int lane = 0; lane < 4; ++lane) {
-        if (result[lane] != 0.0f) separated |= 1u << lane;
-    }
-    if (glue_at_body_batch == 2) {
-        unsigned reference = 0;
-        for (int lane = 0; lane < 4; ++lane) {
-            if (fabsf(lanes.dx[lane]) > lanes.limit[lane] || fabsf(lanes.dz[lane]) > lanes.limit[lane]) {
-                reference |= 1u << lane;
-            }
-        }
-        static unsigned comparisons, mismatches;
-        ++comparisons;
-        if (reference != separated && ++mismatches == 1) {
-            glue_log("atari: VFPU mask %x, scalar mask %x at comparison %u\n", separated, reference, comparisons);
-        }
-        if ((comparisons & 8191) == 0) {
-            glue_log("atari: %u VFPU masks checked, %u mismatches\n", comparisons, mismatches);
-        }
-        return reference;
-    }
-    return separated;
-}
-
-static void atCheckBatched(cModel* mover, cModel* const* bodies, int count)
-{
-    int i = 0;
-    while (i + 4 <= count && !(mover->atari.m_flag & 2)) {
-        const unsigned separated = atSeparatedFour(mover, bodies + i);
-        const int end = i + 4;
-        for (unsigned lane = 0; i < end; ++lane) {
-            cModel* body = bodies[i++];
-            if (body == mover || !atOn(body)) {
-                continue;
-            }
-            if ((body->atari.m_flag & 2) || !(separated & (1u << lane))) {
-                // A response can write either body and their linked models. Read
-                // live centers again before rejecting any subsequent pair.
-                __em_at_core(mover, body);
-                break;
-            }
-        }
-    }
-    for (; i < count; ++i) {
-        if (bodies[i] != mover && atOn(bodies[i])) {
-            __em_at_core(mover, bodies[i]);
-        }
-    }
-}
-#endif
 
 void EmAtCheck(cModel* pMod)
 {
@@ -233,22 +184,27 @@ void EmAtCheck(cModel* pMod)
         return;
     }
     pMod->atari.getPos(pMod, &pMod->atari.m_Pos);
-    if (atCollect()) {
-        int i;
-        for (i = 0; i < atNe; i++) if (atOn(atEm[i])) atEm[i]->atari.getPos(atEm[i], &atEm[i]->atari.m_Pos);
-#ifdef RE4_PSP
-        if (glue_at_body_batch) atCheckBatched(pMod, atEm, atNe);
-        else
-#endif
-            for (i = 0; i < atNe; i++) if (atEm[i] != pMod && atOn(atEm[i])) __em_at_core(pMod, atEm[i]);
-        for (i = 0; i < atNe; i++) if (atOn(atEm[i])) atEm[i]->atari.m_oldPos = atEm[i]->atari.m_Pos;
-        for (i = 0; i < atNo; i++) if (atOn(atObj[i])) atObj[i]->atari.getPos(atObj[i], &atObj[i]->atari.m_Pos);
-#ifdef RE4_PSP
-        if (glue_at_body_batch) atCheckBatched(pMod, atObj, atNo);
-        else
-#endif
-            for (i = 0; i < atNo; i++) if (atObj[i] != pMod && atOn(atObj[i])) __em_at_core(pMod, atObj[i]);
-        for (i = 0; i < atNo; i++) if (atOn(atObj[i])) atObj[i]->atari.m_oldPos = atObj[i]->atari.m_Pos;
+    if (atCollect(pMod)) {
+        const f32 x = pMod->atari.m_Pos.x, z = pMod->atari.m_Pos.z, reach = atReach(pMod);
+        AtBody* own = 0;
+
+        for (AtBody* body = atBody; body < atBody + atBodyNum; body++) {
+            if (fabsf(body->x - x) > body->reach + reach || fabsf(body->z - z) > body->reach + reach) {
+                continue;
+            }
+            if (body->model == pMod) {
+                own = body;
+            } else if (atOn(body->model)) {
+                atRefresh(body);
+                __em_at_core(pMod, body->model);
+                body->model->atari.m_oldPos = body->model->atari.m_Pos;
+            }
+        }
+        pMod->atari.m_oldPos = pMod->atari.m_Pos;
+        if (own) {
+            own->x = pMod->atari.m_Pos.x;
+            own->z = pMod->atari.m_Pos.z;
+        }
         PartsWorldPosCalc(pMod);
         pMod->atari.m_stat &= ~1;
         return;

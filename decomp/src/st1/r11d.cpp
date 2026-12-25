@@ -50,6 +50,9 @@ struct R11dWork {
     u32 strId;            // 0x20  SndStrReq handle of the show-view stream
     cModelInfo* mi;       // 0x24  the big sister's extra model
     cEmPatrol patrol[5];  // 0x28
+#ifdef RE4_PSP
+    cEmWrap em[26];       // list entries 220..245
+#endif
 };
 
 static R11dWork* r11d_work;
@@ -78,6 +81,96 @@ static void r11d_checkDoor();
 static void r11d_checkEmReset();
 static void r11d_ThunderMove();
 static void r11d_str_check();
+
+#ifdef RE4_PSP
+// The PS2's enemies of this room come in groups (st1_3.rel 12678, 12928, 12A68, 12B70; not in the GameCube code).
+#define R11D_EM(no) (r11d_work->em[(no) - 220])
+
+static void r11d_wave1()   // area 22: the front group goes, the patrols come
+{
+    static const u8 out[6] = {223, 224, 225, 227, 228, 229}, in[5] = {221, 226, 231, 232, 245};
+    Vec pos[2];
+
+    RsfSet(G_ROOM_ID, 6);
+    for (u32 i = 0; i < 6; i++) {
+        R11D_EM(out[i]).destroy();
+    }
+    for (u32 i = 0; i < 5; i++) {
+        R11D_EM(in[i]).setEm(in[i], -1, 0, 1, 1);
+    }
+    AreaGetCenterPos(&pos[0], &SceAtPtr(0xA)->area);
+    AreaGetCenterPos(&pos[1], &SceAtPtr(0xB)->area);
+    r11d_work->patrol[0].SetPatrol(0xE2, pos, 2, 0, 0);
+    AreaGetCenterPos(&pos[0], &SceAtPtr(0xC)->area);
+    AreaGetCenterPos(&pos[1], &SceAtPtr(0xD)->area);
+    r11d_work->patrol[1].SetPatrol(0xDD, pos, 2, 0, 0);
+    AreaGetCenterPos(&pos[0], &SceAtPtr(0xE)->area);
+    AreaGetCenterPos(&pos[1], &SceAtPtr(0xF)->area);
+    r11d_work->patrol[2].SetPatrol(0xE8, pos, 2, 0, 0);
+    AreaGetCenterPos(&pos[0], &SceAtPtr(0x10)->area);
+    AreaGetCenterPos(&pos[1], &SceAtPtr(0x11)->area);
+    r11d_work->patrol[3].SetPatrol(0xF5, pos, 2, 0, 0);
+    AreaGetCenterPos(&pos[0], &SceAtPtr(0x12)->area);
+    AreaGetCenterPos(&pos[1], &SceAtPtr(0x13)->area);
+    r11d_work->patrol[4].SetPatrol(0xE7, pos, 2, 0, 0);
+}
+
+static void r11d_wave2()   // area 23
+{
+    static const u8 out[3] = {237, 242, 244}, in[4] = {239, 233, 234, 235};
+
+    RsfSet(G_ROOM_ID, 7);
+    for (u32 i = 0; i < 3; i++) {
+        R11D_EM(out[i]).setPtr(out[i], -1, 0);
+        R11D_EM(out[i]).destroy();
+    }
+    for (u32 i = 0; i < 4; i++) {
+        R11D_EM(in[i]).setEm(in[i], -1, 0, 1, 1);
+    }
+}
+
+static void r11d_leave()   // area 25: the last three walk off, the sisters go if they are down
+{
+    static const u8 no[3] = {237, 242, 244};
+    Vec to[3] = {{5440.0f, 3200.0f, -2220.0f}, {10960.0f, 3200.0f, -10500.0f}, {-1840.0f, 3200.0f, -15170.0f}};
+    cEmWrap* sister[2] = {&r11d_work->em0, &r11d_work->em1};
+
+    RsfSet(G_ROOM_ID, 9);
+    for (u32 i = 0; i < 3; i++) {
+        R11D_EM(no[i]).setPtr(no[i], -1, 0);
+    }
+    for (u32 i = 0; i < 3; i++) {
+        if (R11D_EM(no[i]).isActive()) {
+            R11D_EM(no[i]).setGoto(&to[i], 1);
+        }
+    }
+    for (u32 i = 0; i < 2; i++) {
+        sister[i]->setPtr(i ? 236 : 230, -1, 0);
+        if (sister[i]->isAlive() && !sister[i]->isActive()) {
+            sister[i]->destroy();
+        }
+    }
+}
+
+static void r11d_reinforce()   // one more once one of the front group is down
+{
+    static const u8 no[5] = {223, 224, 225, 227, 228};
+
+    SceSleep(2);
+    for (;; SceSleep(1)) {
+        if (RsfCheck(G_ROOM_ID, 8) || !(pG->Room_flg[2] & 0x80000000)) {
+            continue;
+        }
+        for (u32 i = 0; i < 5; i++) {
+            if (!R11D_EM(no[i]).isActive()) {
+                R11D_EM(229).setEm(229, -1, 0, 1, 1);
+                RsfSet(G_ROOM_ID, 8);
+                break;
+            }
+        }
+    }
+}
+#endif
 
 // Room init (the village at night, the Bella sisters): the enemy waves, the locked front door, the
 // sisters' appearance, the iron door with its key-use watcher and five patrols.
@@ -127,6 +220,7 @@ void R11dInit()
     } else if (pG->pEmi != 0 && pG->pEmi->entry[0x34].type == 5) {
         pG->pEmi->entry[0x34].type = 0;
     }
+#if !RE4_PSP   // r11d_wave1
     AreaGetCenterPos(&pos[0], &SceAtPtr(0xA)->area);
     AreaGetCenterPos(&pos[1], &SceAtPtr(0xB)->area);
     r11d_work->patrol[0].SetPatrol(0xE2, pos, 2, 0, 0);
@@ -142,10 +236,28 @@ void R11dInit()
     AreaGetCenterPos(&pos[0], &SceAtPtr(0x12)->area);
     AreaGetCenterPos(&pos[1], &SceAtPtr(0x13)->area);
     r11d_work->patrol[4].SetPatrol(0xE7, pos, 2, 0, 0);
+#endif
     FlrAtSetDefVal(0, 0, 3);
     if (getRoomEtcLadder(1, &ladder, 1)) {
         ladder->setCamera(0xC);
     }
+#ifdef RE4_PSP
+    static const u8 front[6] = {220, 223, 224, 225, 227, 228};
+
+    if (!RsfCheck(G_ROOM_ID, 6)) {
+        SceAtDataSet_exec(22, SCE_LEVEL10, 0, (TaskFunc) r11d_wave1, 0, 1);
+    }
+    if (!RsfCheck(G_ROOM_ID, 7)) {
+        SceAtDataSet_exec(23, SCE_LEVEL10, 0, (TaskFunc) r11d_wave2, 0, 1);
+    }
+    if (!RsfCheck(G_ROOM_ID, 9)) {
+        SceAtDataSet_exec(25, SCE_LEVEL10, 0, (TaskFunc) r11d_leave, 0, 1);
+    }
+    for (u32 i = 0; i < 6; i++) {
+        R11D_EM(front[i]).setEm(front[i], -1, 0, 1, 1);
+    }
+    SceExec(0x14, (TaskFunc) r11d_reinforce, 0, 0, SCE_PRIO_DEF_2, 0);
+#endif
 }
 
 // Per-frame room main: nothing.
@@ -261,7 +373,11 @@ static void r11d_execEmAppear_end()
     StaFlagOff(pG, STA_ESP_COMPULSION_NOSUSPEND);
     pG->Room_flg[0] &= ~0x20000000;
     int list0[11] = {0xDD, 0xDF, 0xE0, 0xE1, 0xE2, 0xE3, 0xE4, 0xE5, 0xE7, 0xE8, 0xF5};
+#ifdef RE4_PSP
+    int list1[3] = {0xED, 0xF2, 0xF4};   // the PS2's: the others come with r11d_wave2
+#else
     int list1[9] = {0xED, 0xEE, 0xEF, 0xF2, 0xF3, 0xF4, 0xE9, 0xEA, 0xEB};
+#endif
     cObjLadder* ladder;
     for (i = 0; i < 11; i++) {
         cEmWrap em;
@@ -270,7 +386,7 @@ static void r11d_execEmAppear_end()
             em.destroy();
         }
     }
-    for (i = 0; i < 9; i++) {
+    for (i = 0; i < sizeof(list1) / 4; i++) {
         setEm(list1[i], -1, 0, 1, 1);
     }
     if (getRoomEtcLadder(0, &ladder, 1) && ladder->getStatus() == 4) {

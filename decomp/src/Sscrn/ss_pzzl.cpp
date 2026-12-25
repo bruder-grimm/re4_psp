@@ -30,6 +30,8 @@
 #include "ss_pzzl.h"
 #include "pl_npc.h"
 
+extern "C" int glue_debug_menu_combo(void);  // PSP port: port/glue/io.c
+
 class cSubChar;
 
 #define DVD_READ_N(name, dst, a, b, c, mode) DvdReadN(name, dst, a, b, c, mode, __FILE__, __LINE__)
@@ -1010,7 +1012,7 @@ void pieceModelDisp(SUB_SCREEN* wk)
             pzzlItemInfo(item->id, &info);
             if (info.type == 1) {
                 u32 x8 = item->bullet;
-                u32 num = x8 & 0x1FFF;
+                u32 num = ItemMgr.isInfinite(item) ? INFINITE_CHARGE : x8 & 0x1FFF;
 
                 if ((x8 >> 13) == 1) {
                     numDisp(id, num, &scr, 3);
@@ -1464,7 +1466,7 @@ void SsPzzlMain::init(SUB_SCREEN* wk)
 // Case screen frame: moves the case model in, runs the child widget (PieceSelect mode 1 exit via
 // link 4, 2 main menu; L (Key bit 22) jumps to the key items screen), or the tab row (state 1:
 // 0 items, 1 back, 2 map, 3 files, 4 exit). Re-equips through weaponChangeRequest when the armed
-// weapon changed (checkWeaponChange). Z / B on pad 1 toggle the CASE MAKE debug editor.
+// weapon changed (checkWeaponChange). SELECT + L + R toggles, B closes the CASE MAKE debug editor.
 void SsPzzlMain::move(SUB_SCREEN* wk)
 {
     int old;
@@ -1604,7 +1606,8 @@ void SsPzzlMain::move(SUB_SCREEN* wk)
             }
         }
     }
-    if (wk->puzzlePlayer->pieceInHand() == 0 && (Joy[0].trg & 0x10)) {
+    // PSP port: SELECT + L + R; SELECT alone opened the debug menu by accident
+    if (wk->puzzlePlayer->pieceInHand() == 0 && glue_debug_menu_combo()) {
         if (!SysFlagChk(pG, SYS_PUBLICITY_VER) || PadCheckStatus(&Joy[1]) == 1) {
             wk->pzzl_debug_open = wk->pzzl_debug_open == 0;
         }

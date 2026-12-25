@@ -1693,7 +1693,7 @@ static void em2c_R1_SideStep(cEm2c* em)
         b.z = 0.0f;
         PSMTXMultVec(em->mat, &a, &a);
         PSMTXMultVec(em->mat, &b, &b);
-        if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0x383830)) {
+        if (SatMgr.lineBlocked(&a, &b, 0, 0x383830)) {
             side = 1;
         }
         a.x = 0.0f;
@@ -1704,7 +1704,7 @@ static void em2c_R1_SideStep(cEm2c* em)
         b.z = 0.0f;
         PSMTXMultVec(em->mat, &a, &a);
         PSMTXMultVec(em->mat, &b, &b);
-        if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0x383830)) {
+        if (SatMgr.lineBlocked(&a, &b, 0, 0x383830)) {
             side = 0;
         }
         em2cSideStepMotSet(em, w, side);
@@ -4885,7 +4885,7 @@ void em2cRouteCk(cEm2c* em)
         b.x = pPL->pos.x;  // struct view: the pPL load stays below the `a` copy's stores
         b.y = pPL->pos.y + 1500.0f;
         b.z = pPL->pos.z;
-        if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0) == 0) {
+        if (EatMgr.lineBlocked(&a, &b, 0, 0) == 0) {
             w->flags |= 1;
         }
     }
@@ -5337,7 +5337,7 @@ int em2cWallFallCk(cEm2c* em)
     b.z = 500.0f;
     PSMTXMultVec(em->mat, &a, &a);
     PSMTXMultVec(em->mat, &b, &b);
-    if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0x383830)) {
+    if (SatMgr.lineBlocked(&a, &b, 0, 0x383830)) {
         return 0;
     }
     a.x = 0.0f;
@@ -5348,7 +5348,7 @@ int em2cWallFallCk(cEm2c* em)
     b.z = -1000.0f;
     PSMTXMultVec(em->mat, &a, &a);
     PSMTXMultVec(em->mat, &b, &b);
-    return SatMgr.hitCheck(&a, &b, 0, 0, 0, 0x383830) == 0;
+    return SatMgr.lineBlocked(&a, &b, 0, 0x383830) == 0;
 }
 
 // Door in the way while walking: shock it open (or break it) when the enemy is stuck.
@@ -5696,7 +5696,7 @@ int em2cToCeilingCk(cEm2c* em)
     a = b;
     a.y += 500.0f;
     b.y += 8000.0f;
-    if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0x383830) == 0) {
+    if (SatMgr.lineBlocked(&a, &b, 0, 0x383830) == 0) {
         return 0;
     }
     w->dmgTotal = r;
@@ -5887,7 +5887,7 @@ static void plem2cEscape(cPlayer* pl)
         b.z = 1000.0f;
         PSMTXMultVec(pl->mat, &a, &a);
         PSMTXMultVec(pl->mat, &b, &b);
-        if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+        if (SatMgr.lineBlocked(&a, &b, 0, 0)) {
             wall = 1;
         }
         a.x = 0.0f;
@@ -5898,7 +5898,7 @@ static void plem2cEscape(cPlayer* pl)
         b.z = 1000.0f;
         PSMTXMultVec(pl->mat, &a, &a);
         PSMTXMultVec(pl->mat, &b, &b);
-        if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+        if (SatMgr.lineBlocked(&a, &b, 0, 0)) {
             wall |= 2;
         }
         if (wall == 3) {

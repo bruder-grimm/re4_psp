@@ -113,7 +113,7 @@ struct SAT_POLY {
     u16 v[3];         // 0x00  PS2 m_Vertex0/1/2
     u16 m_Normal;     // 0x06
     u16 e[3];         // 0x08  PS2 m_Edge0/1/2
-    u16 m_Dummy7;     // 0x0E
+    u16 levels;       // 0x0E  PSP port: the height range, lowest | highest << 8 (cSat::heightLevel); unused in the file
     u32 m_Status;     // 0x10  the attribute word (SAT_ATTR / EAT_ATTR; atari createSat)
 };
 
@@ -136,8 +136,6 @@ void AtCubeDisp(Mtx m, Vec* pos, f32 sx, f32 sy, f32 sz, u32 color);
 // Segment p0-p1 against one polygon; returns the attribute | SAT_ATTR_HIT or 0.
 u32 At_poly_line_ck(cSat* atp, Vec* cross, SAT_POLY* polygon, Vec* vert0, Vec* vert1, u32 flag, u32 mask);
 u32 At_line_reject_mask(u32 flag, u32 mask);
-u32 At_poly_line_ck_dir(cSat* atp, Vec* cross, SAT_POLY* polygon, Vec* vert0, Vec* vert1,
-                       u32 reject, const Vec* direction);
 // Sphere moving from `oldPos` to `pos` against one polygon; `pos` is pushed out. Returns the hit
 // kind (1 crossed the plane, 2 touching) or 0.
 u32 At_poly_sphere_ck(cSat* atp, SAT_POLY* polygon, Vec* pos0, Vec* pos1, f32 r, u32 flag, u32 mask);

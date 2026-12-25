@@ -3299,7 +3299,7 @@ void em36RouteCk(cEm36* em)
     b.x = pPL->pos.x;
     b.y = pPL->pos.y + 1300.0f;
     b.z = pPL->pos.z;
-    if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0) == 0) {
+    if (EatMgr.lineBlocked(&a, &b, 0, 0) == 0) {
         w->flags |= 1;
     }
     a.x = em->pos.x;
@@ -3308,7 +3308,7 @@ void em36RouteCk(cEm36* em)
     b.x = pPL->pos.x;
     b.y = pPL->pos.y + 1300.0f;
     b.z = pPL->pos.z;
-    if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0x4000) == 0) {
+    if (EatMgr.lineBlocked(&a, &b, 0, 0x4000) == 0) {
         w->flags |= 0x1000;
     }
     a.x = em->pos.x;
@@ -3317,7 +3317,7 @@ void em36RouteCk(cEm36* em)
     b.x = pPL->pos.x;
     b.y = pPL->pos.y + 500.0f;
     b.z = pPL->pos.z;
-    if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0) == 0) {
+    if (SatMgr.lineBlocked(&a, &b, 0, 0) == 0) {
         w->flags |= 0x800;
     }
     w->plRouteDis = RouteCkPosToPosDis(&em->pos, &pPL->pos);
@@ -3339,7 +3339,7 @@ void em36RouteCk(cEm36* em)
         b.x = pSUB->pos.x;
         b.y = pSUB->pos.y + 1500.0f;
         b.z = pSUB->pos.z;
-        if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0) == 0) {
+        if (EatMgr.lineBlocked(&a, &b, 0, 0) == 0) {
             w->flags |= 2;
         }
     } else {
@@ -3750,10 +3750,10 @@ void em36YarareCk(cEm36* em)
     b = pPL->pos; \
     a.y += 500.0f; \
     b.y += 500.0f; \
-    if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) { \
+    if (SatMgr.lineBlocked(&a, &b, 0, 0)) { \
         return 0; \
     } \
-    if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) { \
+    if (EatMgr.lineBlocked(&a, &b, 0, 0)) { \
         return 0; \
     } \
     PSMTXRotRad(m, 'y', GetXZAngle(&em->pos, &pPL->pos)); \
@@ -3766,7 +3766,7 @@ void em36YarareCk(cEm36* em)
     b.z = 500.0f; \
     PSMTXMultVec(m, &a, &a); \
     PSMTXMultVec(m, &b, &b); \
-    if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) { \
+    if (EatMgr.lineBlocked(&a, &b, 0, 0)) { \
         return 0; \
     } \
     a.x = 300.0f; \
@@ -3777,7 +3777,7 @@ void em36YarareCk(cEm36* em)
     b.z = 500.0f; \
     PSMTXMultVec(m, &a, &a); \
     PSMTXMultVec(m, &b, &b); \
-    if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) { \
+    if (EatMgr.lineBlocked(&a, &b, 0, 0)) { \
         return 0; \
     } \
     pPL->dmg.set(0, 2); \
@@ -3845,10 +3845,10 @@ int em36LongCatchCk(cEm36* em)
     b = pPL->pos;
     a.y += 500.0f;
     b.y += 500.0f;
-    if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+    if (SatMgr.lineBlocked(&a, &b, 0, 0)) {
         return 0;
     }
-    if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+    if (EatMgr.lineBlocked(&a, &b, 0, 0)) {
         return 0;
     }
     len = VEC_DISTXZ(&em->pos, &pPL->pos);
@@ -3862,7 +3862,7 @@ int em36LongCatchCk(cEm36* em)
     b.z = len;
     PSMTXMultVec(m, &a, &a);
     PSMTXMultVec(m, &b, &b);
-    if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+    if (EatMgr.lineBlocked(&a, &b, 0, 0)) {
         return 0;
     }
     a.x = 300.0f;
@@ -3873,7 +3873,7 @@ int em36LongCatchCk(cEm36* em)
     b.z = len;
     PSMTXMultVec(m, &a, &a);
     PSMTXMultVec(m, &b, &b);
-    if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+    if (EatMgr.lineBlocked(&a, &b, 0, 0)) {
         return 0;
     }
     pPL->dmg.set(0, 2);
@@ -3895,10 +3895,10 @@ int em36BetweenHitCk(cEm36* em)
     b = pPL->pos;
     a.y += 500.0f;
     b.y += 500.0f;
-    if (SatMgr.hitCheck(pa, pb, 0, 0, 0, 0)) {
+    if (SatMgr.lineBlocked(pa, pb, 0, 0)) {
         return 1;
     }
-    if (EatMgr.hitCheck(pa, pb, 0, 0, 0, 0)) {
+    if (EatMgr.lineBlocked(pa, pb, 0, 0)) {
         return 1;
     }
     return 0;
@@ -5008,7 +5008,7 @@ int em36FanceOverCk(cEm36* em)
     d.z = 800.0f;
     PSMTXMultVec(m, &c, &c);
     PSMTXMultVec(m, &d, &d);
-    if (SatMgr.hitCheck(&c, &d, 0, 0, 0, 0x20)) {
+    if (SatMgr.lineBlocked(&c, &d, 0, 0x20)) {
         mask = 1;
     }
     c.x = -300.0f;
@@ -5019,7 +5019,7 @@ int em36FanceOverCk(cEm36* em)
     d.z = 800.0f;
     PSMTXMultVec(m, &c, &c);
     PSMTXMultVec(m, &d, &d);
-    if (SatMgr.hitCheck(&c, &d, 0, 0, 0, 0x20)) {
+    if (SatMgr.lineBlocked(&c, &d, 0, 0x20)) {
         mask |= 2;
     }
     if (mask == 3) {

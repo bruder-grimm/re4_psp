@@ -631,7 +631,7 @@ void emBoxActEvtCk(cEmBox* em)
     b = pPL->pos;
     a.y += 200.0f;
     b.y = a.y;
-    if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+    if (EatMgr.lineBlocked(&a, &b, 0, 0)) {
         return;
     }
     if (pG->room_id == 0x100 || pG->room_id == 0x101 || pG->room_id == 0x103 || pG->room_id == 0x106) {

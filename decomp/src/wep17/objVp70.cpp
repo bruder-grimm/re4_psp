@@ -147,7 +147,7 @@ void cObjVp70::moveReload()
     }
     {
         // reload frame (the magazine change) by reload tune level
-        static const f32 reloadFrame[3] = { 33.0f, 27.0f, 19.0f };
+        static const f32 reloadFrame[3] = { 32.0f, 27.0f, 19.0f };  // PSP port: the PS2 data; 33 on the GameCube
 
         if (MotionCheckCrossFrame(&Motion, reloadFrame[pG->weapon_lv_reload])) {
             ItemMgr.reload();

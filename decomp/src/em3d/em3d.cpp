@@ -810,7 +810,7 @@ int em3dGetTargetEm(cEm3d* em)
         }
         b = e->pos;
         b.y += 1000.0f;
-        if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0x404000) == 0) {
+        if (EatMgr.lineBlocked(&a, &b, 0, 0x404000) == 0) {
             w->pTargetEm = e;
             return 1;
         }
@@ -830,7 +830,7 @@ void em3dTargetEmUpdate(cEm3d* em)
             Vec b = e->pos;
 
             b.y += 1000.0f;
-            if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0x404000) == 0) {
+            if (EatMgr.lineBlocked(&a, &b, 0, 0x404000) == 0) {
                 return;
             }
         }

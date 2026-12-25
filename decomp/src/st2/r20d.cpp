@@ -876,7 +876,9 @@ void r20d_initRoundSwitch()
     m = SceAtItemModelPtr(0x85);
     if (m) {
         m->setNoSuspend(1);
+#if !RE4_PSP   // not in the PS2's room file (its lights are made for the item group)
         m->LightInfo.EnableMask = (m->LightInfo.EnableMask & ~0x20) | 0x10;
+#endif
     }
     if (RsfCheck(G_ROOM_ID, 3) == 0) {
         SceAtSetEnable(0x85, 0);
@@ -1078,7 +1080,7 @@ void cLanternUnit::check()
     if (!(d < lim)) {
         return;
     }
-    if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0) != 0) {
+    if (EatMgr.lineBlocked(&a, &b, 0, 0) != 0) {
         return;
     }
     ActBtn.set(ACT_SEARCH_ATTACK, 5, (void*) cLanternUnit::throwLantern, this, ACTCTR_NONE, DISP_A_NORMAL, ACT_FUNC_SCE, 0);

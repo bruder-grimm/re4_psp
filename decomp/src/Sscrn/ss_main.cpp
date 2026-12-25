@@ -836,8 +836,9 @@ void numDisp(int id, int num, Vec* pos, u32 flags)
     if (pos) {
         u8 d[3];
         int on;
+        int infinite = num == INFINITE_CHARGE;
         for (i = 0; i < 3; i++) {
-            d[i] = num % 10;
+            d[i] = infinite ? 13 : num % 10;
             num /= 10;
         }
         on = 0;

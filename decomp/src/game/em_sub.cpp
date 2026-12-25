@@ -503,7 +503,7 @@ YARARE_INFO* emBoxAtCk(cEm* pEm, Vec* pBox, Vec* pPos, int wep_no)
         if (wep_no != 0x10) {
             mask = 0x400000;
         }
-        if (EatMgr.hitCheck(pPos, &center, 0, 0, 0, mask) != 0) {
+        if (EatMgr.lineBlocked(pPos, &center, 0, mask) != 0) {
             continue;
         }
         PSVECSubtract(&center, pPos, &up);
@@ -1526,7 +1526,7 @@ int GetWepTargetListBomb(Vec* pPos, f32 radius, TARGET_WK* list, int num, int we
                         (pPos->z - center.z) * (pPos->z - center.z) >
                     (rr * 0.3f) * (rr * 0.3f) ||
                 em->id == 3 || em->id == 4 || em->id == 0x39) {
-                if (EatMgr.hitCheck(pPos, &center, 0, 0, 0, mask) != 0) {
+                if (EatMgr.lineBlocked(pPos, &center, 0, mask) != 0) {
                     continue;
                 }
             }
@@ -1597,7 +1597,7 @@ int PlBombHitCk(Vec* pPos, f32 radius)
         PlSetDamage(PL_DM_AUTO_SML, 0, 0);
         return 1;
     }
-    if (EatMgr.hitCheck(pPos, &parts->world, 0, 0, 0, 0x400000) != 0) {
+    if (EatMgr.lineBlocked(pPos, &parts->world, 0, 0x400000) != 0) {
         return 0;
     }
     LifeDownSet2(pPL, 1200, 0, PlLifeOver(501));
@@ -2119,7 +2119,7 @@ int EmAtkHitCk2(ATK_INFO* pAtk, Vec* pPos, Vec* pPosOld)
         return 0;
     }
     parts = pPL->getPartsPtr(0);
-    if (EatMgr.hitCheck(&parts->world, pPos, 0, 0, 0, 0) != 0) {
+    if (EatMgr.lineBlocked(&parts->world, pPos, 0, 0) != 0) {
         return 0;
     }
     part = emSphereAtCk(pPL, pPos, pPosOld, pAtk->radius, pAtk->radius, 0x18);
@@ -2342,7 +2342,7 @@ YARARE_INFO* EmAtkHitSubCk2(ATK_INFO* pAtk, Vec* pPos, Vec* pPosOld)
         return 0;
     }
     parts = pSUB->getPartsPtr(0);
-    if (EatMgr.hitCheck(&parts->world, pPos, 0, 0, 0, 0) != 0) {
+    if (EatMgr.lineBlocked(&parts->world, pPos, 0, 0) != 0) {
         return 0;
     }
     part = emSphereAtCk(pSUB, pPos, pPosOld, pAtk->radius, pAtk->radius, 0x18);

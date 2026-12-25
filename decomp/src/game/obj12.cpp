@@ -485,7 +485,7 @@ void cObj12::throwMove()
     spd.y = (f32) w->spd[0][1];
     spd.z = (f32) w->spd[0][2];
     PSVECAdd(&pos, &spd, &pos);
-    if (EatMgr.hitCheck(&pos_old, &pos, 0, 0, 0, 0)) {
+    if (EatMgr.lineBlocked(&pos_old, &pos, 0, 0)) {
         w->be_flag &= ~0x100;
         setFall(0, 0);
     } else if (EmAtkHitCk(&obj12Atk, &pos, &pos_old, 1)) {

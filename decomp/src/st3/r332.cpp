@@ -997,8 +997,10 @@ static void R332RocketShootMain(int type)
                 lau->pModelInfo->color[2] = 0xE0;
                 lau->pModelInfo->color[3] = 0xFF;
             }
+#if !RE4_PSP   // not in the PS2's room file
             lau->LightInfo.EnableMask |= 1;
             lau->LightInfo.EnableMask &= ~0x10;
+#endif
             lau->grip(1);
             ObjMgr.destroy(lau->pRocket);
             lau->pRocket = 0;
@@ -1017,8 +1019,10 @@ static void R332RocketShootMain(int type)
                     obj->pModelInfo->color[2] = 0x80;
                     obj->pModelInfo->color[3] = 0xFF;
                 }
+#if !RE4_PSP   // not in the PS2's room file
                 obj->LightInfo.EnableMask |= 1;
                 obj->LightInfo.EnableMask &= ~0x10;
+#endif
 #line 1648 "D:/Bio4/Prog/r332.cpp"
                 obj->Motion.pAttachCam = (ATTACH_CAMERA*) MEM_ALLOC(0x98, 1, 0xd);
                 obj->be_flag |= 0x1000;

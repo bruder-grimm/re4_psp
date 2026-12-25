@@ -2335,7 +2335,7 @@ static void plemEscape(cPlayer* pEm)
         hit = 0;
         PSMTXMultVec(pEm->mat, &a, &a);
         PSMTXMultVec(pEm->mat, &b, &b);
-        if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+        if (SatMgr.lineBlocked(&a, &b, 0, 0)) {
             hit |= 1;
         }
         a.x = 0.0f;
@@ -2346,7 +2346,7 @@ static void plemEscape(cPlayer* pEm)
         b.z = 1000.0f;
         PSMTXMultVec(pEm->mat, &a, &a);
         PSMTXMultVec(pEm->mat, &b, &b);
-        if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+        if (SatMgr.lineBlocked(&a, &b, 0, 0)) {
             hit |= 2;
         }
         if (hit & 1) {

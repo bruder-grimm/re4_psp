@@ -2,6 +2,8 @@
 // tools/arc_names.py. MOT is a motion, SEQ a sequence table, BIN a model, TPL textures, ENT an
 // empty entry. The word after the type is the routine that plays the motion or the model's
 // role; a hex number means the entry has no name yet.
+// Values are PS2 slots: that archive has one entry more (0x0E8), so from 0x0E9 on they are the
+// GameCube number in the name + 1.
 #ifndef ARC_EM39_H
 #define ARC_EM39_H
 
@@ -216,43 +218,43 @@
 #define EM39_MOT_T_JUMP_ATK         0x0E5
 #define EM39_SEQ_T_JUMP_ATK         0x0E6
 #define EM39_MOT_DIE_NORMAL         0x0E7
-#define EM39_MOT_T_LOW_KICK_HIT_0E9 0x0E9
-#define EM39_SEQ_T_LOW_KICK_HIT_0EA 0x0EA
-#define EM39_MOT_T_LOW_KICK_HIT_0EB 0x0EB
-#define EM39_SEQ_T_LOW_KICK_HIT_0EC 0x0EC
-#define EM39_MOT_T_CLIFF_ATK_0ED    0x0ED
-#define EM39_SEQ_T_CLIFF_ATK_0EE    0x0EE
-#define EM39_MOT_T_CLIFF_ATK_0EF    0x0EF
-#define EM39_SEQ_T_CLIFF_ATK_0F0    0x0F0
-#define EM39_MOT_SUCCESS            0x0F1
-#define EM39_SEQ_SUCCESS            0x0F2
-#define EM39_MOT_FAILURE            0x0F3
-#define EM39_SEQ_FAILURE            0x0F4
-#define EM39_MOT_0F5                0x0F5
-#define EM39_SEQ_WAIT_0F6           0x0F6
-#define EM39_MOT_DM_T_DOWN          0x0F7
-#define EM39_SEQ_DM_T_DOWN          0x0F8
-#define EM39_MOT_DM_T_DOWN_HEAD     0x0F9
-#define EM39_SEQ_DM_T_DOWN_HEAD     0x0FA
-#define EM39_MOT_SLANT2_0FB         0x0FB
-#define EM39_SEQ_SLANT2_0FC         0x0FC
-#define EM39_MOT_SLANT2_0FD         0x0FD
-#define EM39_SEQ_SLANT2_0FE         0x0FE
-#define EM39_MOT_ARM_CONTROL_0FF    0x0FF
-#define EM39_MOT_ARM_CONTROL_100    0x100
-#define EM39_MOT_ARM_CONTROL_101    0x101
-#define EM39_MOT_ARM_CONTROL_102    0x102
-#define EM39_MOT_ARM_CONTROL_103    0x103
-#define EM39_MOT_ARM_CONTROL_104    0x104
-#define EM39_MOT_ARM_CONTROL_105    0x105
-#define EM39_MOT_ARM_CONTROL_106    0x106
-#define EM39_MOT_ARM_CONTROL_107    0x107
-#define EM39_MOT_ARM_CONTROL_108    0x108
-#define EM39_MOT_ARM_CONTROL_109    0x109
-#define EM39_MOT_ARM_CONTROL_10A    0x10A
-#define EM39_MOT_10B                0x10B
-#define EM39_SEQ_10C                0x10C
-#define EM39_MOT_10D                0x10D
-#define EM39_MOT_111                0x111
+#define EM39_MOT_T_LOW_KICK_HIT_0E9 0x0EA
+#define EM39_SEQ_T_LOW_KICK_HIT_0EA 0x0EB
+#define EM39_MOT_T_LOW_KICK_HIT_0EB 0x0EC
+#define EM39_SEQ_T_LOW_KICK_HIT_0EC 0x0ED
+#define EM39_MOT_T_CLIFF_ATK_0ED    0x0EE
+#define EM39_SEQ_T_CLIFF_ATK_0EE    0x0EF
+#define EM39_MOT_T_CLIFF_ATK_0EF    0x0F0
+#define EM39_SEQ_T_CLIFF_ATK_0F0    0x0F1
+#define EM39_MOT_SUCCESS            0x0F2
+#define EM39_SEQ_SUCCESS            0x0F3
+#define EM39_MOT_FAILURE            0x0F4
+#define EM39_SEQ_FAILURE            0x0F5
+#define EM39_MOT_0F5                0x0F6
+#define EM39_SEQ_WAIT_0F6           0x0F7
+#define EM39_MOT_DM_T_DOWN          0x0F8
+#define EM39_SEQ_DM_T_DOWN          0x0F9
+#define EM39_MOT_DM_T_DOWN_HEAD     0x0FA
+#define EM39_SEQ_DM_T_DOWN_HEAD     0x0FB
+#define EM39_MOT_SLANT2_0FB         0x0FC
+#define EM39_SEQ_SLANT2_0FC         0x0FD
+#define EM39_MOT_SLANT2_0FD         0x0FE
+#define EM39_SEQ_SLANT2_0FE         0x0FF
+#define EM39_MOT_ARM_CONTROL_0FF    0x100
+#define EM39_MOT_ARM_CONTROL_100    0x101
+#define EM39_MOT_ARM_CONTROL_101    0x102
+#define EM39_MOT_ARM_CONTROL_102    0x103
+#define EM39_MOT_ARM_CONTROL_103    0x104
+#define EM39_MOT_ARM_CONTROL_104    0x105
+#define EM39_MOT_ARM_CONTROL_105    0x106
+#define EM39_MOT_ARM_CONTROL_106    0x107
+#define EM39_MOT_ARM_CONTROL_107    0x108
+#define EM39_MOT_ARM_CONTROL_108    0x109
+#define EM39_MOT_ARM_CONTROL_109    0x10A
+#define EM39_MOT_ARM_CONTROL_10A    0x10B
+#define EM39_MOT_10B                0x10C
+#define EM39_SEQ_10C                0x10D
+#define EM39_MOT_10D                0x10E
+#define EM39_MOT_111                0x112
 
 #endif  // ARC_EM39_H

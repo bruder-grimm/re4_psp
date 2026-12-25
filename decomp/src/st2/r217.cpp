@@ -152,6 +152,10 @@ void R217Init()
 // moving the three crossbow Ganados between the r217_pos tables.
 void R217Main()
 {
+#ifdef RE4_PSP   // as the PS2's
+    static const u8 grp[] = {82, 83, 84, 86, 87, 88, 89, 90, 92, 93, 94, 96, 97, 108, 109, 114, 115, 43, 50, 55, 56, 58, 68, 77};
+    SmdHideSw(0, pG->Room_flg[2] & 0x40000000, grp, sizeof(grp));
+#endif
     u32 i;
     u32 done;
 

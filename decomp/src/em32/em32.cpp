@@ -2215,7 +2215,7 @@ static void plemEscape(cPlayer* pl)
         b.z = 1000.0f;
         PSMTXMultVec(pl->mat, &a, &a);
         PSMTXMultVec(pl->mat, &b, &b);
-        if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+        if (SatMgr.lineBlocked(&a, &b, 0, 0)) {
             side = 1;
         }
         a.x = 0.0f;
@@ -2226,7 +2226,7 @@ static void plemEscape(cPlayer* pl)
         b.z = 1000.0f;
         PSMTXMultVec(pl->mat, &a, &a);
         PSMTXMultVec(pl->mat, &b, &b);
-        if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+        if (SatMgr.lineBlocked(&a, &b, 0, 0)) {
             side = 0;
         }
         if (side) {
@@ -3633,7 +3633,7 @@ void em32RouteCk(cEm32* em)
     c.x = pPL->pos.x;
     c.y = pPL->pos.y + 1500.0f;
     c.z = pPL->pos.z;
-    if (EatMgr.hitCheck(&b, &c, 0, 0, 0, 0x4000) == 0) {
+    if (EatMgr.lineBlocked(&b, &c, 0, 0x4000) == 0) {
         w->flags |= 1;
     }
     b = a;
@@ -3641,7 +3641,7 @@ void em32RouteCk(cEm32* em)
     c.x = pPL->pos.x;
     c.y = pPL->pos.y + 1500.0f;
     c.z = pPL->pos.z;
-    if (EatMgr.hitCheck(&b, &c, 0, 0, 0, 0) == 0) {
+    if (EatMgr.lineBlocked(&b, &c, 0, 0) == 0) {
         w->flags |= 0x80000;
     }
     w->routeAng = Muku(&a, &w->routePos, em->ang.y, 3.14159274f);
@@ -3852,7 +3852,7 @@ int em32StepUpCk(cEm32* em)
     b = pPL->pos;
     a.y += 1000.0f;
     b.y += 1000.0f;
-    if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0) == 0) {
+    if (SatMgr.lineBlocked(&a, &b, 0, 0) == 0) {
         return 0;
     }
     ang = GetXZAngle(&em->pos, &pPL->pos);
@@ -3929,7 +3929,7 @@ int em32StepUpCk2(cEm32* em)
         a = em->pos;
         b = e->pos;
         b.y = a.y = em->pos.y + 3000.0f;
-        if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+        if (EatMgr.lineBlocked(&a, &b, 0, 0)) {
             continue;
         }
         if ((w->flags & 0x1000) && fabsf(Muku2(ang, GetXZAngle(&em->pos, &e->pos), 3.14159274f)) > 1.04719758f) {
@@ -4034,7 +4034,7 @@ int em32PlInTunnelCk(cEm32* em)
     a.y += 500.0f;
     b.y += 500.0f;
     PosToPos(&a, &b, &b, 0.5f);
-    if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0x400000)) {
+    if (SatMgr.lineBlocked(&a, &b, 0, 0x400000)) {
         return 0;
     }
     if (pPL->pos.x > 13125.0f && pPL->pos.x < 21684.0f && pPL->pos.z > 0.0f && pPL->pos.z < 2500.0f) {
@@ -4508,7 +4508,7 @@ void em32GetStepDownPos(cEm32* em)
             b = e->pos;
             a.y += 500.0f;
             b.y += 500.0f;
-            if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+            if (SatMgr.lineBlocked(&a, &b, 0, 0)) {
                 continue;
             }
         }
@@ -4592,10 +4592,10 @@ int em32AmbushAtkCk(cEm32* em)
         if ((b.x - d.x) * (b.x - d.x) + (b.z - d.z) * (b.z - d.z) > 1000000.0f) {
             return 0;
         }
-        if (SatMgr.hitCheck(&a, &c, 0, 0, 0, 0)) {
+        if (SatMgr.lineBlocked(&a, &c, 0, 0)) {
             return 0;
         }
-        if (SatMgr.hitCheck(&c, &b, 0, 0, 0, 0)) {
+        if (SatMgr.lineBlocked(&c, &b, 0, 0)) {
             return 0;
         }
         em->setRno(1, 0xE, 0, 0);
@@ -4612,10 +4612,10 @@ int em32AmbushAtkCk(cEm32* em)
     if ((b.x - d.x) * (b.x - d.x) + (b.z - d.z) * (b.z - d.z) > 1000000.0f) {
         return 0;
     }
-    if (SatMgr.hitCheck(&a, &c, 0, 0, 0, 0)) {
+    if (SatMgr.lineBlocked(&a, &c, 0, 0)) {
         return 0;
     }
-    if (SatMgr.hitCheck(&c, &b, 0, 0, 0, 0)) {
+    if (SatMgr.lineBlocked(&c, &b, 0, 0)) {
         return 0;
     }
     em->setRno(1, 0xE, 0, 1);
@@ -5043,10 +5043,10 @@ int em32BetweenHitCk(cEm32* em)
     b = pPL->pos;
     a.y += 500.0f;
     b.y += 500.0f;
-    if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+    if (SatMgr.lineBlocked(&a, &b, 0, 0)) {
         return 1;
     }
-    if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+    if (EatMgr.lineBlocked(&a, &b, 0, 0)) {
         return 1;
     }
     return 0;

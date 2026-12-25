@@ -1493,14 +1493,14 @@ int em25CatchCk(cEm25* em)
     b = pPL->pos;
     a.y += 500.0f;
     b.y += 500.0f;
-    if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+    if (SatMgr.lineBlocked(&a, &b, 0, 0)) {
         return 0;
     }
     a = em->pos;
     b = pPL->pos;
     a.y += 500.0f;
     b.y += 500.0f;
-    if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+    if (EatMgr.lineBlocked(&a, &b, 0, 0)) {
         return 0;
     }
     PSMTXRotRad(m, 'y', GetXZAngle(&em->pos, &pPL->pos));
@@ -1513,7 +1513,7 @@ int em25CatchCk(cEm25* em)
     b.z = 500.0f;
     PSMTXMultVec(m, &a, &a);
     PSMTXMultVec(m, &b, &b);
-    if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+    if (EatMgr.lineBlocked(&a, &b, 0, 0)) {
         return 0;
     }
     a.x = 300.0f;
@@ -1524,7 +1524,7 @@ int em25CatchCk(cEm25* em)
     b.z = 500.0f;
     PSMTXMultVec(m, &a, &a);
     PSMTXMultVec(m, &b, &b);
-    if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+    if (EatMgr.lineBlocked(&a, &b, 0, 0)) {
         return 0;
     }
     pPL->dmg.set(0, 2);

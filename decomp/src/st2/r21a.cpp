@@ -46,7 +46,11 @@ struct R21aRoof {
 
 struct R21aWork {
     cEmPatrol patrol;   // 0x000
+#ifdef RE4_PSP
+    cEmWrap em[32];     // the PS2's has nine more
+#else
     cEmWrap em[23];     // 0x11C
+#endif
     cEmHit* hit[4];     // 0x230
     u32 se;             // 0x240  SndCall handle of the burning roof
     u32 str;            // 0x244  SndStrReq handle
@@ -201,6 +205,58 @@ static void r21a_moveShelf(int no)
 
 // Sets the room's Ganados: the first group at once, the reinforcements once eight of them are
 // down (list flag) and the roof group once the roof event ran.
+#ifdef RE4_PSP
+// The PS2's enemy control (st2_3.rel 6A60): with the item, the first three wait for fewer than 6 alive; then nine more come one by one while
+// fewer than 9 live, by the room's flag area.
+static void R21aEmSetMain()
+{
+    static const u8 start[8] = {0x53, 0x54, 0x55, 0x56, 0x58, 0x59, 0x5B, 0x5C};
+    static const u8 more[9] = {119, 117, 115, 116, 118, 111, 112, 113, 114};   // Rsf 7..15, em[23..31]; the last three once 105..107 are down
+
+    SceSleep(1);
+    for (int i = 0; i < 8; i++) {
+        r21a_work->em[i].setPtr(start[i], -1, 0);
+    }
+    r21a_work->patrol.SetPatrol(0x5B, r21a_patrolTbl, 2, 0, 0);
+    for (;; SceSleep(1)) {
+        if (ItfFlagChk(pG, ITF_R21A_ITEM)) {
+            if (!RsfCheck(G_ROOM_ID, 2) && SceCountEmAlive(0x10, 0x20) < 6) {
+                RsfSet(G_ROOM_ID, 2);
+                r21a_work->em[8].setPtr(0x5E, -1, 0);
+                r21a_work->em[9].setPtr(0x5F, -1, 0);
+                r21a_work->em[10].setPtr(0x60, -1, 0);
+            }
+            if (!RsfCheck(G_ROOM_ID, 16) && (pG->Room_flg[2] & 0x40000000) && SceCountEmAlive(0x10, 0x20) < 9) {
+                int i = 0;
+
+                while (i < 9 && RsfCheck(G_ROOM_ID, 7 + i)) {
+                    i++;
+                }
+                if (i < 6 || (i < 9 && !r21a_work->em[17].isActive() && !r21a_work->em[18].isActive() && !r21a_work->em[19].isActive())) {
+                    RsfSet(G_ROOM_ID, 7 + i);
+                    r21a_work->em[23 + i].setEm(more[i], -1, 0, 1, 1);
+                    r21a_work->em[23 + i].setFindPL();
+                    if (i == 8) {
+                        RsfSet(G_ROOM_ID, 16);
+                    }
+                }
+            }
+        }
+        if (!RsfCheck(G_ROOM_ID, 17) && !(pG->Room_flg[2] & 0x20000000) && SceCountEmAlive(0x10, 0x20) < 8) {
+            RsfSet(G_ROOM_ID, 17);
+            r21a_work->em[3].setEm(86, -1, 0, 1, 1);
+        }
+        if ((pG->Room_flg[0] & 0x01000000) && !RsfCheck(G_ROOM_ID, 3)) {
+            RsfSet(G_ROOM_ID, 3);
+            if (SceCountEmAlive(0x10, 0x20) < 7) {
+                r21a_work->em[17].setPtr(0x69, -1, 0);
+                r21a_work->em[18].setPtr(0x6A, -1, 0);
+                r21a_work->em[19].setPtr(0x6B, -1, 0);
+            }
+        }
+    }
+}
+#else
 static void R21aEmSetMain()
 {
     SceSleep(1);
@@ -282,6 +338,7 @@ static void R21aEmSetMain()
         SceSleep(1);
     }
 }
+#endif
 
 // Area 5, the locked door: up-cut 1/8; with the key (item 0x7B) held the item screen opens to use it.
 static void R21aDoorCheck()

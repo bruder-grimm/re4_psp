@@ -1091,7 +1091,7 @@ static void plem39_Success(cPlayer* pl)
         pl->pos.y = 12000.0f;
         pl->pos.z = -7649.44f;
         pl->ang.y = 3.1415927f;
-        MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x124), 0, 0, 1, 0);
+        MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x125), 0, 0, 1, 0);
         pl->Wep->setTrans(0, 0);
         pl->r_no_2++;
     case 1:
@@ -1155,7 +1155,7 @@ static void plem39_Failure(cPlayer* pl)
         pl->pos.y = 12000.0f;
         pl->pos.z = -7639.26f;
         pl->ang.y = 2.8536134f;
-        MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x125), 0, 0, 1, 0);
+        MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x126), 0, 0, 1, 0);
         EstSet(pl, -1, 0, 0, EFF_EM39, 0x45, 0, ESP_CORE_KIND_NONE, pl, 0);
         PlSetFace(1);
         pl->Wep->setTrans(0, 0);
@@ -1864,15 +1864,15 @@ static void em39_R1_Escape(cEm39* em)
         u8 dir;
 
         EM39_WALL_CK(em, a, b, 2000.0f, 0.0f);
-        if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+        if (SatMgr.lineBlocked(&a, &b, 0, 0)) {
             wall = 1;
         }
         EM39_WALL_CK(em, a, b, -2000.0f, 0.0f);
-        if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+        if (SatMgr.lineBlocked(&a, &b, 0, 0)) {
             wall |= 2;
         }
         EM39_WALL_CK(em, a, b, 0.0f, -2000.0f);
-        if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+        if (SatMgr.lineBlocked(&a, &b, 0, 0)) {
             wall |= 4;
         }
         dir = Rnd() & 3;
@@ -2113,11 +2113,11 @@ static void em39_R1_Step(cEm39* em)
         int dir = Rnd() & 1;
 
         EM39_WALL_CK(em, a, b, 2000.0f, 0.0f);
-        if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+        if (SatMgr.lineBlocked(&a, &b, 0, 0)) {
             dir = 0;
         }
         EM39_WALL_CK(em, a, b, -2000.0f, 0.0f);
-        if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+        if (SatMgr.lineBlocked(&a, &b, 0, 0)) {
             dir = 1;
         }
         if (em->l_pl > 6250000.0f && em->l_pl < 12250000.0f) {
@@ -3139,7 +3139,7 @@ static void plem39_KnifeHit(cPlayer* pl)
     pl->subArc = pl->pEmCatch->subArc;
     switch (pl->r_no_2) {
     case 0:
-        MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x113), 0, 5, 1, 0);
+        MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x114), 0, 5, 1, 0);
         PlSetFace(1);
         pl->atari.set(480.00003f, 400.0f, 0xA);
         pl->Wep->setTrans(0, 0);
@@ -3154,10 +3154,10 @@ static void plem39_KnifeHit(cPlayer* pl)
         break;
     case 2:
         if ((s16) pG->pl_life <= 0) {
-            MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x114), 0, 5, 1, 0);
+            MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x115), 0, 5, 1, 0);
             EstSet(pl, -1, 0, 0, EFF_EM39, 0x1B, 0, ESP_CORE_KIND_NONE, pl, 0);
         } else {
-            MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x11A), 0, 5, 1, 0);
+            MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x11B), 0, 5, 1, 0);
             EstSet(pl, -1, 0, 0, EFF_EM39, 0x2A, 0, ESP_CORE_KIND_NONE, pl, 0);
         }
         VibSetData((VibDataTbl*) CORE_ARC(CORE_VIBRATION), 0xB, 1);
@@ -3171,7 +3171,7 @@ static void plem39_KnifeHit(cPlayer* pl)
         }
         break;
     case 4:
-        MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x115), 0, 5, 1, 0);
+        MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x116), 0, 5, 1, 0);
         pl->m_Work0 = 10;
         pl->r_no_2++;
     case 5:
@@ -3478,31 +3478,31 @@ static void plem39_Knife4Atk(cPlayer* pl)
     pl->subArc = pl->pEmCatch->subArc;
     switch (pl->r_no_2) {
     case 0:
-        MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x11B), 0, 5, 1, 0);
+        MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x11C), 0, 5, 1, 0);
         pl->r_no_2++;
     case 1:
         PLEM39_K4_WAIT(pl);
     case 2:
-        MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x11C), 0, 0, 1, 0);
+        MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x11D), 0, 0, 1, 0);
         pl->r_no_2++;
     case 3:
         PLEM39_K4_WAIT(pl);
     case 4:
-        MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x11D), 0, 0, 1, 0);
+        MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x11E), 0, 0, 1, 0);
         pl->r_no_2++;
     case 5:
         PLEM39_K4_WAIT(pl);
     case 6:
-        MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x11E), 0, 0, 1, 0);
+        MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x11F), 0, 0, 1, 0);
         pl->r_no_2++;
     case 7:
         PLEM39_K4_WAIT(pl);
     case 8:
         if ((s16) pG->pl_life <= 0) {
-            MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x117), 0, 0, 1, 0);
+            MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x118), 0, 0, 1, 0);
             EstSet(pl, -1, 0, 0, EFF_EM39, 0x24, 0, ESP_CORE_KIND_NONE, pl, 0);
         } else {
-            MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x119), 0, 0, 1, 0);
+            MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x11A), 0, 0, 1, 0);
             EstSet(pl, -1, 0, 0, EFF_EM39, 0x28, 0, ESP_CORE_KIND_NONE, pl, 0);
         }
         VibSetData((VibDataTbl*) CORE_ARC(CORE_VIBRATION), 0xB, 1);
@@ -3521,7 +3521,7 @@ static void plem39_Knife4Atk(cPlayer* pl)
         }
         break;
     case 0xA:
-        MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x118), 0, 0, 1, 0);
+        MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x119), 0, 0, 1, 0);
         EstSet(pl, -1, 0, 0, EFF_EM39, 0x25, 0, ESP_CORE_KIND_NONE, pl, 0);
         pl->m_Work0 = 10;
         pl->r_no_2++;
@@ -5002,11 +5002,11 @@ static void plem39_Stamp(cPlayer* pl)
     switch (pl->r_no_2) {
     case 0:
         if ((s16) pG->pl_life <= 0) {
-            MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x127), 0, 5, 1, 0);
+            MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x128), 0, 5, 1, 0);
             EstSet(pl, -1, 0, 0, EFF_EM39, 0x3E, 0, ESP_CORE_KIND_NONE, pl, 0);
             PlSetDamageSe(0xD);
         } else {
-            MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x126), 0, 5, 1, 0);
+            MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x127), 0, 5, 1, 0);
             EstSet(pl, -1, 0, 0, EFF_EM39, 0x3D, 0, ESP_CORE_KIND_NONE, pl, 0);
             PlSetDamageSe(0);
         }
@@ -5058,9 +5058,9 @@ static void plem39Sit(cPlayer* pl)
     switch (pl->r_no_2) {
     case 0:
         if (pG->pl_type == 2) {
-            MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x12A), 0, 5, 1, 0);
+            MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x12B), 0, 5, 1, 0);
         } else {
-            MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x110), 0, 5, 1, 0);
+            MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x111), 0, 5, 1, 0);
         }
         GameAddPoint(LVADD_ESCAPEATTACK);
         pl->r_no_2++;
@@ -5119,7 +5119,7 @@ static void plemBackjump(cPlayer* pl)
     pl->dmg.m_Timer = 0x1E;
     switch (pl->r_no_2) {
     case 0:
-        PLEM39_BACKJUMP_INIT(pl, 0x12B, 0x10D);
+        PLEM39_BACKJUMP_INIT(pl, 0x12C, 0x10E);
     case 1:
         PLEM39_BACKJUMP_KEY(pl);
         if (PL_FRAME_IN(pl, 10.7f, 11.3f)) {
@@ -5139,7 +5139,7 @@ static void plemBackjump(cPlayer* pl)
         }
         break;
     case 2:
-        PLEM39_BACKJUMP_INIT(pl, 0x12C, 0x111);
+        PLEM39_BACKJUMP_INIT(pl, 0x12D, 0x112);
     case 3:
         PLEM39_BACKJUMP_KEY(pl);
         if (PL_FRAME_IN(pl, 11.7f, 12.3f)) {
@@ -5474,9 +5474,9 @@ static void plem39_LowKickHit(cPlayer* pl)
     switch (pl->r_no_2) {
     case 0:
         if (pG->pl_type == 2) {
-            MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x12F), 0, 0, 1, 0);
+            MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x130), 0, 0, 1, 0);
         } else {
-            MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x11F), 0, 0, 1, 0);
+            MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x120), 0, 0, 1, 0);
         }
         PlSetDamageSe(0);
         PlSetFace(1);
@@ -5514,9 +5514,9 @@ static void plem39_LowKickHit(cPlayer* pl)
         break;
     case 2:
         if (pG->pl_type == 2) {
-            MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x130), 0, 0, 1, 0);
+            MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x131), 0, 0, 1, 0);
         } else {
-            MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x120), 0, 0, 1, 0);
+            MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x121), 0, 0, 1, 0);
         }
         pl->m_Work0 = 10;
         SndCall(1, 0x4F, &pl->pos, 0, 0, pl);
@@ -5678,7 +5678,7 @@ static void plem39_CliffAtk(cPlayer* pl)
         PSMTXMultVec(pl->pEmCatch->mat, &pl->pos, &pl->pos);
         pl->ang.y = pl->pEmCatch->ang.y + PI;
         pl->ang.y = LIMIT_ANGLE(pl->ang.y);
-        MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x121), 0, 0, 1, 0);
+        MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x122), 0, 0, 1, 0);
         PlSetFace(1);
         pl->Wep->setTrans(0, 0);
         pl->r_no_2++;
@@ -5702,10 +5702,10 @@ static void plem39_CliffAtk(cPlayer* pl)
         PSMTXMultVec(pl->pEmCatch->mat, &pl->pos, &pl->pos);
         pl->ang.y = pl->pEmCatch->ang.y + PI;
         pl->ang.y = LIMIT_ANGLE(pl->ang.y);
-        MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x122), 0, 0, 1, 0);
+        MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x123), 0, 0, 1, 0);
         em39CliffObj.p = ObjMgr.create(cObjMgr::ID_PL_WEAPON);
         if (em39CliffObj.p) {
-            em39CliffObj.p->modelInit(PL_ARC_PTR(pl->subArc, 0x129), PL_ARC_PTR(pl->subArc, 0x128));
+            em39CliffObj.p->modelInit(PL_ARC_PTR(pl->subArc, 0x12A), PL_ARC_PTR(pl->subArc, 0x129));
             em39CliffObj.p->atari.m_flag &= 0xFCFF;
             em39CliffObj.p->pList->pParent = pPL->getPartsPtr(0xA);
             em39CliffObj.p->LightInfo.init2(1, 1, &((Vec) { 0.0f, 0.0f, 0.0f }), &((Vec) { 500.0f, 0.0f, 0.0f }), 1);
@@ -5723,7 +5723,7 @@ static void plem39_CliffAtk(cPlayer* pl)
         }
         break;
     case 4:
-        MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x123), 0, 0, 1, 0);
+        MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x124), 0, 0, 1, 0);
         pl->Wep->setTrans(1, 0);
         if (em39CliffObj.p) {
             ObjMgr.destroy(em39CliffObj.p);
@@ -6374,7 +6374,7 @@ void em39RouteCk(cEm39* em)
     b.x = pPL->pos.x;
     b.y = pPL->pos.y + 1300.0f;
     b.z = pPL->pos.z;
-    if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0x4000) == 0) {
+    if (EatMgr.lineBlocked(&a, &b, 0, 0x4000) == 0) {
         w->Be_flg |= 1;
     }
     w->Go_pos = w->Pl_pos;
@@ -6593,9 +6593,9 @@ static void plemDmSide(cPlayer* pl)
             flag = 0x41;
         }
         if (pG->pl_type == 2) {
-            MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x12D), PL_ARC_PTR(pl->subArc, 0x12E), 3, flag, 0);
+            MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x12E), PL_ARC_PTR(pl->subArc, 0x12F), 3, flag, 0);
         } else {
-            MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x10E), PL_ARC_PTR(pl->subArc, 0x10F), 3, flag, 0);
+            MotionSetCore(pl, &pl->Motion, PL_ARC_PTR(pl->subArc, 0x10F), PL_ARC_PTR(pl->subArc, 0x110), 3, flag, 0);
         }
         PlSetFace(1);
         pl->dmg.m_Timer = 0xA;
@@ -7636,10 +7636,10 @@ void em39WepSet(cEm39* em, int no)
     b = pPL->pos;                                                                                  \
     a.y += 500.0f;                                                                                 \
     b.y += 500.0f;                                                                                 \
-    if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {                                                     \
+    if (SatMgr.lineBlocked(&a, &b, 0, 0)) {                                                     \
         return 0;                                                                                  \
     }                                                                                              \
-    if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {                                                     \
+    if (EatMgr.lineBlocked(&a, &b, 0, 0)) {                                                     \
         return 0;                                                                                  \
     }                                                                                              \
     PSMTXRotRad(m, 'y', GetXZAngle(&(em)->pos, &pPL->pos));                                        \
@@ -7652,7 +7652,7 @@ void em39WepSet(cEm39* em, int no)
     b.z = 500.0f;                                                                                  \
     PSMTXMultVec(m, &a, &a);                                                                       \
     PSMTXMultVec(m, &b, &b);                                                                       \
-    if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {                                                     \
+    if (EatMgr.lineBlocked(&a, &b, 0, 0)) {                                                     \
         return 0;                                                                                  \
     }                                                                                              \
     a.x = 300.0f;                                                                                  \
@@ -7663,7 +7663,7 @@ void em39WepSet(cEm39* em, int no)
     b.z = 500.0f;                                                                                  \
     PSMTXMultVec(m, &a, &a);                                                                       \
     PSMTXMultVec(m, &b, &b);                                                                       \
-    if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {                                                     \
+    if (EatMgr.lineBlocked(&a, &b, 0, 0)) {                                                     \
         return 0;                                                                                  \
     }                                                                                              \
     pPL->dmg.set(0, 2);                                                                            \
@@ -8094,7 +8094,7 @@ int em39FanceJumpCk2(cEm39* em)
     e.z = 800.0f;
     PSMTXMultVec(m, &d, &d);
     PSMTXMultVec(m, &e, &e);
-    if (SatMgr.hitCheck(&d, &e, 0, 0, 0, 0x20)) {
+    if (SatMgr.lineBlocked(&d, &e, 0, 0x20)) {
         side = 1;
     }
     d.x = -300.0f;
@@ -8105,7 +8105,7 @@ int em39FanceJumpCk2(cEm39* em)
     e.z = 800.0f;
     PSMTXMultVec(m, &d, &d);
     PSMTXMultVec(m, &e, &e);
-    if (SatMgr.hitCheck(&d, &e, 0, 0, 0, 0x20)) {
+    if (SatMgr.lineBlocked(&d, &e, 0, 0x20)) {
         side |= 2;
     }
     if (side == 3) {
@@ -8202,7 +8202,7 @@ int em39AtkRtnCk(cEm39* em)
             b = em->pos;
             a.y += 500.0f;
             b.y += 500.0f;
-            if (!SatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+            if (!SatMgr.lineBlocked(&a, &b, 0, 0)) {
                 em->setRno(1, 0x12, 0, 0);
                 return 1;
             }

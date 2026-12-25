@@ -25,6 +25,7 @@
 #include "snd.h"
 #include "flr_at.h"
 #include "rnd.h"
+#include "pl_npc.h"
 
 // Room 1-18 (D:/Bio4/Prog/r118.cpp): the church in the storm; the door 117 key, the altar view,
 // r108's symbol puzzle, Ashley's call and the thunder task with the dog.
@@ -34,15 +35,21 @@ struct R118Work {
     u8 pad_1[3];
     cEmWrap em;    // 0x04  the dog (list entry 0x78)
     u32 strId;     // 0x10  SndStrReq handle of the altar view stream
+    u32 voice;     // 0x14  SndCall handle of Ashley's call (PS2)
 };
 
 static R118Work* r118_work;
+
+// scenery lit up by the lightning (PS2 st1_3.rel; the GameCube had only object 0)
+static const int r118_thunderObj[] = {0, 163, 164, 165, 166, 167, 168, 169, 170, 171};
 
 void r108_initPuzzle(int dial, int coverL, int coverR, int mesNo);
 
 static void r118_execShowView_end();
 static void r118_execShowView();
+static void r118_checkAshleyVoice();
 static void r118_execAshleyVoice();
+static void r118_checkReinforce();
 static void r118_checkBgm();
 static void r118_checkDoor117KeyUse();
 static void r118_checkDoor117();
@@ -64,8 +71,10 @@ void R118Init()
 #line 47 "D:/Bio4/Prog/r118.cpp"
     r118_work = (R118Work*) MEM_CALLOC(sizeof(R118Work), 1, 0xd);
 
-    SmdGetObjPtr(0)->be_flag &= ~2;
-    SmdGetObjPtr(0)->LightInfo.EnableMask = zero;
+    for (int i = 0; i < (int) (sizeof(r118_thunderObj) / sizeof(r118_thunderObj[0])); i++) {
+        SmdGetObjPtr(r118_thunderObj[i])->be_flag &= ~2;
+        SmdGetObjPtr(r118_thunderObj[i])->LightInfo.EnableMask = zero;
+    }
     SceExec(0x12, (TaskFunc) r118_ThunderMove, 0, 0, SCE_PRIO_DEF_2, 0);
     EstSet(pPL, -1, 0, 0, EFF_PL00, 2, 0x800, ESP_CORE_KIND_NONE, 0, 0);
     EstSet(pPL, -1, 0, 0, EFF_ROOM, 5, 0x800, ESP_CORE_KIND_NONE, 0, 0);
@@ -88,16 +97,18 @@ void R118Init()
         EmSetFromList2(0x7A, 1);
         EmSetFromList2(0x7B, 1);
         EmSetFromList2(0x7C, 1);
-        EmSetFromList2(0x7D, 1);
         EmSetFromList2(0x7E, 1);
         EmSetFromList2(0x7F, 1);
+        SceExec(0x12, (TaskFunc) r118_checkReinforce, 0, 0, SCE_PRIO_DEF_2, 0);
         SndRoomStrStart(1, 5, 1);
         if (RsfCheck(G_ROOM_ID, 0) == 0) {
             SceExec(0x12, (TaskFunc) r118_execShowView, 0, 0, SCE_PRIO_DEF_2, 0);
         }
         EspDataLoad((u32) ROOM_ARC_PTR(pG->pRoom, 0x1F), EFF_OBM34, 0);
         r118_work->em.setEm(0x78, -1, 0, 1, 1);
-        SceAtDataSet_exec(9, SCE_LEVEL10, 0, (TaskFunc) r118_execAshleyVoice, 0, 1);
+        if (RsfCheck(G_ROOM_ID, 1) == 0) {
+            SceAtDataSet_exec(9, SCE_LEVEL10, 0, (TaskFunc) r118_execAshleyVoice, 0, 1);
+        }
         SceAtSetEnable(1, 0);
         SmdSetTrans(0x26, 0);
     } else {
@@ -146,21 +157,53 @@ static void r118_execShowView()
     r118_execShowView_end();
 }
 
-// Ashley calls out while the dog is still alive.
+// PS2: for 120 frames, Ashley's call and its text end when she dies, is carried off or caught.
+static void r118_checkAshleyVoice()
+{
+    if (pSUB == 0) {
+        return;
+    }
+    for (int i = 0; i < 120; i++) {
+        if ((s16) pG->ashley_life <= 0 || (SubCharGetCondition() & 8) || (SubCharGetStatus() & 0x80)) {
+            SndStop(r118_work->voice, 0);
+            cMes.Clear();
+            Cckpt.lifeMeterDisp(1);
+            return;
+        }
+        SceSleep(1);
+    }
+}
+
+// Ashley calls out while Ganados and entry 0x78 are still alive; PS2: only the first time through the area.
 static void r118_execAshleyVoice()
 {
-    if (CheckAshleyActive()) {
+    RsfSet(G_ROOM_ID, 1);
+    if (CheckAshleyActive() && SceCountEmAlive(0x10, 0x20) != 0) {
         cEmWrap em;
 
         em.setPtr(0x78, -1, 0);
         if (em.isActive() == 1) {
             SceAtSetEnable(9, 0);
-            SndCall(6, 0, 0, 0, 0, 0);
+            r118_work->voice = SndCall(6, 0, 0, 0, 0, 0);
+            SceExec(0x12, (TaskFunc) r118_checkAshleyVoice, 0, 4, SCE_PRIO_DEF_2, 0);
             SceMesSet(8, 0xB0, 1, 0x64, 0x150 - cMes.getLineGap(0) - cMes.getFontHeight(0) - 1);
             SceSleep(90);
             cMes.Clear();
             Cckpt.lifeMeterDisp(1);
         }
+    }
+}
+
+// PS2: the seventh Ganado comes, once per game, only after Room_flg[2] 0x80000000 with fewer than 6 left.
+static void r118_checkReinforce()
+{
+    for (;;) {
+        if ((pG->Room_flg[2] & 0x80000000) && RsfCheck(G_ROOM_ID, 2) == 0 && SceCountEmAlive(0x10, 0x20) < 6) {
+            EmSetFromList2(0x7D, 1);
+            RsfSet(G_ROOM_ID, 2);
+            return;
+        }
+        SceSleep(1);
     }
 }
 
@@ -230,7 +273,9 @@ static void r118_checkDoor117()
 // Lightning: the lit window object on with the bright sky colour.
 static void r118_ThunderFlagOn()
 {
-    SmdGetObjPtr(0)->be_flag |= 2;
+    for (int i = 0; i < (int) (sizeof(r118_thunderObj) / sizeof(r118_thunderObj[0])); i++) {
+        SmdGetObjPtr(r118_thunderObj[i])->be_flag |= 2;
+    }
     SmdGetObjPtr(0x64)->pModelInfo->color[0] = 0xEB;
     SmdGetObjPtr(0x64)->pModelInfo->color[1] = 0xF9;
     SmdGetObjPtr(0x64)->pModelInfo->color[2] = 0xFF;
@@ -239,7 +284,9 @@ static void r118_ThunderFlagOn()
 // Lightning off: hide the lit window object 0 and restore object 0x64's dim sky colour (0x5F/0x61/0x67).
 static void r118_ThunderFlagOff()
 {
-    SmdGetObjPtr(0)->be_flag &= ~2;
+    for (int i = 0; i < (int) (sizeof(r118_thunderObj) / sizeof(r118_thunderObj[0])); i++) {
+        SmdGetObjPtr(r118_thunderObj[i])->be_flag &= ~2;
+    }
     SmdGetObjPtr(0x64)->pModelInfo->color[0] = 0x5F;
     SmdGetObjPtr(0x64)->pModelInfo->color[1] = 0x61;
     SmdGetObjPtr(0x64)->pModelInfo->color[2] = 0x67;

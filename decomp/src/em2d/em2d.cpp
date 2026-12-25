@@ -1323,7 +1323,7 @@ next:
         b.z = 1000.0f;
         PSMTXMultVec(em->mat, &a, &a);
         PSMTXMultVec(em->mat, &b, &b);
-        if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0x383830) && (hit = em2dNoWallCk(em)) == 0) {
+        if (SatMgr.lineBlocked(&a, &b, 0, 0x383830) && (hit = em2dNoWallCk(em)) == 0) {
             w->wallNrm.x = 0.0f;
             w->wallNrm.y = 1.0f;
             w->wallNrm.z = 0.0f;
@@ -1417,7 +1417,7 @@ static void em2d_R1_SideStep(cEm2d* em)
         b.z = 0.0f;
         PSMTXMultVec(em->mat, &a, &a);
         PSMTXMultVec(em->mat, &b, &b);
-        if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0x383830)) {
+        if (SatMgr.lineBlocked(&a, &b, 0, 0x383830)) {
             side = 0;
         }
         a.x = 0.0f;
@@ -1428,7 +1428,7 @@ static void em2d_R1_SideStep(cEm2d* em)
         b.z = 0.0f;
         PSMTXMultVec(em->mat, &a, &a);
         PSMTXMultVec(em->mat, &b, &b);
-        if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0x383830)) {
+        if (SatMgr.lineBlocked(&a, &b, 0, 0x383830)) {
             side = 1;
         }
         if (side) {
@@ -4681,7 +4681,7 @@ void em2dRouteCk(cEm2d* em)
         b.x = pPL->pos.x;
         b.y = pPL->pos.y + 1500.0f;
         b.z = pPL->pos.z;
-        if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0) == 0) {
+        if (EatMgr.lineBlocked(&a, &b, 0, 0) == 0) {
             w->flags |= 1;
         }
     }
@@ -5688,7 +5688,7 @@ int em2dWallFallCk(cEm2d* em)
     b.z = 500.0f;
     PSMTXMultVec(em->mat, &a, &a);
     PSMTXMultVec(em->mat, &b, &b);
-    if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0x383830)) {
+    if (SatMgr.lineBlocked(&a, &b, 0, 0x383830)) {
         return 0;
     }
     a.x = 0.0f;
@@ -5699,7 +5699,7 @@ int em2dWallFallCk(cEm2d* em)
     b.z = -1000.0f;
     PSMTXMultVec(em->mat, &a, &a);
     PSMTXMultVec(em->mat, &b, &b);
-    return SatMgr.hitCheck(&a, &b, 0, 0, 0, 0x383830) == 0;
+    return SatMgr.lineBlocked(&a, &b, 0, 0x383830) == 0;
 }
 
 // 1 while the player is running (routine 0 / 3).
@@ -5946,7 +5946,7 @@ int em2dDownJumpCk(cEm2d* em)
     a = b;
     a.y += 500.0f;
     b.y += 8000.0f;
-    if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0x383830) == 0) {
+    if (SatMgr.lineBlocked(&a, &b, 0, 0x383830) == 0) {
         return 0;
     }
     em->setRno(1, 0x10, r, r);
@@ -5974,7 +5974,7 @@ int em2dToCeilingCk(cEm2d* em)
     a = b;
     a.y += 500.0f;
     b.y += 8000.0f;
-    if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0x383830) == 0) {
+    if (SatMgr.lineBlocked(&a, &b, 0, 0x383830) == 0) {
         return 0;
     }
     em->setRno(1, 0x11, r, r);

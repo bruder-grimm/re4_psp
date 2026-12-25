@@ -3603,7 +3603,7 @@ static void em35_R1_Dm_U_Fall(cEm35* em)
         b.z = -2000.0f;
         PSMTXMultVec(em->mat, &a, &a);
         PSMTXMultVec(em->mat, &b, &b);
-        if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0x100800) || ang > 1.5707964f) {
+        if (SatMgr.lineBlocked(&a, &b, 0, 0x100800) || ang > 1.5707964f) {
             MotionSetCore(em, &em->Motion, ARC(EM35_MOT_DM_U_FALL_077), ARC(EM35_SEQ_DM_U_FALL_078), 3, 1, 0);
         } else {
             MotionSetCore(em, &em->Motion, ARC(EM35_MOT_DM_U_FALL_074), ARC(EM35_SEQ_DM_U_FALL_075), 3, 1, 0);
@@ -4614,7 +4614,7 @@ f32 em35GetBeamDis(Vec* pos, int no, int side, f32 ang)
         b.z = Z;                                                    \
         PSMTXMultVec((em)->mat, &a, &a);                            \
         PSMTXMultVec((em)->mat, &b, &b);                            \
-        if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0x100800)) {           \
+        if (SatMgr.lineBlocked(&a, &b, 0, 0x100800)) {           \
             return 0;                                               \
         }                                                           \
         a.x = -300.0f;                                              \
@@ -4625,7 +4625,7 @@ f32 em35GetBeamDis(Vec* pos, int no, int side, f32 ang)
         b.z = Z;                                                    \
         PSMTXMultVec((em)->mat, &a, &a);                            \
         PSMTXMultVec((em)->mat, &b, &b);                            \
-        return SatMgr.hitCheck(&a, &b, 0, 0, 0, 0x100800) == 0;     \
+        return SatMgr.lineBlocked(&a, &b, 0, 0x100800) == 0;     \
     }
 
 // 1 when beam `no` continues ahead of the enemy (its front / back link by the facing) and the 5.5 m
@@ -5067,7 +5067,7 @@ int em35BigStepCk(cEm35* em)
     b.z = 10000.0f;
     PSMTXMultVec(em->mat, &a, &a);
     PSMTXMultVec(em->mat, &b, &b);
-    if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+    if (SatMgr.lineBlocked(&a, &b, 0, 0)) {
         return 0;
     }
     em->setRno(1, 2, 0, 0);

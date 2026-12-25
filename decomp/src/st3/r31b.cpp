@@ -25,6 +25,7 @@
 #include "emBarred.h"
 #include "etc_model.h"
 #include "player.h"
+#include "pl_sub.h"
 #include "cam_ctrl.h"
 #include "st_mgr_event.h"
 #include "cockpit.h"
@@ -444,6 +445,7 @@ static void R31bExecEventS00()
             Cckpt.lifeMeterBoss(em);
         }
         EstSet(0, -1, 0, 0, EFF_ROOM, 3, 0x2001, ESP_CORE_KIND_ROOM01, 0, 0);
+        PlDarkRoomSet(pPL, 1, ESP_CORE_KIND_ROOM_AREA03);   // PSP port: as on the PS2
     }
 }
 

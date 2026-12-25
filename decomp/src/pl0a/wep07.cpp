@@ -56,7 +56,7 @@ static void wep07_r2_ready(cPlayer* pl)
 
 // ready step 0: enter the aim: Wep->pitch from the camera pitch (doubled looking up) into the
 // mot3 rate m3r, aim yaw m_Fwork0 = 0, neck reset, camera direction saved in m_CamAdjY, the draw
-// motion 0x8B of the player archive (blend 4 frames from a crouch, 5 otherwise).
+// motion 0x8F of the player archive (blend 4 frames from a crouch, 5 otherwise).
 static void wep07_r3_ready00(cPlayer* pl)
 {
     f32 pitch;
@@ -81,7 +81,7 @@ static void wep07_r3_ready00(cPlayer* pl)
     if (!(pl->stat.check(cPlayer::F_CROUCH))) {
         hokan = 5;
     }
-    mot = PL_ARC(0x8B);
+    mot = PL_ARC(0x8F);
     mot3.set(pl, mot, mot, mot, 0, 3, 0, hokan, 0);
     mot3.move(m3r);
     pl->r_no_3 = 1;
@@ -139,12 +139,12 @@ static void wep07_r2_set(cPlayer* pl)
     }
 }
 
-// set step 0: start the three-way aim idle (player archive 0x8D / 0x8F / 0x4A on m3r), step 1.
+// set step 0: start the three-way aim idle (player archive 0x91 / 0x93 / 0x4A on m3r), step 1.
 static void wep07_r3_set00(cPlayer* pl)
 {
     PlArc* arc = pG->pPlayer;
 
-    mot3.set(pl, PL_ARC_PTR(arc, 0x8D), PL_ARC_PTR(arc, 0x8F), PL_ARC_PTR(arc, 0x4A), 0, 3, 0, 4, 0);
+    mot3.set(pl, PL_ARC_PTR(arc, 0x91), PL_ARC_PTR(arc, 0x93), PL_ARC_PTR(arc, 0x4A), 0, 3, 0, 4, 0);
     mot3.move(m3r);
     pl->motionMove();
     pl->r_no_3 = 1;
@@ -167,13 +167,13 @@ static void wep07_r2_fire(cPlayer* pl)
     func_tbl[pl->r_no_3](pl);
 }
 
-// fire step 0: the fire motions (player archive 0x8E / 0x90 / 0x4B) replace the idle and the
+// fire step 0: the fire motions (player archive 0x92 / 0x94 / 0x4B) replace the idle and the
 // parts are recalculated; no shot, no hit check. Step 1.
 static void wep07_r3_fire00(cPlayer* pl)
 {
     PlArc* arc = pG->pPlayer;
 
-    mot3.set(pl, PL_ARC_PTR(arc, 0x8E), PL_ARC_PTR(arc, 0x90), PL_ARC_PTR(arc, 0x4B), 0, 0, 0, 4, 0);
+    mot3.set(pl, PL_ARC_PTR(arc, 0x92), PL_ARC_PTR(arc, 0x94), PL_ARC_PTR(arc, 0x4B), 0, 0, 0, 4, 0);
     mot3.move(m3r);
     MotionMove(pl, 0);
     pl->Body->waistMove();
@@ -192,13 +192,13 @@ static void wep07_r3_fire10(cPlayer* pl)
     }
 }
 
-// Holster: footwork routine (r_no_1 0) sub-routine 2 with the player archive's down motion 0x8C
+// Holster: footwork routine (r_no_1 0) sub-routine 2 with the player archive's down motion 0x90
 // when a motion may be set (dmMotCk), else the idle with m_Hokan = 0xF.
 void wepDown(cPlayer* pl)
 {
     pl->motionMove();
     if (dmMotCk()) {
-        MotionSetCore(pl, &pl->Motion, PL_ARC(0x8C), 0, 3, 5, 0);
+        MotionSetCore(pl, &pl->Motion, PL_ARC(0x90), 0, 3, 5, 0);
         pl->r_no_0 = 0;
         pl->r_no_1 = 0;
         pl->r_no_2 = 2;

@@ -3859,20 +3859,20 @@ int SceAtItemHitCheck(SCE_AT_ITEM* w, Vec* pos)
         pl = pPL->pos;
         q = p;
         pl.y = q.y = q.y + 200.0f;
-        if (EatMgr.hitCheck(&q, &pl, 0, 0, 0, 0) == 0) {
+        if (EatMgr.lineBlocked(&q, &pl, 0, 0) == 0) {
             return 1;
         }
         pl = pPL->pos;
         q = p;
         pl.y = q.y = q.y + 600.0f;
-        if (EatMgr.hitCheck(&q, &pl, 0, 0, 0, 0) == 0) {
+        if (EatMgr.lineBlocked(&q, &pl, 0, 0) == 0) {
             return 1;
         }
         pl = pPL->pos;
         q = p;
         q.y += 200.0f;
         pl.y += 1800.0f;
-        return EatMgr.hitCheck(&q, &pl, 0, 0, 0, 0) == 0;
+        return EatMgr.lineBlocked(&q, &pl, 0, 0) == 0;
     }
 }
 

@@ -16,6 +16,9 @@
 #include "esp.h"
 #include "snd.h"
 #include "em_wrap.h"
+#include "em_set.h"
+#include "sce_at.h"
+#include "read.h"
 
 // Room 1-07 (D:/Bio4/Prog/r107.cpp): the lake house; the kiln item events (shared with r104), the
 // fish water height and the battle BGM.
@@ -36,6 +39,21 @@ void r104_openKiln_main(int type, int opened);
 static void r104_openedKiln(int type);
 static void r104_openKiln(int type);
 static void r107_checkBgmPlay();
+
+#ifdef RE4_PSP
+// The PS2's three area events (st1_1.rel F250, F2B0, F310; not in the GameCube code): each brings an enemy in, the last one the fish too.
+template <int area, int no> static void r107_enemy()
+{
+    RsfSet(G_ROOM_ID, area - 3);
+    setEm(no, -1, 1, 1, 1);
+    if (area == 8) {
+        for (u32 i = 165; i < 170; i++) {
+            setEm(i, -1, 1, 1, 1);
+        }
+        r107_setFish();
+    }
+}
+#endif
 
 // Room init: pairs door 0 with door 0x15 (double door), starts the battle-BGM task, sets Room_flg bit 0
 // on first visit, registers the two kiln item events (item 0x92 at area 3 -> kiln 0, 0x93 at area 5 ->
@@ -59,11 +77,37 @@ void R107Init()
     SceSetItemEvent(5, 0x93, 2, 0xC, r104_openKiln, r104_openedKiln, (void*) 1, 0);
     EatMgr.registEffInfo(EAT_ET_WATER, (AtEffInfo*) &r107_eff_info);
     SceExec(0x12, (TaskFunc) r107_setFish, 0, 0, SCE_PRIO_DEF_2, 0);
+#ifdef RE4_PSP
+    if (!RsfCheck(G_ROOM_ID, 3)) {
+        SceAtDataSet_exec(6, SCE_LEVEL10, 0, (TaskFunc) r107_enemy<6, 239>, 0, 1);
+    }
+    if (!RsfCheck(G_ROOM_ID, 4)) {
+        SceAtDataSet_exec(7, SCE_LEVEL10, 0, (TaskFunc) r107_enemy<7, 237>, 0, 1);
+    }
+    if (!RsfCheck(G_ROOM_ID, 5)) {
+        SceAtDataSet_exec(8, SCE_LEVEL10, 0, (TaskFunc) r107_enemy<8, 238>, 0, 1);
+    }
+    EmReadSearch((u8) GetEmIdFromList(239), 0, 0);
+    EmReadSearch((u8) GetEmIdFromList(165), 0, 0);
+#endif
 }
 
 // Per frame: switch the player's footstep/OT type to the water variant.
 void R107Main()
 {
+#ifdef RE4_PSP   // as the PS2's
+    int a = pG->Room_flg[2] >> 31, b = !a && (pG->Room_flg[2] & 0x40000000);
+    static const u8 g50[] = {50};
+    SmdHideSw(0, a || b, g50, sizeof(g50));
+    static const u8 g60[] = {60};
+    SmdHideSw(1, b, g60, sizeof(g60));
+    static const u8 g70[] = {70, 80};
+    SmdHideSw(2, !a, g70, sizeof(g70));
+    static const u8 g90[] = {90};
+    SmdHideSw(3, !a && !b, g90, sizeof(g90));
+    static const u8 g100[] = {100};
+    SmdHideSw(4, !b, g100, sizeof(g100));
+#endif
     setPlWaterOtType();
 }
 

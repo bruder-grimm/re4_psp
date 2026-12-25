@@ -25,6 +25,7 @@
 #include "snd.h"
 #include "flr_at.h"
 #include "rnd.h"
+#include "em_set.h"
 
 // Room 1-13 (D:/Bio4/Prog/r113.cpp): the village house in the storm; r103's cesspit / shelves /
 // sub-mission target, the closet Ashley hides in, the ride-on-shoulder event and the thunder task.
@@ -118,6 +119,13 @@ void R113Init()
 // Per-frame room main: nothing.
 void R113Main()
 {
+#ifdef RE4_PSP   // as the PS2's
+    // one more enemy once the area is entered and fewer than 6 live
+    if ((pG->Room_flg[2] & 0x80000000) && !RsfCheck(G_ROOM_ID, 3) && SceCountEmAlive(0x10, 0x20) < 6) {
+        EmSetFromList2(183, 1);
+        RsfSet(G_ROOM_ID, 3);
+    }
+#endif
 }
 
 // The file item was taken: its glow goes away.

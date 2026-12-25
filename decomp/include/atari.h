@@ -60,7 +60,6 @@ public:
     cSatBlock* m_pList; // 0x20
     u16 idx[0];      // 0x24  polygon indices
 
-    int lineOverlap(Vec* center, Vec* w, Vec* v);
     int hitCheckSphere(Vec* pos0, Vec* pos1, f32 radius);
     u16* getPolyPtr() { return idx; }
 };
@@ -92,7 +91,13 @@ public:
     cSatBlock* block_p;  // 0x30  root block
     f32 bmin[3];     // 0x34  PSP port: piece-space bounding box of vtx (set by operator=)
     f32 bmax[3];     // 0x40
-    u8 pad_4C[0x58 - 0x4C];
+    f32 levelScale;  // 0x4C  PSP port: 255 height levels over the box
+    u8 pad_50[0x58 - 0x50];
+    // PSP port: the height (piece space) as a level 0..255. Never decreasing, so ranges that touch still touch as levels
+    u32 heightLevel(f32 y) const {
+        const f32 level = (y - bmin[1]) * levelScale;
+        return level > 0.0f ? (level < 255.0f ? (u32) level : 255) : 0;
+    }
     // PSP port: 0 when segment a-b, grown by margin, cannot touch the box (conservative reject)
     int boxMayHit(const Vec* a, const Vec* b, f32 margin) const {
         const f32* pa = &a->x;

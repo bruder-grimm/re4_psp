@@ -1781,7 +1781,7 @@ static void em2b_R1_DashAtk(cEm2b* em)
             b.z = 3000.0f;
             PSMTXMultVec(em->mat, &a, &a);
             PSMTXMultVec(em->mat, &b, &b);
-            if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+            if (SatMgr.lineBlocked(&a, &b, 0, 0)) {
                 em->r_no_2++;
             } else {
                 a.x = 1000.0f;
@@ -1792,7 +1792,7 @@ static void em2b_R1_DashAtk(cEm2b* em)
                 b.z = 3000.0f;
                 PSMTXMultVec(em->mat, &a, &a);
                 PSMTXMultVec(em->mat, &b, &b);
-                if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+                if (SatMgr.lineBlocked(&a, &b, 0, 0)) {
                     em->r_no_2++;
                 } else {
                     a.x = -1000.0f;
@@ -1803,7 +1803,7 @@ static void em2b_R1_DashAtk(cEm2b* em)
                     b.z = 3000.0f;
                     PSMTXMultVec(em->mat, &a, &a);
                     PSMTXMultVec(em->mat, &b, &b);
-                    if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+                    if (SatMgr.lineBlocked(&a, &b, 0, 0)) {
                         em->r_no_2++;
                     }
                 }

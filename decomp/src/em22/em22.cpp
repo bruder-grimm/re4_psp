@@ -860,7 +860,7 @@ static void em22_R1_Run(cEm22* em)
                 b = pPL->pos;
                 a.y += 500.0f;
                 b.y += 500.0f;
-                if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0) == 0 && em22ScreenInCk(em) && (u8) (Rnd() % 10) > 4 && (w->flags & 1)) {
+                if (SatMgr.lineBlocked(&a, &b, 0, 0) == 0 && em22ScreenInCk(em) && (u8) (Rnd() % 10) > 4 && (w->flags & 1)) {
                     em->setRno(1, 0xD, 0, 0);
                 } else {
                     em->setRno(1, 7, 0, 0);
@@ -1065,7 +1065,7 @@ static void em22_R1_Threat(cEm22* em)
             b = pPL->pos;
             a.y += 500.0f;
             b.y += 500.0f;
-            if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0) == 0) {
+            if (SatMgr.lineBlocked(&a, &b, 0, 0) == 0) {
                 em->setRno(1, 0xF, 0, 0);
             }
         } else if (em22PlRunCk2(em) && em->l_pl < 49000000.0f && w->plDeadWait == 0) {
@@ -1073,7 +1073,7 @@ static void em22_R1_Threat(cEm22* em)
             c = pPL->pos;
             a.y += 500.0f;
             c.y += 500.0f;
-            if (SatMgr.hitCheck(&a, &c, 0, 0, 0, 0) == 0) {
+            if (SatMgr.lineBlocked(&a, &c, 0, 0) == 0) {
                 em->setRno(1, 0xF, 0, 0);
             }
         }
@@ -1121,7 +1121,7 @@ static void em22_R1_SideStep(cEm22* em)
             b.z = 0.0f;
             PSMTXMultVec(em->mat, &a, &a);
             PSMTXMultVec(em->mat, &b, &b);
-            if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+            if (SatMgr.lineBlocked(&a, &b, 0, 0)) {
                 side = 0;
             }
         } else {
@@ -1133,7 +1133,7 @@ static void em22_R1_SideStep(cEm22* em)
             b.z = 0.0f;
             PSMTXMultVec(em->mat, &a, &a);
             PSMTXMultVec(em->mat, &b, &b);
-            if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+            if (SatMgr.lineBlocked(&a, &b, 0, 0)) {
                 side = 1;
             }
         }
@@ -1194,17 +1194,17 @@ static void em22_R1_br_JumpAtk(cEm22* em)
     b = pPL->pos;
     a.y += 1500.0f;
     b.y += 1500.0f;
-    if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+    if (SatMgr.lineBlocked(&a, &b, 0, 0)) {
         return;
     }
     a = em->pos;
     b = pPL->pos;
     a.y += 500.0f;
     b.y += 500.0f;
-    if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+    if (SatMgr.lineBlocked(&a, &b, 0, 0)) {
         return;
     }
-    if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+    if (EatMgr.lineBlocked(&a, &b, 0, 0)) {
         return;
     }
     PSMTXRotRad(m, 'y', GetXZAngle(&em->pos, &pPL->pos));
@@ -1217,7 +1217,7 @@ static void em22_R1_br_JumpAtk(cEm22* em)
     b.z = 500.0f;
     PSMTXMultVec(m, &a, &a);
     PSMTXMultVec(m, &b, &b);
-    if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+    if (EatMgr.lineBlocked(&a, &b, 0, 0)) {
         return;
     }
     a.x = 300.0f;
@@ -1228,7 +1228,7 @@ static void em22_R1_br_JumpAtk(cEm22* em)
     b.z = 500.0f;
     PSMTXMultVec(m, &a, &a);
     PSMTXMultVec(m, &b, &b);
-    if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+    if (EatMgr.lineBlocked(&a, &b, 0, 0)) {
         return;
     }
     em->setRno(1, 0xE, 0, 0);
@@ -2030,7 +2030,7 @@ void Em22RouteCk(cEm22* em)
     b.x = pPL->pos.x;
     b.y = pPL->pos.y + 500.0f;
     b.z = pPL->pos.z;
-    if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0) == 0) {
+    if (EatMgr.lineBlocked(&a, &b, 0, 0) == 0) {
         w->flags |= 1;
     }
     w->routePos = w->plRoutePos;
@@ -2281,7 +2281,7 @@ int em22GetCamType(cEm22* em)
     b.z = 136.0f;
     PSMTXMultVec(pPL->mat, &a, &a);
     PSMTXMultVec(pPL->mat, &b, &b);
-    if (EatMgr.hitCheck(&b, &a, 0, 0, 0, 0)) {
+    if (EatMgr.lineBlocked(&b, &a, 0, 0)) {
         return 1;
     }
     return 0;
@@ -2759,7 +2759,7 @@ void em22ParaAtkHitPosSet(cEm22* em)
     a.y = em->pos.y + 500.0f;
     b = a;
     PSVECAdd(&b, &d, &b);
-    if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0) == 0) {
+    if (SatMgr.lineBlocked(&a, &b, 0, 0) == 0) {
         b.y = SatMgr.getFloor(&b, 0, 600.0f, 100000.0f, 0);
         em->pos = b;
     }

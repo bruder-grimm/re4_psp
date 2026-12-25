@@ -69,9 +69,11 @@ void R315Init()
     SceSetItemEvent(4, 0x83, 1, 4, r315_DuraluminCaseOpen, r315_DuraluminCaseOpened, (void*) 0x14, 0);
     SceSetItemEvent(3, 0x82, 3, 3, r315_TanaOpen, r315_TanaOpened, (void*) 0x1F, 0);
     SceSetItemEvent(2, 0x84, 2, 2, r315_TanaOpen, r315_TanaOpened, (void*) 0x22, 0);
+#if !RE4_PSP   // not in the PS2's room file
     if (getRoomEtcDoor(6, &door, 1)) {
         door->LightInfo.SelectMask &= ~4;
     }
+#endif
 }
 
 // Per-frame room main: nothing.

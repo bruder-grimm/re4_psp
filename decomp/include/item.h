@@ -147,6 +147,7 @@ public:
     int arm(cItem* p);       // 0x8001F350: equip `p` (NULL: bare hands)
     // equipped weapon (this->xC), objWep: reloadable(x, 0) / reload(x, 0) / trigger(x)
     int reloadable();           // 0x8001F470
+    int isInfinite(cItem* p);   // the weapon never runs empty (PS2 capacity 0x8000)
     int reloadable(cItem* p, int flag);
     int reload();               // 0x8001F5B4
     int reload(cItem* p, int flag);
@@ -183,6 +184,9 @@ void itemInfo(ITEM_ID id, ITEM_INFO* info);
 // weapon item id -> its bullet item id (attr: cItem::x8 >> 13), charge count, max tune level per type
 u16 WeaponId2BulletId(ITEM_ID id, int bllt_type);
 u16 WeaponId2ChargeNum(ITEM_ID id, int level);
+// PS2: this capacity = never empty (Chicago Typewriter, fully tuned Mine Thrower): it reloads for show, shots cost nothing;
+// the displays show digit picture 13 three times.
+#define INFINITE_CHARGE 0x8000
 int WeaponId2MaxLevel(ITEM_ID id, int type);
 // weapon tune ratios at tune level `level` (examine: power x10 / speed, reload x100 percent)
 f32 getPowerRatio(ITEM_ID id, int level);

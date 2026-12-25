@@ -117,6 +117,9 @@ void R311Init()
     }
     SceExec(0x12, (TaskFunc) r311_checkAshleyKidnap, 0, 0, 2, 0);
     SceExec(0x12, (TaskFunc) r311_checkEmMoveCtrl, 0, 0, 2, 0);
+    // PSP port: only the PS2's version of this room starts these effects of its disc data
+    EstSet(0, -1, 0, 0, EFF_ROOM, 0x4, 0x901, ESP_CORE_KIND_NONE, 0, 0);
+    EstSet(0, -1, 0, 0, EFF_ROOM, 0x5, 0xA01, ESP_CORE_KIND_NONE, 0, 0);
 }
 
 // Per-frame room main: nothing.

@@ -263,7 +263,7 @@ void cDataUnit::setLoadToMram()
             checkMallocRelease();
             memcpy(m_fix_addr, m_addr, m_size);
             m_addr = m_fix_addr;
-            DCFlushRange(m_arg_addr, m_size);
+            DCFlushRange(m_fix_addr, m_size);
         }
         m_command = CMND_NONE;
         OSReport("DC:%s set MRAM_TO_MRAM\n", m_name);

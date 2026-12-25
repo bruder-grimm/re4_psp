@@ -1647,7 +1647,7 @@ cEm* cPlNeck::getTarget()
             d -= 100000.0f;
         }
         if (d < bestDist) {
-            if (SatMgr.hitCheck(from, to, 0, 0, 0, 0) == 0) {
+            if (SatMgr.lineBlocked(from, to, 0, 0) == 0) {
                 bestDist = d;
                 best = em;
             }

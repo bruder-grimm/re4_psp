@@ -70,6 +70,9 @@ static void r411_checkDoorUnlock()
     while (em.isActive() != 0) {
         SceSleep(1);
     }
+#ifdef RE4_PSP   // the PS2's (st4_0.rel 140D4)
+    em.setEm(205, -1, 1, 1, 1);
+#endif
     RsfClear(G_ROOM_ID, 3);
     SceAtSetEnable(0xF, 0);
     if (getRoomEtcDoor(1, &door, 1)) {

@@ -222,11 +222,12 @@ int cEmMgr::arrayAlloc(u32 workNum)
 u32 em_far_phase;   // PSP port (frame plan A2): flips each frame; em10.cpp staggers far Ganados' collision by it
 u32 em_far_half, em_far_all;   // em10.cpp: Ganado collision passes skipped / run, logged every 120 frames
 extern "C" void glue_log(const char*, ...);
+extern "C" int glue_stats;   // port/glue/glue.h
 
 void cEmMgr::move()
 {
     if (++em_far_phase % 120 == 0) {
-        glue_log("em: far half %u of %u Ganado collision passes\n", em_far_half, em_far_all);
+        if (glue_stats) glue_log("em: far half %u of %u Ganado collision passes\n", em_far_half, em_far_all);
         em_far_half = em_far_all = 0;
     }
     EmCapMove();   // PSP port (E1): Ganado cap and combat counters (em_set.cpp)

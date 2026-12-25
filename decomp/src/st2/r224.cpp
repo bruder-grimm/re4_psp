@@ -167,6 +167,9 @@ void R224Init()
         obj->pos.y = 4700.0f;
         SceAtDataSet_exec(9, SCE_LEVEL10, 0, (TaskFunc) r224_em_set, 0, 1);
     }
+    // PSP port: only the PS2's r224 has these (st2_3.rel R224Init): the lava's glow is an effect of its disc data
+    EstSet(0, -1, 0, 0, EFF_ROOM, 0x29, 0x801, ESP_CORE_KIND_NONE, 0, 0);
+    EstSet(0, -1, 0, 0, EFF_ROOM, 0x2A, 0x901, ESP_CORE_KIND_NONE, 0, 0);
 }
 
 // Per frame: while Room_flg[0] 0x20000000 (standing at the cart) show action button 0x1B; pressing it

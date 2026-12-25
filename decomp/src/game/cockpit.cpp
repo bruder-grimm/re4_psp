@@ -119,7 +119,8 @@ void LifeMeter::roomInit()
     for (int id = 0x43; id <= 0x45; id++) {
         ID_UNIT* name = IdSys.unitPtr(id, IDC_LIFE_METER);
         name->be_flag &= ~8;
-        if (pG->pl_type == id - 0x40) {
+        // the PS2's order (SLUS_211.34 3B6A90): 0x43 Krauser, 0x44 Wesker, 0x45 HUNK
+        if (pG->pl_type == (id == 0x45 ? 3 : id - 0x3F)) {
             name->be_flag |= 8;
         }
     }
@@ -585,6 +586,9 @@ void BulletInfo::move()
     for (i = 0; i < 3; i++) {
         digit[i] = num % 10;
         num /= 10;
+    }
+    if (im->isInfinite(im->weapon())) {   // PS2 0x1AF598: picture 13 in all three places
+        digit[0] = digit[1] = digit[2] = 13;
     }
     empty = IdSys.unitPtr(0x3F, IDC_LIFE_METER);
     empty->be_flag &= ~8;

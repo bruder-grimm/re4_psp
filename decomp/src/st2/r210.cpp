@@ -1,3 +1,4 @@
+#include "esp.h"
 #include "types.h"
 #include "main_mem.h"
 #include "st_room.h"
@@ -137,6 +138,10 @@ void R210Init()
     SceAtDataSet_exec(6, SCE_LEVEL10, 0, (TaskFunc) r222_dai_ret, 0, 1);
     SceAtDataSet_exec(7, SCE_LEVEL10, 0, (TaskFunc) r222_dai_set, 0, 1);
     SceAtDataSet_exec(8, SCE_LEVEL10, 0, (TaskFunc) r222_dai_set, 0, 1);
+    // PSP port: only the PS2's version of this room starts these effects of its disc data
+    EstSet(0, -1, 0, 0, EFF_ROOM, 0x0, 0xC01, ESP_CORE_KIND_NONE, 0, 0);
+    EstSet(0, -1, 0, 0, EFF_ROOM, 0x1, 0x901, ESP_CORE_KIND_NONE, 0, 0);
+    EstSet(0, -1, 0, 0, EFF_ROOM, 0x2, 0xA01, ESP_CORE_KIND_NONE, 0, 0);
 }
 
 // Per frame: once Leon is past z -20000 (on the lift side) Ashley stops following (Scenario_flg[0] 0x80).

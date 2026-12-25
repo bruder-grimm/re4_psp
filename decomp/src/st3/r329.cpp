@@ -19,6 +19,8 @@
 #include "esp.h"
 #include "snd.h"
 #include "fade.h"
+#include "etc_model.h"
+#include "emdoor.h"
 
 // Room 3-29 (D:/Bio4/Prog/r329.cpp): the s00 event (Leon and Ashley reunited) and the room state it
 // leaves behind.
@@ -75,6 +77,12 @@ void R329Init()
         EstSet(0, -1, 0, 0, EFF_ROOM, 3, 1, ESP_CORE_KIND_NONE, 0, 0);
         EstSet(0, -1, 0, 0, EFF_ROOM, 4, 1, ESP_CORE_KIND_NONE, 0, 0);
     }
+#ifdef RE4_PSP   // as the PS2's
+    cEmDoor* door[2];
+    if (getRoomEtcDoor(0, &door[0], 1) && getRoomEtcDoor(1, &door[1], 1)) {
+        door[0]->setDoor(door[1]);   // the two halves of a double door
+    }
+#endif
 }
 
 // Per-frame room main: nothing.

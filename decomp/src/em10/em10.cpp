@@ -311,7 +311,7 @@ int em10SearchParasite(cEm10* em);
         b = pPL->pos;                                                                             \
         a.y += 1500.0f;                                                                            \
         b.y += 1500.0f;                                                                            \
-        hit = EatMgr.hitCheck(&a, &b, 0, 0, 0, 0x4000);                                            \
+        hit = EatMgr.lineBlocked(&a, &b, 0, 0x4000);                                            \
         if (hit) {                                                                                 \
             return 0;                                                                              \
         }                                                                                          \
@@ -486,6 +486,8 @@ int em10GatlingHitCk(cEm10* em);
 
 
 #define EM10_WINDOW(w) ((w)->pWindow)
+// PS2: Characters 6 and 7 (r11c, r11d, r208, r21a, Mercenaries' r402) hunt like 2; 6 also never stops running.
+#define EM10_HUNTER(em) ((em)->Character == 2 || (em)->Character == 6 || (em)->Character == 7)
 
 
 Em10Func Em10SetFunc = 0;
@@ -1033,7 +1035,7 @@ void em10DmCk(cEm10* em)
         }
         break;
     }
-    if (em->Character == 0 || em->Character == 2) {
+    if (em->Character == 0 || EM10_HUNTER(em)) {
         w->Pl_in_ck = 1;
     }
     if (w->Wep_type == 9) {
@@ -2555,9 +2557,17 @@ void cEm10::move()
         em10NeckMove(this);
         em10WaistMove(this);
         em10SlopeMove(this);
-        partsWorldCalc();
-        em10ScaleCompress(this);
-        em10BombNeckMove(this);
+        // PSP port: off screen (no pose this frame, motion.cpp) and more than 4 m from Leon every second frame only: the
+        // parts still follow the root (PartsWorldPosCalc below)
+        int unseen = (Motion.Mot_flag & 0x00100000) && l_pl > 4000.0f * 4000.0f && !checkStatus(EM_STATUS_ATTACKING) && !Fix_parts;
+        // staggered by the place in the pool, so that half of them rest in each frame (id is the same for all of a kind)
+        u32 place = (u32) ((u8*) this - (u8*) EmMgr.pArray) / EmMgr.size;
+        int rest = !(re4_r2off & 0x1000000) && ((em_far_phase + place) & 1);
+        if (!(unseen && rest)) {
+            partsWorldCalc();
+            em10ScaleCompress(this);
+            em10BombNeckMove(this);
+        }
         partsFixAdjust();
         PartsWorldPosCalc(this);
         if (!(w->Be_flg & 0x400000)) {
@@ -2573,11 +2583,15 @@ void cEm10::move()
             if ((Motion.Seq_old.Free & 0x40) || (w->Be_flg & 0x11000)) {
                 atari.m_flag &= ~0x100;
             }
-            // PSP port (frame plan A2): a Ganado beyond 12 m that is not attacking, on the ground and
-            // in no special move runs its body push (EmAtCheck) and the SAT wall / floor check every other frame, staggered
-            // by id (both ~30 % of EmMgr.move on the device). r2off 0x1000000: every frame (old).
-            int half = !(re4_r2off & 0x1000000) && l_pl > 12000.0f * 12000.0f && !checkStatus(EM_STATUS_ATTACKING) &&
-                       !(atFlags & 0x10) && !(w->Be_flg & 0x80000) && ((em_far_phase + id) & 1);
+            // PSP port (frame plan A2): a Ganado beyond 12 m (4 m off screen) that is not attacking, on the ground and
+            // in no special move runs its body push (EmAtCheck) and the SAT wall / floor check every other frame (rest,
+            // above; both ~30 % of EmMgr.move on the device). r2off 0x1000000: every frame (old).
+            // Never while a wall holds it (HoseiCnt): the skipped frame counted the counter down again, so it never got to the 4..11
+            // frames that start climbing, windows, ladders, doors and jumps (testers: hordes stood still, r104's hill)
+            int may = w->HoseiCnt == 0 && (unseen || l_pl > 12000.0f * 12000.0f) && !checkStatus(EM_STATUS_ATTACKING) &&
+                      !(atFlags & 0x10) && !(w->Be_flg & 0x80000);
+            int half = rest && may;
+            Vec free = pos;
             em_far_all++;
             em_far_half += half;
             if (!half) {
@@ -2591,6 +2605,9 @@ void cEm10::move()
             }
             atari.m_flag = atFlags;
             moved = VEC_DISTXZ(&pos, &pos_old);
+            if (may && !rest && VEC_DISTXZ(&pos, &free) > dist * 0.5f) {
+                moved = 0.0f;   // after a skipped frame it stands in the wall: the push back out is as long as a step, not a way made
+            }
             if (moved < dist * 0.5f) {
                 w->HoseiCnt++;
             } else {
@@ -2779,6 +2796,25 @@ void cEm10::move()
     }
 }
 
+// PSP port: planning a way costs up to 2 ms. The original's frame of eight came from the enemy's number, so that several
+// could share one: this is the frame with the fewest.
+static u8 em10FreeRouteSlot(cEm10* em)
+{
+    u8 used[8] = {0};
+    for (cEm* e = EmMgr.getActiveWork(); e; e = EmMgr.getNext(e)) {
+        if (e != em && e->isAlive() && e->id >= 0x10 && e->id <= 0x20 && e->r_no_0 != 0 && e->hp > 0) {
+            used[EM10_WK(e)->Route_slot & 7]++;
+        }
+    }
+    u8 best = em->emset_no & 7;
+    for (int i = 0; i < 8; i++) {
+        if (used[i] < used[best]) {
+            best = i;
+        }
+    }
+    return best;
+}
+
 // Initial routine from the enemy set number (cEm::x38D) and the work defaults.
 void em10InitRtnSet(cEm10* em)
 {
@@ -2800,6 +2836,7 @@ void em10InitRtnSet(cEm10* em)
         break;
     }
     w->Route_type = em->emset_no % 7;
+    w->Route_slot = em10FreeRouteSlot(em);
     if (em->Guard_r <= 0.0f) {
         em->Guard_r = 20000.0f;
     }
@@ -6266,7 +6303,7 @@ static void em10_R1_Pickup(cEm10* em)
                 em->setRno(1, 0xE, 0, 0);
                 break;
             }
-            if (w->pWeapon && w->Wep_type == 9 && w->Fire_timer == 0 && (w->L_pl_route < 15000.0f || em->Character == 2) && (w->Be_flg & 1)) {
+            if (w->pWeapon && w->Wep_type == 9 && w->Fire_timer == 0 && (w->L_pl_route < 15000.0f || EM10_HUNTER(em)) && (w->Be_flg & 1)) {
                 if (em->flag & 0x10000) {
                     em->setRno(1, 0xF, 0, 0);
                     break;
@@ -6615,7 +6652,9 @@ static void em10_R1_Dash(cEm10* em)
     }
     switch (em->r_no_2) {
     case 0:
-        em->flag &= ~0x80;
+        if (em->Character != 6) {
+            em->flag &= ~0x80;
+        }
         em10SetDashMotion(em);
         w->Timer = (u8) (Rnd() % 3) + 5;
         if (w->Ganado) {
@@ -7544,7 +7583,7 @@ static void em10_R1_Stay(cEm10* em)
                 if (em10AtkRtnCk(em, 0)) {
                     break;
                 }
-                if (em->Character == 0 || em->Character == 2) {
+                if (em->Character == 0 || EM10_HUNTER(em)) {
                     if (em10StayCk(em)) {
                         if (em->r_no_0 == 1 && em->r_no_1 == 0x1B) {
                             em->r_no_2 = one;
@@ -7683,14 +7722,14 @@ static void em10_R1_Guard(cEm10* em)
             a.z = -1000.0f;
             PSMTXMultVec(em->mat, &a, &a);
             PSMTXMultVec(em->mat, &b, &b);
-            if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0) == 0) {
+            if (SatMgr.lineBlocked(&a, &b, 0, 0) == 0) {
                 mode = 2;
             } else {
                 a.x = 0.0f;
                 a.y = 250.0f;
                 a.z = 1000.0f;
                 PSMTXMultVec(em->mat, &b, &b);
-                if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0) == 0) {
+                if (SatMgr.lineBlocked(&a, &b, 0, 0) == 0) {
                     mode = 3;
                 }
             }
@@ -7761,7 +7800,11 @@ static void em10_R1_DownWakeWait(cEm10* em)
 
     switch (em->r_no_2) {
     case 0:
-        w->WakeTimer = Rnd() % 60 + 60;
+        if (em->Character >= 6 && em->Character <= 8) {
+            w->WakeTimer = 0;
+        } else {
+            w->WakeTimer = Rnd() % 60 + 60;
+        }
         em->r_no_2++;
     case 1:
         w->Be_flg |= 0x10;
@@ -9596,7 +9639,7 @@ static void em10_R1_ShotGatling(cEm10* em)
                 em->r_no_2 = 6;
                 break;
             }
-            if (EatMgr.hitCheck(&em->getPartsPtr(10)->world, &tgt, 0, 0, 0, 0x404000)) {
+            if (EatMgr.lineBlocked(&em->getPartsPtr(10)->world, &tgt, 0, 0x404000)) {
                 em->r_no_2 = 6;
                 break;
             }
@@ -11209,7 +11252,7 @@ static void em10_R1_ClawCriAtk(cEm10* em)
         b.z = 2800.0f;
         PSMTXMultVec(em->mat, &a, &a);
         PSMTXMultVec(em->mat, &b, &b);
-        if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+        if (EatMgr.lineBlocked(&a, &b, 0, 0)) {
             em->r_no_2 = 4;
             break;
         }
@@ -12753,7 +12796,7 @@ static void em10_R1_Bombhold(cEm10* em)
         em->dmg.set(0, 0);
         w->Timer = 0xF;
         if (w->Fire_timer) {
-            w->Fire_timer = 0x78;
+            w->Fire_timer = 150;   // PS2 em10.rel 0x23CCC (GameCube 120)
         }
         SndCall(8, 0x85, &em->pos, em->id, 0, em);
         w->TmpU32 = SndCall(8, 0x85, &em->pos, em->id, 0, em);
@@ -15272,7 +15315,7 @@ static void em10_R1_Dm_Ladder(cEm10* em)
         b.z = -1500.0f;
         PSMTXMultVec(em->mat, &a, &a);
         PSMTXMultVec(em->mat, &b, &b);
-        if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+        if (SatMgr.lineBlocked(&a, &b, 0, 0)) {
             flag = 1;
         }
         a.x = 0.0f;
@@ -15283,7 +15326,7 @@ static void em10_R1_Dm_Ladder(cEm10* em)
         b.z = -1500.0f;
         PSMTXMultVec(em->mat, &a, &a);
         PSMTXMultVec(em->mat, &b, &b);
-        if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+        if (SatMgr.lineBlocked(&a, &b, 0, 0)) {
             flag = 0x41;
         }
         MotionSetCore(em, &em->Motion, PL_ARC_PTR(em->subArc, 0xCC), PL_ARC_PTR(em->subArc, 0xCD), 3, flag, 0);
@@ -16453,7 +16496,7 @@ static void em10_R1_Die_Bomb(cEm10* em)
     c.x = pPL->pos.x;                                                                              \
     c.y = pPL->pos.y + 1500.0f;                                                                    \
     c.z = pPL->pos.z;                                                                              \
-    if (!EatMgr.hitCheck(&b, &c, 0, 0, 0, 0x4000)) {                                               \
+    if (!EatMgr.lineBlocked(&b, &c, 0, 0x4000)) {                                               \
         w->Be_flg |= 1;                                                                             \
     }
 
@@ -16482,7 +16525,7 @@ void em10RouteCk(cEm10* em)
     if (em->type == 0xA || em->type == 0xD) {
         w->Be_flg |= 4;
     }
-    if (em->r_no_0 != 0 && !(w->Be_flg & 4) && (pG->Frame_cnt & 7) != (em->emset_no & 7)) {
+    if (em->r_no_0 != 0 && !(w->Be_flg & 4) && (pG->Frame_cnt & 7) != w->Route_slot) {
         em10RouteTargetSet(em);
         EM10_ROUTE_LOCKON();
         return;
@@ -16672,7 +16715,7 @@ void em10RouteCk(cEm10* em)
         c.x = pSUB->pos.x;
         c.y = pSUB->pos.y + 1500.0f;
         c.z = pSUB->pos.z;
-        if (!EatMgr.hitCheck(&b, &c, 0, 0, 0, 0)) {
+        if (!EatMgr.lineBlocked(&b, &c, 0, 0)) {
             w->Be_flg |= 2;
         }
     } else {
@@ -16736,7 +16779,7 @@ void em10RouteCk(cEm10* em)
         }
         p = em->pos;
         p.y += 500.0f;
-        if (SatMgr.hitCheck(&p, &w->Route_target, 0, 0, 0, 0) == 0) {
+        if (SatMgr.lineBlocked(&p, &w->Route_target, 0, 0) == 0) {
             w->R11c_in_ck = 0;
         }
     }
@@ -16751,7 +16794,7 @@ void em10RouteCk(cEm10* em)
         }
         p = em->pos;
         p.y += 500.0f;
-        if (SatMgr.hitCheck(&p, &w->Route_target, 0, 0, 0, 0) == 0) {
+        if (SatMgr.lineBlocked(&p, &w->Route_target, 0, 0) == 0) {
             w->R11c_in_ck2 = 0;
         }
     }
@@ -17321,7 +17364,7 @@ int em10CatchCk(cEm10* em)
     b = pPL->pos;
     a.y += 500.0f;
     b.y += 500.0f;
-    if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+    if (EatMgr.lineBlocked(&a, &b, 0, 0)) {
         return 0;
     }
     PSMTXRotRad(m, 'y', GetXZAngle(&em->pos, &pPL->pos));
@@ -17334,7 +17377,7 @@ int em10CatchCk(cEm10* em)
     b.z = 500.0f;
     PSMTXMultVec(m, &a, &a);
     PSMTXMultVec(m, &b, &b);
-    if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+    if (EatMgr.lineBlocked(&a, &b, 0, 0)) {
         return 0;
     }
     a.x = 300.0f;
@@ -17345,7 +17388,7 @@ int em10CatchCk(cEm10* em)
     b.z = 500.0f;
     PSMTXMultVec(m, &a, &a);
     PSMTXMultVec(m, &b, &b);
-    if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+    if (EatMgr.lineBlocked(&a, &b, 0, 0)) {
         return 0;
     }
     pPL->dmg.set(0, 2);
@@ -17418,10 +17461,10 @@ int em10CatchSubCk(cEm10* em)
     b = pSUB->pos;
     a.y += 500.0f;
     b.y += 500.0f;
-    if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+    if (SatMgr.lineBlocked(&a, &b, 0, 0)) {
         return 0;
     }
-    if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+    if (EatMgr.lineBlocked(&a, &b, 0, 0)) {
         return 0;
     }
     PSMTXRotRad(m, 'y', GetXZAngle(&em->pos, &pPL->pos));
@@ -17434,7 +17477,7 @@ int em10CatchSubCk(cEm10* em)
     b.z = 500.0f;
     PSMTXMultVec(m, &a, &a);
     PSMTXMultVec(m, &b, &b);
-    if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+    if (EatMgr.lineBlocked(&a, &b, 0, 0)) {
         return 0;
     }
     a.x = 300.0f;
@@ -17445,7 +17488,7 @@ int em10CatchSubCk(cEm10* em)
     b.z = 500.0f;
     PSMTXMultVec(m, &a, &a);
     PSMTXMultVec(m, &b, &b);
-    if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+    if (EatMgr.lineBlocked(&a, &b, 0, 0)) {
         return 0;
     }
     if (pSUB->id == 4) {
@@ -19072,7 +19115,7 @@ int em10ClimbOverCk2(cEm10* em)
     e2.z = 800.0f;
     PSMTXMultVec(m, &e1, &e1);
     PSMTXMultVec(m, &e2, &e2);
-    if (SatMgr.hitCheck(&e1, &e2, 0, 0, 0, 0x20)) {
+    if (SatMgr.lineBlocked(&e1, &e2, 0, 0x20)) {
         side = 1;
     }
     e1.x = -300.0f;
@@ -19083,7 +19126,7 @@ int em10ClimbOverCk2(cEm10* em)
     e2.z = 800.0f;
     PSMTXMultVec(m, &e1, &e1);
     PSMTXMultVec(m, &e2, &e2);
-    if (SatMgr.hitCheck(&e1, &e2, 0, 0, 0, 0x20)) {
+    if (SatMgr.lineBlocked(&e1, &e2, 0, 0x20)) {
         side |= 2;
     }
     if (side == 3) {
@@ -19570,7 +19613,7 @@ int em10RackBreakCk(cEm10* em)
         a = em->pos;
         b = e->pos;
         b.y = a.y = em->pos.y + 1500.0f;
-        if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+        if (SatMgr.lineBlocked(&a, &b, 0, 0)) {
             continue;
         }
         {
@@ -20183,7 +20226,7 @@ int em10ParasiteAtkCk(cEm10* em)
         b = pPL->pos;
         a.y += 1500.0f;
         b.y += 1500.0f;
-        if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+        if (EatMgr.lineBlocked(&a, &b, 0, 0)) {
             return 0;
         }
     } else {
@@ -20203,7 +20246,7 @@ int em10ParasiteAtkCk(cEm10* em)
         c = pSUB->pos;
         a.y += 1500.0f;
         c.y += 1500.0f;
-        if (EatMgr.hitCheck(&a, &c, 0, 0, 0, 0x4000)) {
+        if (EatMgr.lineBlocked(&a, &c, 0, 0x4000)) {
             return 0;
         }
     }
@@ -20345,7 +20388,7 @@ int em10ShotGatlingCk(cEm10* em)
     }
     pos = pPL->pos;
     pos.y += 1200.0f;
-    hit = EatMgr.hitCheck(&em->getPartsPtr(10)->world, &pos, 0, 0, 0, 0x404000);
+    hit = EatMgr.lineBlocked(&em->getPartsPtr(10)->world, &pos, 0, 0x404000);
     if (hit) {
         return 0;
     }
@@ -20599,7 +20642,7 @@ int em10AxeAtkCk(cEm10* em)
         b = pSUB->pos;
         a.y += 1500.0f;
         b.y += 1500.0f;
-        if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0x4000)) {
+        if (EatMgr.lineBlocked(&a, &b, 0, 0x4000)) {
             return 0;
         }
     } else {
@@ -20633,7 +20676,7 @@ int em10AxeAtkCk(cEm10* em)
         c = pPL->pos;
         a.y += 1500.0f;
         c.y += 1500.0f;
-        if (EatMgr.hitCheck(&a, &c, 0, 0, 0, 0x4000)) {
+        if (EatMgr.lineBlocked(&a, &c, 0, 0x4000)) {
             return 0;
         }
     }
@@ -20715,7 +20758,7 @@ int em10ShieldAtkCk(cEm10* em)
         b = pSUB->pos;
         a.y += 1500.0f;
         b.y += 1500.0f;
-        if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0x4000)) {
+        if (EatMgr.lineBlocked(&a, &b, 0, 0x4000)) {
             return 0;
         }
     } else {
@@ -20745,7 +20788,7 @@ int em10ShieldAtkCk(cEm10* em)
         c = pPL->pos;
         a.y += 1500.0f;
         c.y += 1500.0f;
-        if (EatMgr.hitCheck(&a, &c, 0, 0, 0, 0x4000)) {
+        if (EatMgr.lineBlocked(&a, &c, 0, 0x4000)) {
             return 0;
         }
     }
@@ -20885,7 +20928,7 @@ int em10ClawCriAtkCk(cEm10* em)
     b = pPL->pos;
     a.y += 1500.0f;
     b.y += 1500.0f;
-    if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+    if (SatMgr.lineBlocked(&a, &b, 0, 0)) {
         return 0;
     }
     if (em->l_pl > 25000000.0f) {
@@ -21000,7 +21043,7 @@ int em10CsawAtkCk(cEm10* em)
         c = pSUB->pos;
         a.y += 1500.0f;
         c.y += 1500.0f;
-        if (EatMgr.hitCheck(&a, &c, 0, 0, 0, 0)) {
+        if (EatMgr.lineBlocked(&a, &c, 0, 0)) {
             return 0;
         }
         em->setRno(1, 0x2F, 0, 0);
@@ -21822,7 +21865,7 @@ int em10BackCk(cEm10* em)
             return 1;
         }
     } else if (em->l_pl > 4000000.0f) {
-        if (em->Character == 2) {
+        if (EM10_HUNTER(em)) {
             return 0;
         }
         if (em->r_no_0 == 1 && em->r_no_1 == 0x1B) {
@@ -22998,7 +23041,7 @@ int em10StayCk(cEm10* em)
     if (n <= 3) {
         return 0;
     }
-    if (em->Character == 2) {
+    if (EM10_HUNTER(em)) {
         if (pG->Game_level <= 3) {
             if (w->L_pl_route > 6000.0f) {
                 return 0;
@@ -23071,7 +23114,7 @@ int em10GoSubStayCk(cEm10* em)
         return 0;
     }
     d = w->L_sub_route;
-    if (em->Character == 2) {
+    if (EM10_HUNTER(em)) {
         if (pG->Game_level <= 3) {
             if (d > 6000.0f) {
                 return 0;
@@ -24143,12 +24186,12 @@ void em10ActEvtSetKick(cEm10* em)
         return;
     }
     EM10_KICK_LINE(a, b, em);
-    if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+    if (SatMgr.lineBlocked(&a, &b, 0, 0)) {
         return;
     }
     if (pG->pl_type == 3) {
         EM10_KICK_LINE(a, b, em);
-        if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+        if (EatMgr.lineBlocked(&a, &b, 0, 0)) {
             return;
         }
     }
@@ -24449,7 +24492,7 @@ void em10ActEvtSetFS(cEm10* em)
     b = pPL->pos;
     a.y += 1500.0f;
     b.y += 1500.0f;
-    if (SatMgr.hitCheck(&a, &b, 0, 0, 0, 0)) {
+    if (SatMgr.lineBlocked(&a, &b, 0, 0)) {
         return;
     }
     a = em->pos;
@@ -25318,6 +25361,9 @@ void cEm10::setReset()
     cParts* p;
     cModelInfo* info;
 
+    if (Character == 6 || Character == 7) {
+        flag |= 0x80;
+    }
     invisible_factor = 1.0f;
     be_flag = (be_flag | 2) & ~0x10000;
     atari.m_flag |= 0x300;
@@ -26646,7 +26692,7 @@ int em10ThrowScaCk(cEm10* em)
         PSVECScale(&d, &d, 5000.0f);
         PSVECAdd(&a, &d, &b);
     }
-    return EatMgr.hitCheck(&a, &b, 0, 0, 0, 0x404000) == 0;
+    return EatMgr.lineBlocked(&a, &b, 0, 0x404000) == 0;
 }
 
 // Are the two lanes 300 units left / right of the Ganado, 5000 ahead at 2000 height, free of walls
@@ -26664,7 +26710,7 @@ int em10BombThrowScaCk(cEm10* em)
     b.z = 5000.0f;
     PSMTXMultVec(em->mat, &a, &a);
     PSMTXMultVec(em->mat, &b, &b);
-    if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0x404000)) {
+    if (EatMgr.lineBlocked(&a, &b, 0, 0x404000)) {
         return 0;
     }
     a.x = -300.0f;
@@ -26675,7 +26721,7 @@ int em10BombThrowScaCk(cEm10* em)
     b.z = 5000.0f;
     PSMTXMultVec(em->mat, &a, &a);
     PSMTXMultVec(em->mat, &b, &b);
-    return EatMgr.hitCheck(&a, &b, 0, 0, 0, 0x404000) == 0;
+    return EatMgr.lineBlocked(&a, &b, 0, 0x404000) == 0;
 }
 
 // Attack cooldown by rank (30 / 45 / 75 frames for rank > 3 / <= 3 / <= 1) into Atk_wait; `set`
@@ -26713,7 +26759,7 @@ int em10IgnitionCk(cEm10* em)
             return 1;
         }
         if (w->pWeapon && w->Wep_type == 9 && w->Fire_timer == 0) {
-            if (w->L_pl_route < 15000.0f || em->Character == 2) {
+            if (w->L_pl_route < 15000.0f || EM10_HUNTER(em)) {
                 if (w->Be_flg & 1) {
                     if (em->flag & 0x10000) {
                         em->setRno(1, 0xF, 0, 0);

@@ -105,6 +105,22 @@ static inline void r101_emDeadClear(int no)
     }
 }
 
+#ifdef RE4_PSP
+// The PS2's area 15 (st1_1.rel 5CA8, not in the GameCube code): three more in the village siege while fewer than 7 live.
+static void r101_reinforce()
+{
+    if (!RsfCheck(G_ROOM_ID, 6) || RsfCheck(G_ROOM_ID, 7) || RsfCheck(G_ROOM_ID, 8) || SceCountEmAlive(0x10, 0x20) >= 7) {
+        return;
+    }
+    RsfSet(G_ROOM_ID, 11);
+    SceAtSetEnable(15, 0);
+    setEm(34, -1, 1, 1, 1);
+    setEm(35, -1, 1, 1, 1);
+    setEm(36, -1, 1, 1, 1);
+    r101_work->emNum += 3;
+}
+#endif
+
 // Room init (the village, chapter 1-1). Before the bell (Room_flg bit 7) it sets up the pre-fight
 // watchers, events and the tower siege, after the bell the post-fight layout. The first visit
 // (Scenario_flg[0] 0x2000) adds the typewriter and save.
@@ -179,6 +195,11 @@ void R101Init()
         SndCall(6, 0x58, &pos, 0, 0, 0);
     }
     if (RsfCheck(G_ROOM_ID, 7) == 0) {
+#ifdef RE4_PSP
+        if (RsfCheck(G_ROOM_ID, 11) == 0) {
+            SceAtDataSet_exec(15, SCE_LEVEL10, 0, (TaskFunc) r101_reinforce, 0, 1);
+        }
+#endif
         if (RsfCheck(G_ROOM_ID, 6) == 0) {
             SceExec(0x12, (TaskFunc) r101_checkFindPlayer, 0, 0, SCE_PRIO_DEF_2, 0);
             SceAtDataSet_exec(0x13, SCE_LEVEL10, 0, (TaskFunc) r101_callGanadoVoice, 0, 1);
@@ -249,6 +270,7 @@ void R101Init()
         SceExec(0x12, (TaskFunc) r101_checkDoor102KeyUse, 0, 0, SCE_PRIO_DEF_2, 0);
     }
     SceAtSetEnable(0xA3, 1);
+#if !RE4_PSP   // not in the PS2's room file: its lights are made for the item group (0x20); in group 8 the poster was black
     {
         cModel* m = SceAtItemModelPtr(0xA3);
 
@@ -256,11 +278,27 @@ void R101Init()
             m->LightInfo.EnableMask = (m->LightInfo.EnableMask & ~0x20) | 8;
         }
     }
+#endif
 }
 
 // Per-frame room main: nothing.
 void R101Main()
 {
+#ifdef RE4_PSP   // as the PS2's
+    int cam = CamCtrl.CurrentCameraNo();
+    static const u8 grp[] = {30};
+    SmdHideSw(0, cam == 24 || cam == 26, grp, sizeof(grp));
+    if (!RsfCheck(G_ROOM_ID, 7)) {   // two more while fewer than 9 live, once the player has been in the flag area (st1_1.rel 3B0C)
+        for (int i = 0; i < 2; i++) {
+            if (!RsfCheck(G_ROOM_ID, 12 + i) && (pG->Room_flg[2] & 0x80000000) && SceCountEmAlive(0x10, 0x20) < 9) {
+                RsfSet(G_ROOM_ID, 12 + i);
+                EmListSetAlive(27 - i, 0);
+                setEm(27 - i, -1, 1, 1, 1);
+                r101_work->emNum += 1;
+            }
+        }
+    }
+#endif
 }
 
 // Ganados throw a flame bottle every 150 frames while the player stays on the tower.
@@ -320,19 +358,31 @@ static void r101_checkEmNum()
     int alive;
 
     SceSleep(10);
+#ifdef RE4_PSP
+    r101_work->emNum += SceCountEmAlive(0x10, 0x20);
+#else
     r101_work->emNum = SceCountEmAlive(0x10, 0x20);
+#endif
     for (;;) {
         SceSleep(1);
         if (pG->Room_flg[0] & 0x10000000) {
             continue;
         }
         alive = SceCountEmAlive(0x10, 0x20);
+#ifdef RE4_PSP   // the PS2's waves come when fewer than 5 are left
+        if (RsfCheck(G_ROOM_ID, 3) == 0 && alive < 5) {
+#else
         if (RsfCheck(G_ROOM_ID, 3) == 0 && r101_work->emNum - alive > 4) {
+#endif
             RsfSet(G_ROOM_ID, 3);
             SceExec(0x12, (TaskFunc) r101_checkEmReset, 0, 0, SCE_PRIO_DEF_2, 0);
             continue;
         }
+#ifdef RE4_PSP
+        if (RsfCheck(G_ROOM_ID, 15) && RsfCheck(G_ROOM_ID, 2) == 0 && alive < 5) {
+#else
         if (RsfCheck(G_ROOM_ID, 2) == 0 && r101_work->emNum - alive > 9) {
+#endif
             RsfSet(G_ROOM_ID, 2);
             SceExec(0x12, (TaskFunc) r101_checkEmReset2, 0, 0, SCE_PRIO_DEF_2, 0);
             continue;
@@ -661,13 +711,17 @@ static void r101_Event20()
     r101_work->evt21->setCommand(CMND_DEL_DATA, 0, 0);
     setEm(0x3C, -1, 1, 1, 1);
     setEm(0x3D, -1, 1, 1, 1);
+#if !RE4_PSP   // not in the PS2's
     setEm(0x3E, -1, 1, 1, 1);
+#endif
     setEm(0x3F, -1, 1, 1, 1);
     setEm(0x40, -1, 1, 1, 1);
     setEm(0x41, -1, 1, 1, 1);
     setEm(0x42, -1, 1, 1, 1);
     setEm(0x43, -1, 1, 1, 1);
+#if !RE4_PSP   // not in the PS2's
     setEm(0x44, -1, 1, 1, 1);
+#endif
     setEm(0x45, -1, 1, 1, 1);
     setEm(0x46, -1, 1, 1, 1);
     r101_work->emNum = diff + SceCountEmAlive(0x10, 0x20);
@@ -717,13 +771,21 @@ static void r101_Event20()
 static void r101_checkEmReset2()
 {
     RsfSet(G_ROOM_ID, 2);
+#ifdef RE4_PSP
+    if (SceAtHitCheck(0x1A) == 1 || SceAtHitCheck(0x17) == 1) {
+#else
     if (SceAtHitCheck(0x1A) == 1) {
+#endif
         if (RsfCheck(G_ROOM_ID, 0) == 0) {
             setEm(0x28, -1, 1, 1, 1);
             setEm(0x29, -1, 1, 1, 1);
             setEm(0x2A, -1, 1, 1, 1);
             setEm(0x2B, -1, 1, 1, 1);
+#ifdef RE4_PSP   // as the PS2's
+            setEm(0x32, -1, 1, 1, 1);
+#else
             setEm(0x2C, -1, 1, 1, 1);
+#endif
         } else {
             setEm(0x2E, -1, 1, 1, 1);
             setEm(0x2F, -1, 1, 1, 1);
@@ -762,6 +824,9 @@ static void r101_checkEmReset_end(int side)
         r101_work->pEm[9]->setNoSuspend(0);
         r101_work->emNum += 5;
     }
+#ifdef RE4_PSP
+    RsfSet(G_ROOM_ID, 15);   // the PS2's: the second wave waits for the first
+#endif
     SceEventEnd(0);
 }
 
@@ -906,9 +971,11 @@ void r101_FindPlayer()
     ScfFlagOff(pG, SCF_9a);
     SceAtSetEnable(7, 0);
     r101_work->evt00->setCommand(CMND_DEL_DATA, 0, 0);
+#if !RE4_PSP   // not in the PS2's
     setEm(0x22, -1, 1, 1, 1);
     setEm(0x23, -1, 1, 1, 1);
     setEm(0x24, -1, 1, 1, 1);
+#endif
     SceAtDataSet_exec(0, SCE_LEVEL10, 0, (TaskFunc) r101_DoorDontOpen100, 0, 1);
     SceAtDataSet_exec(2, SCE_LEVEL10, 0, (TaskFunc) r101_DoorDontOpen103, 0, 1);
     SndRoomStrStart(1, 3, 1);

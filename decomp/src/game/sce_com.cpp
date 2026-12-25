@@ -460,6 +460,7 @@ void SceInitItemEvent()
 }
 
 #include "flag_rsf.h"
+#include "geometry.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -1445,3 +1446,54 @@ void cManager<T>::endEvent(int mode)
 }
 
 asm(".section .sdata,\"aw\"\n\t.balign 8\n\t.text");
+
+#ifdef RE4_PSP
+// The PS2's crowd limit (in every stage file, st1_1.rel 2DE8; not in the GameCube code): while more than `limit` Ganados live, the farthest
+// from the player goes, with its list entry's "alive" bit; `hidden`: only out of the picture. Special types and marked ones stay.
+int SceThinOutGanado(int limit, int hidden)
+{
+    int gone = 0;
+
+    for (int n = SceCountEmAlive(0x10, 0x20) - limit; n > 0; n--) {
+        cEm* far = 0;
+        f32 best = 0.0f;
+
+        for (u32 i = 0; i < EmMgr.getArrayNum(); i++) {
+            cEm* em = EmMgr.fastAt(i);
+
+            if (em->id < 0x10 || em->id > 0x20 || SceCheckEmAlive(em) != 1 || em->type == 22 || em->type == 2 || em->type == 5 ||
+                em->type == 6 || em->type == 10 || em->type == 13 || (em->flag & 0x10000000)) {
+                continue;
+            }
+            Vec d = {em->pos.x - pPL->pos.x, em->pos.y - pPL->pos.y, em->pos.z - pPL->pos.z};
+            f32 dist = d.x * d.x + d.y * d.y + d.z * d.z;
+
+            if (dist <= 3000.0f || dist <= best) {
+                continue;
+            }
+            if (hidden) {
+                GEOM_SPHERE s;
+
+                s.pos = em->pos;
+                s.pos.y += 1000.0f;
+                s.radius = 1000.0f;
+                if (collision_sphere_hexahedron(&s, CameraViewFrustumPtr(&pG->Camera))) {
+                    continue;
+                }
+            }
+            best = dist;
+            far = em;
+        }
+        if (!far) {
+            break;
+        }
+        EM_LIST* list = GetListPtrFromEm(far);
+        if (list) {
+            list->be_flag &= ~1;
+        }
+        EmMgr.destroy(far);
+        gone++;
+    }
+    return gone;
+}
+#endif

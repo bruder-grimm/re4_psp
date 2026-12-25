@@ -1323,7 +1323,7 @@ int fanceWidthCheck(cPlayer* pEm)
     if (SatMgr.hitCheck(&p0, &p1, 0, 0, 0, 0) & ~0x20) {
         return 0;
     }
-    return SatMgr.hitCheck(&pEm->pList->world, &p0, 0, 0, 0, 0) == 0;
+    return SatMgr.lineBlocked(&pEm->pList->world, &p0, 0, 0) == 0;
 }
 
 // Slide the player sideways off a wall next to the fence: 50 to the left when the right side

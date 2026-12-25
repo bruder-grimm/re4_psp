@@ -1438,7 +1438,7 @@ int em3aFindPLCk(cEm3a* em)
         a = p->world;
         b = pPL->pos;
         b.y += 1000.0f;
-        if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0) == 0) {
+        if (EatMgr.lineBlocked(&a, &b, 0, 0) == 0) {
             return 1;
         }
     }
@@ -1472,7 +1472,7 @@ int em3aLookPLCk(cEm3a* em)
     b = pPL->pos;
     a.y += 200.0f;
     b.y += 1000.0f;
-    return EatMgr.hitCheck(&a, &b, 0, 0, 0, 0) == 0;
+    return EatMgr.lineBlocked(&a, &b, 0, 0) == 0;
 }
 
 // One gun shot: muzzle effect and SE, a 50 m line from the gun (parts 0xB) with a +-5 m random

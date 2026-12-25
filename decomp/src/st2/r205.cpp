@@ -151,6 +151,9 @@ void R205Init()
     if (r205_work->ems[7].em.setEm(0x6D, -1, 0, 1, 1) == 0) {
         r205_work->ems[7].dead = 1;
     }
+#ifdef RE4_PSP   // one more on the PS2 (st2_1.rel 6B9C)
+    setEm(87, -1, 0, 1, 1);
+#endif
     for (i = 0; i < 6; i++) {
         if (RsfCheck(G_ROOM_ID, r205_rsfTbl[i])) {
             if (r205_work->ems[r205_emIdxTbl[i]].em.setEm(r205_emNoTbl[i], -1, 0, 1, 1) == 0) {

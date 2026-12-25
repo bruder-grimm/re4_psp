@@ -211,6 +211,7 @@ int re4_mov_exists(const char*);
 int re4_mov_open(const char*);
 int re4_mov_tick(void);
 int re4_mov_frame(void);
+void re4_mov_wait(int);
 void re4_mov_close(void);
 }
 static Event* evt_movie;
@@ -264,6 +265,7 @@ static int EvtMovieSteps(Event* e)
     if (e != evt_movie) {
         return 1;
     }
+    re4_mov_wait(e->NowTotalFrame - evt_movie_start);
     if (re4_mov_tick() == 0) {
         EvtMovieClose();
         return 1;
@@ -1600,6 +1602,78 @@ void Event::ExeBeginEvt(Event* pEvt, int FlagCommon)
     }
 }
 
+#if RE4_PSP
+// Where the player stands after a movie scene. The PS2's room scripts call EvtPosSet with these after EvtReadExec; the GameCube's
+// scenes move the player's model themselves, so its scripts have nothing (Leon stayed where the scene had started and could start
+// it again). From the PS2's modules: port/tools/ps2evtpos.py.
+static const struct { char name[10]; Vec pos; f32 ang; } evt_end_pos[] = {
+    {"r101s00", {-38485.898f, 0.0f, 10296.5f}, 0.827f},
+    {"r101s21", {2764.57f, 0.005f, -8911.42f}, -3.056f},
+    {"r101s30", {98.166f, 0.002f, -1186.45f}, -1.053f},
+    {"r102s00", {-7850.35f, -8513.58f, 35152.801f}, -1.306f},
+    {"r105s00", {5847.85f, 6344.18f, 2087.89f}, -0.783f},
+    {"r105s10", {12251.7f, 6343.68f, 4464.2f}, 0.768f},
+    {"r106s00", {157938.0f, -9244.99f, -43587.699f}, 0.506f},
+    {"r10bs00", {-27513.0f, 10074.6f, -29873.0f}, 0.492f},
+    {"r10bs10", {123990.0f, -50000.0f, 1733.15f}, 0.778f},
+    {"r10bs20c", {39974.699f, -50000.0f, 62609.102f}, 0.25f},
+    {"r10bs22", {127672.0f, -174.998f, 170985.0f}, 2.992f},
+    {"r117s00", {9088.47f, 4213.93f, -5096.69f}, -0.924f},
+    {"r117s10", {9086.52f, -2507.5f, 2839.55f}, -0.465f},
+    {"r119s00", {117298.0f, 2306.12f, 11272.3f}, 2.705f},
+    {"r119s10", {113346.0f, 2301.75f, 7198.34f}, -2.423f},
+    {"r119s20", {120559.0f, 2307.02f, 10776.4f}, 2.623f},
+    {"r11bs00", {127515.0f, -175.002f, 170902.0f}, -1.335f},
+    {"r11cs00", {107759.0f, 28.074f, -47128.5f}, 2.914f},
+    {"r11cs10", {107577.0f, 4.123f, -51213.699f}, -1.942f},
+    {"r203s00", {-27822.5f, 4155.77f, -7861.77f}, 0.761f},
+    {"r204s00", {124.281f, -0.002f, -51745.398f}, -2.657f},
+    {"r206s00", {-8693.65f, 7999.99f, -9546.19f}, 0.81f},
+    {"r206s10", {138.406f, 6499.99f, -11483.8f}, -0.44f},
+    {"r206s20", {-129.028f, 8000.0f, -19090.301f}, 1.288f},
+    {"r209s00", {-61599.5f, 3999.99f, 7411.11f}, -1.058f},
+    {"r20bs00", {32128.6f, 3999.99f, 1743.32f}, -2.865f},
+    {"r212s00", {1628.86f, 2.175f, -4288.25f}, 2.47f},
+    {"r213s00", {63.187f, -0.001f, -47515.301f}, -1.764f},
+    {"r228s00", {115.522f, 4031.24f, 1885.42f}, -2.719f},
+    {"r228s01", {115.522f, 4031.24f, 1885.42f}, -2.719f},
+    {"r228s02", {115.522f, 4031.24f, 1885.42f}, -2.719f},
+    {"r300s00", {38112.398f, -100000.0f, -41599.199f}, -1.953f},
+    {"r304s00", {3353.23f, 0.001f, -3010.35f}, -2.89f},
+    {"r30as10", {30242.9f, 7740.48f, 26319.0f}, 2.742f},
+    {"r30cs00", {8137.39f, -0.002f, -2169.75f}, -3.11f},
+    {"r310s00", {-7212.79f, -0.002f, -26901.199f}, -0.555f},
+    {"r316s00", {764.56f, 34.871f, -3105.97f}, -0.861f},
+    {"r317s05", {6955.22f, 3006.15f, -26407.5f}, 0.04f},
+    {"r31cs00", {627.345f, 0.0f, 8472.52f}, 0.711f},
+    {"r31cs01c", {-4440.88f, 12000.0f, -9225.78f}, 0.904f},
+    {"r31cs02", {33418.0f, 5200.0f, -13596.9f}, 0.881f},
+    {"r320s01", {27116.699f, 7699.14f, 45134.102f}, 2.46f},
+    {"r321s00", {70385.5f, 13687.6f, -53508.5f}, -2.255f},
+    {"r325s00", {12050.1f, 2541.71f, 2553.46f}, -1.52f},
+    {"r329s00", {13360.3f, -10000.0f, -6398.14f}, 3.126f},
+    {"r330s00", {6922.65f, -4566.88f, 7348.69f}, -1.51f},
+    {"r332s00", {-38832.0f, 15811.3f, 48203.699f}, 0.274f},
+};
+static bool evtEndPos(const char* name, Vec* pos, Vec* ang)
+{
+    const char* n = strrchr(name, '/');   // "event/evd/r105s00.evd", "evd/r106s00.evd"
+
+    n = n ? n + 1 : name;
+    for (u32 i = 0; i < sizeof(evt_end_pos) / sizeof(evt_end_pos[0]); i++) {
+        u32 len = strlen(evt_end_pos[i].name);
+
+        if (strncmp(n, evt_end_pos[i].name, len) == 0 && (n[len] == '.' || n[len] == 0)) {
+            *pos = evt_end_pos[i].pos;
+            ang->x = ang->z = 0.0f;
+            ang->y = evt_end_pos[i].ang;
+            return true;
+        }
+    }
+    return false;
+}
+#endif
+
 // Event end: moves the real player to the event body's position, returns the partner, releases the
 // event's models and effects, and restores the room lighting, camera, stage font and sound state.
 void Event::ExeEndEvt(Event* pEvt, u32 FlagCommon)
@@ -1625,6 +1699,9 @@ void Event::ExeEndEvt(Event* pEvt, u32 FlagCommon)
             EvtMgr.GetZeroPartsWorldPos(pEvt->PPl, &pos, &rot);
             pEvt->PPl = 0;
         }
+#if RE4_PSP
+        evtEndPos(pEvt->Name, &pos, &rot);
+#endif
         pPL->zeroPartsPosInit(&pos, &rot);
     }
     if (!pEvt->FlgCkStatus(EvtStfSubCharNoCtrl)) {

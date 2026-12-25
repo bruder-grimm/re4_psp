@@ -582,6 +582,9 @@ void R320Init()
         cEmBarrel* dram;
 
         r320_work->smd = SetObjSmd(ROOM_ARC_PTR(pG->pRoom, 0x29), ROOM_ARC_PTR(pG->pRoom, 0x2A), &smdPos, &smdRot, 0x10, 1);
+#if RE4_PSP
+        r320_work->smd->LightInfo.EnableMask = 4;   // PS2 (st3_3.rel 0x7d28)
+#endif
         r320_work->smd->motionSet(ROOM_ARC_PTR(pG->pRoom, 0x2B), 0xA, 0, 1, 0);
         r320_work->smd->Motion.Seq_speed = 0.0f;
         r320_work->smd->be_flag |= 0x1000;

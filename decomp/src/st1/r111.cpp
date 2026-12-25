@@ -15,6 +15,9 @@
 #include "player.h"
 #include "flr_at.h"
 #include "rnd.h"
+#include "cam_ctrl.h"
+#include "scroll.h"
+#include "em_set.h"
 
 // Room 1-11 (D:/Bio4/Prog/r111.cpp): the village house exterior in the storm; the rack ranges, the
 // rain effects and the thunder task.
@@ -26,6 +29,9 @@ struct R111Work {
 static R111Work* r111_work;
 
 static void r111_ThunderMove();
+#ifdef RE4_PSP
+static void r111_EmSet();
+#endif
 
 // Room init: sets the three rack (cEmRack, etc_model) trigger ranges (moving rack 0x11 to a fixed
 // position), starts the thunder task, attaches the rain effects to the player (EstSet 1/3/0x23),
@@ -53,7 +59,7 @@ void R111Init()
     SceExec(0x12, (TaskFunc) r111_ThunderMove, 0, 0, SCE_PRIO_DEF_2, 0);
     EstSet(pPL, -1, 0, 0, EFF_ROOM, 0, 0x800, ESP_CORE_KIND_NONE, 0, 0);
     EstSet(pPL, -1, 0, 0, EFF_PL00, 1, 0x800, ESP_CORE_KIND_NONE, 0, 0);
-    EstSet(pPL, -1, 0, 0, EFF_CORE, 0x23, 0x800, ESP_CORE_KIND_NONE, 0, 0);
+    // PSP port: the belt lamp comes from cPlLeon, as on the PS2
     StaFlagOn(pG, STA_ROOM_RAIN);
     if (getRoomEtcWindow(0, &win, 1)) {
         win->SetBreakModel();
@@ -62,11 +68,19 @@ void R111Init()
         win->SetBreakModel();
     }
     FlrAtSetDefVal(0, 0, 3);
+#ifdef RE4_PSP
+    SceExec(0x14, (TaskFunc) r111_EmSet, 0, 0, SCE_PRIO_DEF_2, 0);
+#endif
 }
 
 // Per-frame room main: nothing.
 void R111Main()
 {
+#ifdef RE4_PSP   // as the PS2's
+    int cam = CamCtrl.CurrentCameraNo();
+    static const u8 grp[] = {30};
+    SmdHideSw(0, cam == 13 || cam == 14, grp, sizeof(grp));
+#endif
 }
 
 // Thunder every 90..235 frames: the flash (indoors: the window flash), the lit rain areas, the sound.
@@ -114,3 +128,28 @@ static void r111_ThunderMove()
         SceSleep(1);
     }
 }
+
+#ifdef RE4_PSP
+// The PS2's R111EmSet (st1_3.rel 8A98, not in the GameCube code): reinforcements by area while fewer than 5 enemies live.
+static void r111_EmSet()
+{
+    SceSleep(2);
+    for (;;) {
+        if (!RsfCheck(G_ROOM_ID, 3) && (pG->Room_flg[2] & 0x40000000) && SceCountEmAlive(0x10, 0x20) < 5) {
+            RsfSet(G_ROOM_ID, 3);
+            EmSetFromList2(167, 1);
+        }
+        if (!RsfCheck(G_ROOM_ID, 2) && (pG->Room_flg[2] & 0x80000000) && SceCountEmAlive(0x10, 0x20) < 5) {
+            if (!RsfCheck(G_ROOM_ID, 0)) {
+                RsfSet(G_ROOM_ID, 0);
+                EmSetFromList2(161, 1);
+            } else if (!RsfCheck(G_ROOM_ID, 1)) {
+                RsfSet(G_ROOM_ID, 1);
+                RsfSet(G_ROOM_ID, 2);
+                EmSetFromList2(166, 1);
+            }
+        }
+        SceSleep(1);
+    }
+}
+#endif

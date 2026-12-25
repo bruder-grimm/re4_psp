@@ -33,6 +33,7 @@
 
 #line 1 "D:/Bio4/Prog/pl14.cpp"
 
+// Slots are those of the PS2 archive (em/pl14.dat, pl14.rel), not the GameCube ones.
 #define OARC(no) PL_ARC_PTR(owner->subArc, no)
 #define EM ((cEm*) this)
 #define OEM ((cEm*) owner)
@@ -148,7 +149,7 @@ void cSubLuis::init()
     m_okTime = 0;
     thankCtr = 0;
     set = 0;
-    EspDataLoad((u32) SUB_ARC(this, 0x34 / 4), EFF_PL04, 0);
+    EspDataLoad((u32) SUB_ARC(this, 0x28 / 4), EFF_PL04, 0);
     PlClothSetLuis(this, &luisHair);
     YarareInit(EM, 0.0f, -30.0f, 0.0f, 150.0f, 100.0f, 2, YAT_FLAG_ON);
     YarareAdd(EM, &m_Yarare[0], 0.0f, 0.0f, 0.0f, 170.0f, 120.0f, 3, YAT_FLAG_ON);
@@ -161,7 +162,7 @@ void cSubLuis::init()
     YarareAdd(EM, &m_Yarare[7], 0.0f, 0.0f, 0.0f, 100.0f, 350.0f, 0xF, YAT_FLAG_ON | YAT_FLAG_X_AXIS);
     YarareAdd(EM, &m_Yarare[8], -180.0f, 0.0f, 0.0f, 120.0f, 180.0f, 8, YAT_FLAG_ON | YAT_FLAG_X_AXIS);
     YarareAdd(EM, &m_Yarare[9], 0.0f, 0.0f, 0.0f, 120.0f, 180.0f, 0xE, YAT_FLAG_ON | YAT_FLAG_X_AXIS);
-    MotionSetCore(pEm, &pEm->Motion, SUB_ARC(this, 0x40 / 4), 0, 0, 5, 0);
+    MotionSetCore(pEm, &pEm->Motion, SUB_ARC(this, 0x34 / 4), 0, 0, 5, 0);
     motionMove();
     getRoomEtcRack(0, &pRackWk[0], 1);
     getRoomEtcRack(1, &pRackWk[1], 1);
@@ -169,25 +170,20 @@ void cSubLuis::init()
 }
 
 // Builds the model set from the partner archive: the body (0x10/0x14) as the base model, the hair
-// (0x18/0x1C), the face (0x20/0x1C, pFace) and three more parts (0x24, 0x28, 0x2C with the body texture).
+// and three more parts.
 void cSubLuis::modelSet()
 {
     cModelInfo* info;
+    int i;
 
     if (!modelInit(SUB_ARC(this, 0x10 / 4), SUB_ARC(this, 0x14 / 4))) {
         pLog->err(0, 0, "cSubLuis::init() failed.");
     }
-    info = ModInfoMgr.create(SUB_ARC(this, 0x18 / 4), SUB_ARC(this, 0x1C / 4));
-    if (info) addModel(info);
-    pFace = ModInfoMgr.create(SUB_ARC(this, 0x20 / 4), SUB_ARC(this, 0x1C / 4));
-    if (pFace) addModel(pFace);
-    if (0) pLog->err(0, 0, "setFace() FAILED. %d", 0);
-    info = ModInfoMgr.create(SUB_ARC(this, 0x24 / 4), SUB_ARC(this, 0x14 / 4));
-    if (info) addModel(info);
-    info = ModInfoMgr.create(SUB_ARC(this, 0x28 / 4), SUB_ARC(this, 0x14 / 4));
-    if (info) addModel(info);
-    info = ModInfoMgr.create(SUB_ARC(this, 0x2C / 4), SUB_ARC(this, 0x14 / 4));
-    if (info) addModel(info);
+    // PS2 archive: three more parts (slots 6..8), all with the body's textures (slot 5).
+    for (i = 6; i <= 8; i++) {
+        info = ModInfoMgr.create(SUB_ARC(this, i), SUB_ARC(this, 0x14 / 4));
+        if (info) addModel(info);
+    }
 }
 
 // Per-frame update (emMove): clears Status_flg[1] bit16 / [2] bit29 (partner request bits), then
@@ -322,7 +318,7 @@ int cRoutine::move()
 void cRoutine::moveFootwork()
 {
     if (owner->r_no_1 == 0) {
-        owner->motionSet(OARC(0x40 / 4), 5, 0, 5, 0);
+        owner->motionSet(OARC(0x34 / 4), 5, 0, 5, 0);
         owner->r_no_1 = 1;
     }
     owner->motionMove();
@@ -339,15 +335,15 @@ void cRoutine::moveDamage()
     switch (owner->r_no_1) {
     case 0:
         switch (work[0]) {
-        case 0: mot = OARC(0xB4 / 4); owner->r_no_1 = 1; break;
-        case 1: mot = OARC(0xB8 / 4); owner->r_no_1 = 1; break;
-        case 2: mot = OARC(0xBC / 4); owner->r_no_1 = 1; break;
-        case 3: mot = OARC(0xC0 / 4); owner->r_no_1 = 1; break;
-        case 4: mot = OARC(0xC4 / 4); owner->r_no_1 = 1; break;
-        case 5: mot = OARC(0xC8 / 4); owner->r_no_1 = 1; break;
-        case 6: mot = OARC(0xCC / 4); owner->r_no_1 = 0xA; break;
-        case 7: mot = OARC(0xD4 / 4); owner->r_no_1 = 0xA; break;
-        case 8: mot = OARC(0xDC / 4); owner->r_no_1 = 0x14; break;
+        case 0: mot = OARC(0x7C / 4); owner->r_no_1 = 1; break;
+        case 1: mot = OARC(0x80 / 4); owner->r_no_1 = 1; break;
+        case 2: mot = OARC(0x84 / 4); owner->r_no_1 = 1; break;
+        case 3: mot = OARC(0x88 / 4); owner->r_no_1 = 1; break;
+        case 4: mot = OARC(0x8C / 4); owner->r_no_1 = 1; break;
+        case 5: mot = OARC(0x90 / 4); owner->r_no_1 = 1; break;
+        case 6: mot = OARC(0x94 / 4); owner->r_no_1 = 0xA; break;
+        case 7: mot = OARC(0x9C / 4); owner->r_no_1 = 0xA; break;
+        case 8: mot = OARC(0xA4 / 4); owner->r_no_1 = 0x14; break;
         }
         MotionSetCore(owner, &owner->Motion, mot, 0, 3, 1, 0);
         SndCall(8, 9, &owner->pList->world, owner->id, 0, 0);
@@ -374,7 +370,7 @@ void cRoutine::moveDamage()
         if (MotionMove(owner, 0)) owner->r_no_1 = 0x15;
         break;
     case 0x15:
-        MotionSetCore(owner, &owner->Motion, OARC(0xD8 / 4), 0, 3, 1, 0);
+        MotionSetCore(owner, &owner->Motion, OARC(0xA0 / 4), 0, 3, 1, 0);
         owner->r_no_1 = 0x16;
     case 0x16:
         if (MotionMove(owner, 0)) {
@@ -397,7 +393,7 @@ void cRoutine::moveDie()
 {
     switch (owner->r_no_1) {
     case 0:
-        MotionSetCore(owner, &owner->Motion, OARC(0xCC / 4), OARC(0xD0 / 4), 5, 1, 0);
+        MotionSetCore(owner, &owner->Motion, OARC(0x94 / 4), OARC(0x98 / 4), 5, 1, 0);
         SndCall(1, 0xD, &owner->getPartsPtr(4)->world, owner->id, 0, 0);
         owner->dmg.m_Timer |= 0x80;
         owner->atari.m_parts_no = 4;
@@ -425,7 +421,7 @@ void cRoutine::moveWalk()
 
     RouteCkToPos(OEM, &pos, &out, 0, 0);
     if (owner->r_no_1 == 0) {
-        owner->motionSet(OARC(0x58 / 4), 5, 0, 5, 0);
+        owner->motionSet(OARC(0x4C / 4), 5, 0, 5, 0);
         owner->r_no_1 = 1;
     }
     owner->ang.y += Muku(&owner->pos, &out, owner->ang.y, 0.20943952f);
@@ -442,7 +438,7 @@ void cRoutine::moveRun()
 
     r = RouteCkToPos(OEM, &pos, &out, 0, 0);
     if (owner->r_no_1 == 0) {
-        owner->motionSet(OARC(0x68 / 4), 5, 0, 5, 0);
+        owner->motionSet(OARC(0x54 / 4), 5, 0, 5, 0);
         owner->r_no_1 = 1;
     }
     owner->ang.y += Muku(&owner->pos, &out, owner->ang.y, 0.20943952f);
@@ -456,7 +452,7 @@ void cRoutine::moveWepReady()
 {
     switch (owner->r_no_1) {
     case 0:
-        owner->motionSet(OARC(0x78 / 4), 10, 0, 1, 0);
+        owner->motionSet(OARC(0x64 / 4), 10, 0, 1, 0);
         owner->r_no_1 = 1;
     case 1:
         if (pTarget) owner->ang.y += Muku(&owner->pos, &pTarget->pos, owner->ang.y, 0.44879895f);
@@ -477,7 +473,7 @@ void cRoutine::moveWepSet()
 
     switch (owner->r_no_1) {
     case 0:
-        mot3.set(owner, OARC(0x7C / 4), OARC(0x94 / 4), OARC(0x98 / 4), 0, 3, 0, 4, 0);
+        mot3.set(owner, OARC(0x68 / 4), OARC(0x74 / 4), OARC(0x78 / 4), 0, 3, 0, 4, 0);
         if (VALID_PTR(pTarget) && VALID_PTR(pTarget->pList)) {
             PSVECSubtract(&pTarget->pList->world, &owner->pList->world, &d);
             rate = VecElevation(&d);
@@ -512,7 +508,7 @@ void cRoutine::moveWepFire()
         }
         PSVECSubtract(&pTarget->pList->world, &owner->pList->world, &d);
         rate = VecElevation(&d);
-        mot3.set(owner, OARC(0x7C / 4), OARC(0x94 / 4), OARC(0x98 / 4), 0, 3, 0, 4, 0);
+        mot3.set(owner, OARC(0x68 / 4), OARC(0x74 / 4), OARC(0x78 / 4), 0, 3, 0, 4, 0);
         owner->r_no_1 = 1;
     case 1:
         mot3.move(rate);
@@ -541,17 +537,17 @@ void cRoutine::moveWepFire()
         }
         shotCnt++;
         if (shotCnt <= 10) {
-            mot3.set(owner, OARC(0xF4 / 4), OARC(0xF8 / 4), OARC(0xFC / 4), 0, 3, 0, 4, 0);
+            mot3.set(owner, OARC(0xBC / 4), OARC(0xC0 / 4), OARC(0xC4 / 4), 0, 3, 0, 4, 0);
             shot();
         } else {
-            owner->motionSet(OARC(0x100 / 4), 10, 0, 1, 0);
+            owner->motionSet(OARC(0xC8 / 4), 10, 0, 1, 0);
             shotCnt = 0;
         }
         owner->r_no_1 = 3;
     case 3:
         if (shotCnt) mot3.move(rate);
         if (owner->motionMove()) {
-            if (SatMgr.hitCheck(&owner->pList->world, &pTarget->pList->world, 0, 0, 0, 0)) {
+            if (SatMgr.lineBlocked(&owner->pList->world, &pTarget->pList->world, 0, 0)) {
                 RoutineSet(owner, 0xB);
             } else if (pTarget->hp > 0) {
                 RoutineSet(owner, 0xB);
@@ -568,7 +564,7 @@ void cRoutine::moveWepDown()
 {
     switch (owner->r_no_1) {
     case 0:
-        owner->motionSet(OARC(0x88 / 4), 10, 0, 1, 0);
+        owner->motionSet(OARC(0x6C / 4), 10, 0, 1, 0);
         owner->r_no_1 = 1;
     case 1:
         if (owner->motionMove()) end();
@@ -584,7 +580,7 @@ void cRoutine::moveThrowItem()
 {
     switch (owner->r_no_1) {
     case 0:
-        owner->motionSet(OARC(0x124 / 4), 10, 0, 1, 0);
+        owner->motionSet(OARC(0xEC / 4), 10, 0, 1, 0);
         voice.set(0x59, 1, 60);
         owner->r_no_1 = 1;
     case 1:
@@ -604,32 +600,24 @@ void cRoutine::setItem()
     item->init(&owner->getPartsPtr(10)->world, owner->ang.y);
 }
 
-// Routine 0xE: duck (the player aims at him): the crouch 0x118, then the crouched idle blend
-// 0x11C / 0x128 / 0x12C whose rate turns his upper body towards the player (+-PI/2 mapped to
-// -1..1); the routine ends when the crouch is reached and holds until the action changes.
+// Routine 0xE: duck (the player aims at him): the crouch, then the crouched idle (the PS2
+// has no turn blend here); the routine ends when the crouch is reached and holds until the action
+// changes.
 void cRoutine::moveDown()
 {
-    f32 a;
-
     switch (owner->r_no_1) {
     case 0:
-        owner->motionSet(OARC(0x118 / 4), 10, 0, 1, 0);
+        owner->motionSet(OARC(0xE0 / 4), 10, 0, 1, 0);
         owner->r_no_1 = 1;
     case 1:
         if (owner->motionMove()) {
-            mot3.set(owner, OARC(0x11C / 4), OARC(0x128 / 4), OARC(0x12C / 4), 0, 3, 1, 4, 0);
+            owner->motionSet(OARC(0xE4 / 4), 10, 0, 1, 0);
             rate = 0.0f;
             owner->r_no_1 = 2;
             end();
         }
         break;
     case 2:
-        rate = rate * (PI / 2);   // reference store: the pPL load stays below it
-        a = Muku(&owner->pos, &pPL->pos, owner->ang.y - rate, 0.31415927f);
-        rate = (rate - a) / (PI / 2);
-        if (rate > 1.0f) rate = 1.0f;
-        else if (rate < -1.0f) rate = -1.0f;
-        mot3.move(rate);
         owner->motionMove();
         break;
     }
@@ -640,7 +628,7 @@ void cRoutine::moveUp()
 {
     switch (owner->r_no_1) {
     case 0:
-        owner->motionSet(OARC(0x120 / 4), 10, 0, 1, 0);
+        owner->motionSet(OARC(0xE8 / 4), 10, 0, 1, 0);
         owner->r_no_1 = 1;
     case 1:
         if (owner->motionMove()) end();
@@ -653,7 +641,7 @@ void cRoutine::moveBlast()
 {
     switch (owner->r_no_1) {
     case 0:
-        owner->motionSet(OARC(0x130 / 4), 10, 0, 1, 0);
+        owner->motionSet(OARC(0xF8 / 4), 10, 0, 1, 0);
         owner->r_no_1 = 1;
     case 1:
         if (owner->motionMove()) end();
@@ -673,7 +661,7 @@ void cRoutine::moveAvoid()
         } else {
             owner->ang.y += Muku(&owner->pos, &pPL->pos, owner->ang.y, 2 * PI);
         }
-        owner->motionSet(OARC(0x114 / 4), 10, 0, 1, 0);
+        owner->motionSet(OARC(0xDC / 4), 10, 0, 1, 0);
         owner->dmg.set(0, 0x80);
         owner->r_no_1 = 1;
     case 1:
@@ -691,8 +679,8 @@ void cRoutine::moveTurn()
     void* mot;
 
     if (owner->r_no_1 == 0) {
-        if (work[0]) mot = OARC(0x50 / 4);
-        else mot = OARC(0x48 / 4);
+        if (work[0]) mot = OARC(0x44 / 4);
+        else mot = OARC(0x3C / 4);
         owner->motionSet(mot, 5, 0, 5, 0);
         owner->r_no_1 = 1;
     }
@@ -707,7 +695,7 @@ void cRoutine::moveTurn()
 void cRoutine::moveTurn180()
 {
     if (owner->r_no_1 == 0) {
-        owner->motionSet(OARC(0x70 / 4), 5, 0, 5, 0);
+        owner->motionSet(OARC(0x5C / 4), 5, 0, 5, 0);
         owner->r_no_1 = 1;
     }
     if (owner->motionMove()) end();
@@ -1412,7 +1400,7 @@ void cSubLuis::equipWeapon()
         pLog->err(0, 0, "Luis.equipWeapon() CREATE FAILED");
     } else {
         static const Vec p1 = { 500.0f, 0.0f, 0.0f };
-        pWep->modelInit(SUB_ARC(this, 0x38 / 4), SUB_ARC(this, 0x3C / 4));
+        pWep->modelInit(SUB_ARC(this, 0x2C / 4), SUB_ARC(this, 0x30 / 4));
         pWep->atari.m_flag &= 0xFCFF;
         pWep->pList->pParent = getPartsPtr(10);
         pWep->LightInfo.init2(1, 1, LuisLightZero(), &p1, 1);
@@ -1692,7 +1680,7 @@ int isTarget(cSubLuis* luis, cEm* em)
         return 0;
     }
     if (!VALID_PTR(em) || !em->isAlive() || em->hp <= 0 || em->id <= 0xF || em->checkStatus(EM_STATUS_LOCKOFF) ||
-        EatMgr.hitCheck(&luis->pList->world, &em->pList->world, 0, 0, 0, 0x400000) ||
+        EatMgr.lineBlocked(&luis->pList->world, &em->pList->world, 0, 0x400000) ||
         doorHitCheck(&luis->pList->world, &em->pList->world)) {
         return 0;
     }

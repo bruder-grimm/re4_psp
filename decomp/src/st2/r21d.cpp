@@ -177,6 +177,12 @@ void R21dInit()
                    ROOM_ARC_PTR(pG->pRoom, 0x23), ROOM_ARC_PTR(pG->pRoom, 0x24),
                    ROOM_ARC_PTR(pG->pRoom, 0x25), ROOM_ARC_PTR(pG->pRoom, 0x26));
     SceExec(0x12, (TaskFunc) r21d_checkBgmPlay, 0, 0, SCE_PRIO_DEF_2, 0);
+#if RE4_PSP   // PS2 (st2_3.rel 0xa360): the item also takes the scenery's lights
+    if (cModel* m = SceAtItemModelPtr(0x85)) {
+        m->setNoSuspend(1);
+        m->LightInfo.EnableMask |= 0x10;
+    }
+#endif
 }
 
 // Per-frame room main: nothing.

@@ -656,7 +656,7 @@ void cObj09::move()
     Calc(this, dt);
     PSVECScale(&w->V, &w->V, spd_reg);
     PSVECScale(&w->wg, &w->wg, rot_reg);
-    if (SatMgr.hitCheck(&w->prev_X, &w->X, 0, 0, 0, 0)) {
+    if (SatMgr.lineBlocked(&w->prev_X, &w->X, 0, 0)) {
         w->X = w->prev_X;
         PSVECScale(&w->V, &w->V, 0.6f);
         PSVECScale(&w->wg, &w->wg, 0.6f);

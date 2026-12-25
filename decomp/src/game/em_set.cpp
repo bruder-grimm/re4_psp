@@ -377,6 +377,7 @@ void EmListWaitDelete()
 int SceCountEmAlive(int em_id, int em_id_end);
 extern "C" u32 re4_enemyoff;
 extern "C" void glue_log(const char*, ...);
+extern "C" int glue_stats;   // port/glue/glue.h
 
 #define EMCAP_N 6       // active Ganados
 // The cap is off since 2026-12-21 (big boss: every enemy of the room is active; enemies hidden behind scenery are
@@ -537,7 +538,7 @@ void EmCapMove()
     emcap_active += active;
     emcap_frames++;
     if (emcap_frames >= 120) {
-        glue_log("em: cap %d active %u parked %u /120f, attacks %u hits %u deaths %u parks %u unparks %u life lost %u rsf %08x\n",
+        if (glue_stats) glue_log("em: cap %d active %u parked %u /120f, attacks %u hits %u deaths %u parks %u unparks %u life lost %u rsf %08x\n",
                  EMCAP_OFF ? 0 : EMCAP_N, emcap_active, emcap_parked, emcap_attacks, emcap_hits, emcap_deaths,
                  emcap_parks, emcap_unparks, emcap_lost,
                  // r120 has no save record (crash on the PSP)

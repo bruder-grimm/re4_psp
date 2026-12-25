@@ -196,7 +196,7 @@ int ckEmWep(cPlayer* pl)
         if (Front_check(pl, em, PI / 2.0f) == 0) {
             continue;
         }
-        if (SatMgr.hitCheck(&pl->pList->world, &em->pList->world, 0, 0, 0, 0)) {
+        if (SatMgr.lineBlocked(&pl->pList->world, &em->pList->world, 0, 0)) {
             continue;
         }
         pCkEm = em;
@@ -257,13 +257,13 @@ static void wep17_r3_ready00(cPlayer* pl)
             v0.z = 0.0f;
             RotVector(&v0, &pl->ang, &v0);
             PSVECAdd(&v0, &v1, &v0);
-            if (SatMgr.hitCheck(&v1, &v0, 0, 0, 0, 0) == 0) {
+            if (SatMgr.lineBlocked(&v1, &v0, 0, 0) == 0) {
                 v1.x = 0.0f;
                 v1.y = 0.0f;
                 v1.z = 2000.0f;
                 RotVector(&v1, &pl->ang, &v1);
                 PSVECAdd(&v1, &v0, &v1);
-                if (SatMgr.hitCheck(&v0, &v1, 0, 0, 0, 0) == 0) {
+                if (SatMgr.lineBlocked(&v0, &v1, 0, 0) == 0) {
                     pl->m_Work0 = 0;
                     pl->m_Work1 = 1;
                     pl->r_no_2 = 6;
@@ -284,13 +284,13 @@ static void wep17_r3_ready00(cPlayer* pl)
             v0.z = 0.0f;
             RotVector(&v0, &pl->ang, &v0);
             PSVECAdd(&v0, &v1, &v0);
-            if (SatMgr.hitCheck(&v1, &v0, 0, 0, 0, 0) == 0) {
+            if (SatMgr.lineBlocked(&v1, &v0, 0, 0) == 0) {
                 v1.x = 0.0f;
                 v1.y = 0.0f;
                 v1.z = 2000.0f;
                 RotVector(&v1, &pl->ang, &v1);
                 PSVECAdd(&v1, &v0, &v1);
-                if (SatMgr.hitCheck(&v0, &v1, 0, 0, 0, 0) == 0) {
+                if (SatMgr.lineBlocked(&v0, &v1, 0, 0) == 0) {
                     pl->m_Work0 = 1;
                     pl->m_Work1 = 1;
                     pl->r_no_2 = 6;
@@ -594,17 +594,25 @@ static void wep17_r3_fire00(cPlayer* pl)
     pl->r_no_3 = 1;
 }
 
+// PSP port: the data is the PS2's, whose fire motions are shorter: its module (wep17.rel 22E0) checks frames 1 and 5
+#ifdef RE4_PSP
+#define VP70_NEXT 1.0f
+#define VP70_END 5.0f
+#else
+#define VP70_NEXT 3.0f
+#define VP70_END 11.0f
+#endif
 // fire step 1: the recoil plays; the VP70 fires up to three shots on the held trigger (m_Work4
 // counts them: back to step 0 at frame 3 while <= 2 and rounds remain). At frame 11 the burst
 // counter resets, the enemy collision comes back and -> set state step 4.
 static void wep17_r3_fire10(cPlayer* pl)
 {
     pl->motionMove();
-    if (joyKamae() && joyFireOn() && pG->weapon_no == 0x11 && MotionCheckCrossFrame(&pl->Motion, 3.0f)
+    if (joyKamae() && joyFireOn() && pG->weapon_no == 0x11 && MotionCheckCrossFrame(&pl->Motion, VP70_NEXT)
         && pl->m_Work4 <= 2 && WEP_OBJ(pl)->bulletNum()) {
         pl->r_no_3 = 0;
     }
-    if (MotionCheckCrossFrame(&pl->Motion, 11.0f)) {
+    if (MotionCheckCrossFrame(&pl->Motion, VP70_END)) {
         pl->m_Work4 = 0;
         WEP_ATARI(pl)->onOba();
         pl->r_no_0 = 0;

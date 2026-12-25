@@ -618,7 +618,7 @@ void emMineSearchEm(cEmMine* pEm, int mode)
         if (dot < best) {
             continue;
         }
-        if (EatMgr.hitCheck(&pEm->pos, &parts->world, 0, 0, 0, 0x404000) != 0) {
+        if (EatMgr.lineBlocked(&pEm->pos, &parts->world, 0, 0x404000) != 0) {
             continue;
         }
         w->pEm_homing = e;
@@ -642,7 +642,7 @@ void emMineHomingEm(cEmMine* pEm)
         return;
     }
     parts = w->pEm_homing->getPartsPtr(0);
-    if (EatMgr.hitCheck(&pEm->pos, &parts->world, 0, 0, 0, 0x404000)) {
+    if (EatMgr.lineBlocked(&pEm->pos, &parts->world, 0, 0x404000)) {
         w->pEm_homing = 0;
         return;
     }

@@ -74,7 +74,7 @@ public:
     u32 nArrayPush;     // 0x1C  arrayPush: the room's nArray
     u32 maxAlive;      // 0x20 peak active count
     const char* name;  // 0x24
-    u32 warnDiv;       // 0x28 countActiveWork() warns when free works < nArray / warnDiv
+    u32 warnDiv;       // 0x28 noteUsed() warns when free works < nArray / warnDiv
     void (**funcTbl)(T*);  // 0x2C per-type move handlers, set by init() (cLight::move calls funcTbl[type])
     // 0x30 vptr
 
@@ -92,7 +92,7 @@ public:
     void setName(const char* n);
     int roomInit();
     void init(void (**tbl)(T*));
-    u32 countActiveWork();
+    void noteUsed(u32 n);
     T* create(int id);
     T* create();
     T* create(int id, u32 no);
@@ -293,24 +293,17 @@ int cManager<T>::dieCheck()
     return 1;
 }
 
+// Peak use and the warning before the pool is full. `n` comes from the slot a new work took, the first free one. The
+// original counted the whole pool for every new work: 29 ms on the PSP for the bones of one enemy.
 template <class T>
-u32 cManager<T>::countActiveWork()
+void cManager<T>::noteUsed(u32 n)
 {
-    u32 n = 0;
-    u32 i;
-    for (i = 0; i < nArray; i++) {
-        T* p = (T*)((u8*)pArray + size * i);
-        if (!p->isEmpty()) {
-            n++;
-        }
-    }
     if (n > maxAlive) {
         maxAlive = n;
     }
     if (nArray - n < nArray / warnDiv) {
-        log("countActiveWork() warning, %s work remain under 1/%d", name, warnDiv);
+        log("warning, %s work remain under 1/%d", name, warnDiv);
     }
-    return n;
 }
 
 template <class T>
@@ -326,7 +319,7 @@ T* cManager<T>::create(int id)
                 return 0;
             }
             addListFront(p);
-            countActiveWork();
+            noteUsed(i + 1);
             return p;
         }
     }
@@ -354,7 +347,6 @@ T* cManager<T>::create(int id, u32 no)
     memClear(p, size);
     construct(p, id);
     addListFront(p);
-    countActiveWork();
     return p;
 }
 
@@ -460,7 +452,7 @@ T* cManager<T>::createBack(int id)
                 return 0;
             }
             addListBack(p);
-            countActiveWork();
+            noteUsed(nArray - i);
             return p;
         }
     }

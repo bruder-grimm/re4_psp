@@ -1,3 +1,4 @@
+#include "esp.h"
 #include "types.h"
 #include "main_mem.h"
 #include "st_room.h"
@@ -75,6 +76,8 @@ void R219Init()
         SndRoomBgmStart(0, 0);
     }
     SceSetItemEvent(4, 0x84, 1, 3, r219_openShelf, r219_openedShelf, 0, 0);
+    // PSP port: only the PS2's version of this room starts these effects of its disc data
+    EstSet(0, -1, 0, 0, EFF_ROOM, 0x1, 0xC01, ESP_CORE_KIND_NONE, 0, 0);
 }
 
 // Place a model on the cart (an inline: the `&ang` arguments are recomputed per call, `&pos` shared).

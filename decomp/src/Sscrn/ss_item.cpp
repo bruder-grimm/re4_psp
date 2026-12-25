@@ -23,6 +23,8 @@
 #include "sscrn.h"
 #include "ss_main.h"
 
+extern "C" int glue_debug_menu_combo(void);  // PSP port: port/glue/io.c
+
 #define DVD_READ_N(name, dst, a, b, c, mode) DvdReadN(name, dst, a, b, c, mode, __FILE__, __LINE__)
 
 // Item list select (two columns), command menu and combine widgets of the item screen.
@@ -301,8 +303,8 @@ void SsItemMain::init(SUB_SCREEN* wk)
     SndCall(0, 0x1E, 0, 0, 0, 0);
 }
 
-// Key items screen frame: runs the item list widgets or the main menu tab row. Z on pad 1 toggles
-// the debug item-make menu and B closes it.
+// Key items screen frame: runs the item list widgets or the main menu tab row. SELECT + L + R
+// toggles the debug item-make menu and B closes it.
 void SsItemMain::move(SUB_SCREEN* wk)
 {
     int i;
@@ -399,7 +401,8 @@ void SsItemMain::move(SUB_SCREEN* wk)
             }
         }
     }
-    if (Joy[0].trg & 0x10) {
+    // PSP port: SELECT + L + R; SELECT alone opened the debug menu by accident
+    if (glue_debug_menu_combo()) {
         if (!SysFlagChk(pG, SYS_PUBLICITY_VER) || PadCheckStatus(&Joy[1]) == 1) {
             wk->item_make_open = wk->item_make_open == 0;
         }

@@ -528,6 +528,10 @@ void emset_gatling(int no)
 // 31 down to 10) refills; after 20 kills the first gatling gunner (0x89), after 45 the second (0x8A).
 void R403Main()
 {
+#ifdef RE4_PSP   // as the PS2's
+    static const u8 grp[] = {150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162};
+    SmdHideSw(0, pG->Room_flg[2] & 0x200, grp, sizeof(grp));
+#endif
     SceDebugDisp("");
     SceDebugDisp("");
     SceDebugDisp("");

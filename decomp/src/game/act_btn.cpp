@@ -18,6 +18,7 @@ cActionButton ActBtn;
 
 typedef void (*ActBtnFunc)(void* arg, int d);
 extern "C" void glue_log(const char*, ...);
+extern "C" void re4_scene_prompt(int btn, int kind, int hit);   // test: scene_test.cpp
 
 // Clears the prompt table and this frame's flags; remembers whether prompts are disabled
 // (Stop_flg 0x100).
@@ -63,6 +64,7 @@ void cActionButton::move()
             continue;
         }
         setActive(1);
+        re4_scene_prompt(w->btn, w->kind, 0);
         if (!DpfFlagChk(pG, DPF_ACTBTN) && !(w->flags & ACTCTR_NO_DISP)) {
             disp(w);
             // PSP port: names the prompt for problem reports (the function resolves with addr2line)
@@ -71,6 +73,8 @@ void cActionButton::move()
         }
         if (checkButton(w) == 1 && w->func != 0) {
             int flag = 1;
+
+            re4_scene_prompt(w->btn, w->kind, 1);
 
             if (w->flags & ACTCTR_NO_SUSPEND) {
                 flag = 2;
@@ -362,6 +366,13 @@ void cActionButton::set(int kind, int slot, void* func, void* arg, int flags, in
     w->btn = btn;
     w->slot = slot;
     w->d = (int) d;
+#if RE4_PSP
+    // A cutscene switches prompts on in the frame it offers one: the PS2 clears the memory of "off" there
+    // (Event::ActBtnInit), or the prompt's first frame ignores the button.
+    if (flags & ACTCTR_ENFORCE_EXEC) {
+        setStopFlagOld(0);
+    }
+#endif
     AddPrim(&m_ot[slot], (u32*) w);
     switch (w->btn) {
     case DISP_A_NORMAL:

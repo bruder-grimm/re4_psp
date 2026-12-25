@@ -62,6 +62,17 @@ static void r10f_LockerOpened(int id);
 static void r10f_TreasureBoxOpen(int id);
 static void r10f_TreasureBoxOpened(int id);
 
+#ifdef RE4_PSP
+// The PS2's area 22 (st1_3.rel 6D10, not in the GameCube code): three more enemies.
+static void r10f_enemy()
+{
+    RsfSet(G_ROOM_ID, 6);
+    setEm(46, -1, 0, 1, 1);
+    setEm(47, -1, 0, 1, 1);
+    setEm(48, -1, 0, 1, 1);
+}
+#endif
+
 // Room init: the three locked doors, ten cObjGondola cars with phase-shifted loop motions, and the
 // get-on / get-off areas. Until the ride is done (Room_flg bit 0) Ganados 0x32/0x35 ride gondolas.
 void R10fInit()
@@ -126,6 +137,11 @@ void R10fInit()
     SceSetItemEvent(0xB, 0x8E, 2, 0xF, r10f_LockerOpen, r10f_LockerOpened, (void*) 0x36, 0);
     SceSetItemEvent(0xC, 0x8D, 3, 0xE, r10f_LockerOpen, r10f_LockerOpened, (void*) 0x38, 0);
     SceSetItemEvent(0xE, 0x87, 4, 0x10, r10f_TreasureBoxOpen, r10f_TreasureBoxOpened, (void*) 0x5E, 0);
+#ifdef RE4_PSP
+    if (!RsfCheck(G_ROOM_ID, 6)) {
+        SceAtDataSet_exec(22, SCE_LEVEL10, 0, (TaskFunc) r10f_enemy, 0, 1);
+    }
+#endif
 }
 
 // Per-frame room main: nothing.

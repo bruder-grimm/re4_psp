@@ -233,7 +233,7 @@ static void r301_setRocketLauncher()
         em.getPos(&b);
         a.y += 1700.0f;
         b.y += 1700.0f;
-        if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0) == 0) {
+        if (EatMgr.lineBlocked(&a, &b, 0, 0) == 0) {
             cModel* pl = pPL;
 
             if (Front_check(pl, em.getPtr(), PI / 6.0f)) {
@@ -323,7 +323,7 @@ static void r301_checkEmSetStart()
                 em.getPos(&b);
                 a.y += 1700.0f;
                 b.y += 1700.0f;
-                if (EatMgr.hitCheck(&a, &b, 0, 0, 0, 0) == 0) {
+                if (EatMgr.lineBlocked(&a, &b, 0, 0) == 0) {
                     goto found;
                 }
             }

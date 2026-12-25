@@ -2,6 +2,7 @@
 // characters out of the scenery, and EatMgr the set that bullets, thrown objects and effects hit.
 
 #include "atari.h"
+#include "at_line.h"
 #include "atariInfo.h"
 #include "global.h"
 #include "model.h"
@@ -64,9 +65,7 @@ static int atck(Vec* vec0, Vec* vec1, Vec* offset, cModel* m, Mtx rotation);
 struct SatSphereSweep;
 static int blkPolySphereCk(cSat* sat, cSatBlock* blk, SatSphereSweep& sweep, int flag, Vec* nrm, u32 reject, bool* edgeCandidate);
 static int blkPolySphereCkCore(cSat* sat, cSatBlock* blk, Vec* pos0, Vec* pos1, f32 r, int flag, Vec* nrm, u32 reject, bool* edgeCandidate);
-static int blkPolyLineCk(cSat* sat, cSatBlock* blk, Vec* pos0, Vec* pos1, int flag, int mask, Vec* hit, Vec** pn, bool stopAtHit);
-static int blkPolyLineCkCore(cSat* sat, cSatBlock* blk, Vec* pos0, Vec* pos1, int flag, u32 reject,
-                             Vec* hit, Vec** pn, const Vec* direction, bool stopAtHit);
+static int satLineCk(cSat* sat, const Vec& from, const Vec& to, int flag, int mask, Vec* hit, Vec** normal, bool stopAtHit);
 void polyBitSet(u32 no);
 int polyBitCk(u32 no);
 cSatFile* createSat(Vec* v, f32 h, u32 attr);
@@ -519,28 +518,6 @@ int polyBitCk(u32 pno)
     return polyBit[pno >> 3] & (1 << (pno & 7));
 }
 
-// Segment (centre p, half direction dir, |dir| absDir) against the block's XZ box.
-int cSatBlock::lineOverlap(Vec* center, Vec* w, Vec* v)
-{
-    Vec d;
-    Vec ad;
-
-    d.x = (center->x - min.x) - m_Size.x * 0.5f;
-    d.z = (center->z - min.z) - m_Size.z * 0.5f;
-    ad.x = fabsf(d.x);
-    ad.z = fabsf(d.z);
-    if (ad.x > v->x + m_Size.x * 0.5f) {
-        return 0;
-    }
-    if (ad.z > v->z + m_Size.z * 0.5f) {
-        return 0;
-    }
-    if (fabsf(d.x * w->z - d.z * w->x) > (m_Size.x * v->z + m_Size.z * v->x) * 0.5f) {
-        return 0;
-    }
-    return 1;
-}
-
 // XZ segment a-b against segment c-d.
 static inline int lineCross(Vec* a, Vec* b, Vec* c, Vec* d)
 {
@@ -591,6 +568,15 @@ static inline int lineCross(Vec* a, Vec* b, Vec* c, Vec* d)
 }
 
 // Sphere of radius r sweeping from a to b against the block's XZ box (expanded by r).
+// The height levels of a piece that a moving sphere can touch
+static const f32 SAT_LEVEL_SLACK = 50.0f;
+static inline void satSweepLevels(const cSat* sat, const Vec* from, const Vec* to, f32 radius, u32* low, u32* high)
+{
+    const bool up = from->y < to->y;
+    *low = sat->heightLevel((up ? from->y : to->y) - radius - SAT_LEVEL_SLACK);
+    *high = sat->heightLevel((up ? to->y : from->y) + radius + SAT_LEVEL_SLACK);
+}
+
 struct SatSphereSweep {
     Vec* from;
     Vec* to;
@@ -1112,6 +1098,8 @@ static int blkPolySphereCkCore(cSat* pAt, cSatBlock* pBlock, Vec* pos0, Vec* pos
         start = 0;
         end = pBlock->m_nFloor + pBlock->m_nSlope + pBlock->m_nWall;
     }
+    u32 low, high;
+    satSweepLevels(pAt, pos0, pos1, radius, &low, &high);
     idx = &pBlock->idx[start];
     for (i = start; i < end; i++, idx++) {
         u32 no = *idx;
@@ -1121,8 +1109,13 @@ static int blkPolySphereCkCore(cSat* pAt, cSatBlock* pBlock, Vec* pos0, Vec* pos
             continue;
         }
         tested |= bit;
+        const u32 levels = pAt->poly_p[no].levels;
+        if ((levels & 0xFF) > high || levels >> 8 < low) {
+            continue;
+        }
         if (At_poly_sphere_ck_masked(pAt, &pAt->poly_p[no], pos0, pos1, radius, flag, reject, edgeCandidate)) {
             ret = 1;
+            satSweepLevels(pAt, pos0, pos1, radius, &low, &high);
             if (pNorm) {
                 *pNorm = pAt->norm_p[pAt->poly_p[no].m_Normal];
             }
@@ -1152,26 +1145,12 @@ int cSatMgr::hitCheck(Vec* pos0, Vec* pos1, Vec* pCross, Vec* pNorm, int flag, i
 // Segment a-b against every active piece. The nearest hit goes to hit (world) and `ppNorm`
 // receives the address of the hit polygon's normal in the piece's space; b is moved onto the
 // piece's grid (mat * inv * b). Returns the attribute word of the hit polygon or 0.
-extern "C" int glue_sat_reuse;
-
-extern "C" u32 re4_meoff;   // me.c: round 2 switches (docs/agent_meoff.md)
 int cSatMgr::hitCheck2(Vec* pos0, Vec* pos1, Vec* pCross, Vec** ppNorm, int flag, int mask)
 {
-    if (__builtin_expect(re4_meoff & 0x400, 0)) {   // measurement only (meoff 0x400): the query twice on copies: the cost of the line checks
-        static int again;
-        if (!again) {
-            Vec a = *pos0, b = *pos1, c;
-            Vec* n;
-            again = 1;
-            hitCheck2(&a, &b, &c, &n, flag, mask);
-            again = 0;
-        }
-    }
     Vec cur;
     Vec la;
     Vec lb;
     Vec lcur;
-    Vec incumbent;
     Vec* pn;
     int ret = 0;
     u32 i;
@@ -1179,11 +1158,9 @@ int cSatMgr::hitCheck2(Vec* pos0, Vec* pos1, Vec* pCross, Vec** ppNorm, int flag
     // stored through a struct view: keeps the `cur = *b` loads below the store like the original
     ((SEckView*) &SEck)->v = type;
     cur = *pos1;
-    const bool reuse = glue_sat_reuse != 0;
     for (i = 0; i < nArray; i++) {
         cSat* sat = fastAt(i);
         if (sat->isAlive()) {
-            cSatBlock* blk = sat->block_p;
             int r;
             PSMTXMultVec(sat->imat, pos0, &la);
             PSMTXMultVec(sat->imat, pos1, &lb);
@@ -1193,21 +1170,17 @@ int cSatMgr::hitCheck2(Vec* pos0, Vec* pos1, Vec* pCross, Vec** ppNorm, int flag
             }
             memclr_asm(polyBit, (sat->polygon_num >> 3) + 1);
             // Before the first hit, cur is still the input endpoint.
-            if (reuse && !ret) {
+            if (!ret) {
                 lcur = lb;
             } else {
                 PSMTXMultVec(sat->imat, &cur, &lcur);
             }
-            if (reuse) incumbent = lcur;
-            r = blkPolyLineCk(sat, blk, &la, &lb, flag, mask, &lcur, &pn, false);
+            r = satLineCk(sat, la, lb, flag, mask, &lcur, &pn, false);
             if (r) {
-                if (!reuse) PSMTXMultVec(sat->imat, &cur, &incumbent);
-                if (GetDistance(&la, &lcur) < GetDistance(&la, &incumbent)) {
-                    PSMTXMultVec(sat->mat, &lb, pos1);
-                    ret = r;
-                    PSMTXMultVec(sat->mat, &lcur, &cur);
-                    pBypassAt = sat;
-                }
+                PSMTXMultVec(sat->mat, &lb, pos1);
+                ret = r;
+                PSMTXMultVec(sat->mat, &lcur, &cur);
+                pBypassAt = sat;
             }
         }
     }
@@ -1238,37 +1211,104 @@ bool cSatMgr::lineBlocked(Vec* from, Vec* to, int flag, int mask)
         memclr_asm(polyBit, (sat->polygon_num >> 3) + 1);
         // Up to the first accepted hit, the full query's incumbent is localTo.
         Vec hit = localTo;
-        if (blkPolyLineCk(sat, sat->block_p, &localFrom, &localTo, flag, mask, &hit, 0, true)) {
+        if (satLineCk(sat, localFrom, localTo, flag, mask, &hit, 0, true)) {
             return true;
         }
     }
     return false;
 }
 
-extern "C" int glue_scope_profile;
-extern "C" int glue_scope_begin(int id);
-extern "C" void glue_scope_end(int id);
+// One segment query in a piece's space.
+struct SatLine : AtLine {
+    cSat* sat;
+    f32 midX, midZ;      // the segment's centre, half its extent and the absolute value of that
+    f32 halfX, halfZ;
+    f32 absX, absZ;
+    u32 low, high;       // the height levels it passes
+    f32 best;            // squared distance of `hit`
+    Vec* hit;            // the nearest hit so far; at first the end of the range that counts
+    Vec* normal;
+    int flag;
+    bool stopAtHit;
 
-// The query stays in piece space for the entire walk. Reuse its XZ segment
-// projection at every node and keep the original polygon visit order.
-static int walkLineBlocks(cSat* sat, cSatBlock* block, Vec* pos0, Vec* pos1,
-                          Vec* mid, Vec* dir, Vec* adir, int flag, u32 reject,
-                          Vec* hit, Vec** normal, const Vec* direction, bool stopAtHit)
+    void setBest(f32 squared)
+    {
+        best = squared;
+        reach = sqrtf(squared) * 1.001f + 10.0f;
+    }
+};
+
+// The segment against a block's box in XZ.
+static inline bool satLineMeetsBlock(const SatLine& line, const cSatBlock* block)
+{
+    const f32 sizeX = block->m_Size.x, sizeZ = block->m_Size.z;
+    const f32 x = line.midX - block->min.x - sizeX * 0.5f;
+    if (fabsf(x) > line.absX + sizeX * 0.5f) {
+        return false;
+    }
+    const f32 z = line.midZ - block->min.z - sizeZ * 0.5f;
+    if (fabsf(z) > line.absZ + sizeZ * 0.5f) {
+        return false;
+    }
+    return !(fabsf(x * line.halfZ - z * line.halfX) > (sizeX * line.absZ + sizeZ * line.absX) * 0.5f);
+}
+
+// The triangles of one leaf (floors or walls as the query's flag says), each once per query. The attribute word of the
+// last one that was nearer than all before, or 0.
+static inline int satLineLeaf(SatLine& line, const cSatBlock* block)
+{
+    cSat* sat = line.sat;
+    const int floors = block->m_nFloor + block->m_nSlope;
+    const u16* no = block->idx;
+    const u16* end = no + floors + block->m_nWall;
+    int ret = 0;
+
+    if (line.flag & SAT_CK_FLOOR) {
+        end = no + floors;
+    } else if (line.flag & SAT_CK_WALL) {
+        no += floors;
+    }
+    for (; no < end; no++) {
+        const u32 bit = 1 << (*no & 7);
+        u8& tested = polyBit[*no >> 3];
+        if (tested & bit) {
+            continue;
+        }
+        tested |= bit;
+        const SAT_POLY* poly = &sat->poly_p[*no];
+        // Four of five triangles in a tower are on another floor
+        if ((poly->levels & 0xFF) > line.high || poly->levels >> 8 < line.low) {
+            continue;
+        }
+        Vec h;
+        const u32 attr = atLineTriangle(sat, poly, line, &h);
+        if (attr) {
+            const f32 x = h.x - line.from.x, y = h.y - line.from.y, z = h.z - line.from.z;
+            const f32 distance = x * x + y * y + z * z;
+            if (distance < line.best) {
+                ret = attr;
+                if (line.stopAtHit) {
+                    return ret;
+                }
+                *line.hit = h;
+                line.normal = &sat->norm_p[poly->m_Normal];
+                line.setBest(distance);
+            }
+        }
+    }
+    return ret;
+}
+
+static int satLineWalk(SatLine& line, const cSatBlock* block)
 {
     int ret = 0;
     for (; block; block = block->m_pList) {
-        if (!block->lineOverlap(mid, dir, adir)) {
+        if (!satLineMeetsBlock(line, block)) {
             continue;
         }
-        int result;
-        if (block->m_Flag & 1) {
-            result = walkLineBlocks(sat, (cSatBlock*) block->idx, pos0, pos1,
-                                    mid, dir, adir, flag, reject, hit, normal, direction, stopAtHit);
-        } else {
-            result = blkPolyLineCkCore(sat, block, pos0, pos1, flag, reject, hit, normal, direction, stopAtHit);
-        }
+        const int result = block->m_Flag & 1 ? satLineWalk(line, (const cSatBlock*) block->idx) : satLineLeaf(line, block);
         if (result) {
-            if (stopAtHit) {
+            if (line.stopAtHit) {
                 return result;
             }
             ret = result;
@@ -1277,80 +1317,35 @@ static int walkLineBlocks(cSat* sat, cSatBlock* block, Vec* pos0, Vec* pos1,
     return ret;
 }
 
-static int blkPolyLineCk(cSat* sat, cSatBlock* block, Vec* pos0, Vec* pos1, int flag, int mask, Vec* hit, Vec** normal, bool stopAtHit)
+// Segment against one piece, in its space. *hit is the end of the range that counts and becomes the nearest hit.
+static int satLineCk(cSat* sat, const Vec& from, const Vec& to, int flag, int mask, Vec* hit, Vec** normal, bool stopAtHit)
 {
-    Vec mid;
-    Vec dir;
-    PSVECAdd(pos0, pos1, &mid);
-    PSVECScale(&mid, &mid, 0.5f);
-    PSVECSubtract(pos0, &mid, &dir);
-    Vec adir = {fabsf(dir.x), 0.0f, fabsf(dir.z)};
-    mid.y = 0.0f;
-    dir.y = 0.0f;
-    const int sample = glue_scope_profile && glue_scope_begin(1); // SCOPE_SAT
-    Vec direction;
-    const Vec* ray = 0;
-    if (glue_sat_reuse) {
-        PSVECSubtract(pos1, pos0, &direction);
-        ray = &direction;
-    }
-    u32 reject = At_line_reject_mask(flag, mask);
-    int result = walkLineBlocks(sat, block, pos0, pos1, &mid, &dir, &adir, flag, reject, hit, normal, ray, stopAtHit);
-    if (sample) glue_scope_end(1);
-    return result;
-}
+    SatLine line;
 
-// Line test of one block's polygons (floor / wall subset by flag), each once per query; keeps
-// the hit closest to pos0 and its normal.
-static int blkPolyLineCkCore(cSat* pAt, cSatBlock* pBlock, Vec* pos0, Vec* pos1, int flag, u32 reject,
-                             Vec* pCross, Vec** ppNorm, const Vec* direction, bool stopAtHit)
-{
-    Vec h;
-    int ret = 0;
-    int start;
-    int end;
-    int n;
-    u16* idx;
-
-    if (flag & SAT_CK_FLOOR) {
-        start = 0;
-        end = pBlock->m_nFloor + pBlock->m_nSlope;
-    } else if (flag & SAT_CK_WALL) {
-        start = pBlock->m_nFloor + pBlock->m_nSlope;
-        end = start + pBlock->m_nWall;
-    } else {
-        start = 0;
-        end = pBlock->m_nFloor + pBlock->m_nSlope + pBlock->m_nWall;
-    }
-    n = end - start;
-    idx = &pBlock->idx[start];
-    idx--;
-    while (n--) {
-        u32 no;
-        SAT_POLY* poly;
-        u32 bit;
-        u32 attr;
-        idx++;
-        no = *idx;
-        poly = &pAt->poly_p[no];
-        bit = 1 << (no & 7);
-        if (polyBit[no >> 3] & bit) {
-            continue;
-        }
-        polyBit[no >> 3] |= bit;
-        attr = At_poly_line_ck_dir(pAt, &h, poly, pos0, pos1, reject, direction);
-        if (attr) {
-            if (GetDistance(pos0, &h) < GetDistance(pos0, pCross)) {
-                if (stopAtHit) {
-                    return attr;
-                }
-                *pCross = h;
-                ret = attr;
-                if (ppNorm) {
-                    *ppNorm = &pAt->norm_p[pAt->poly_p[*idx].m_Normal];
-                }
-            }
-        }
+    line.sat = sat;
+    line.from = from;
+    line.to = to;
+    line.dir.x = to.x - from.x;
+    line.dir.y = to.y - from.y;
+    line.dir.z = to.z - from.z;
+    line.length = sqrtf(line.dir.x * line.dir.x + line.dir.y * line.dir.y + line.dir.z * line.dir.z);
+    line.reject = At_line_reject_mask(flag, mask);
+    line.midX = (from.x + to.x) * 0.5f;
+    line.midZ = (from.z + to.z) * 0.5f;
+    line.halfX = from.x - line.midX;
+    line.halfZ = from.z - line.midZ;
+    line.absX = fabsf(line.halfX);
+    line.absZ = fabsf(line.halfZ);
+    line.low = sat->heightLevel((from.y < to.y ? from.y : to.y) - SAT_LEVEL_SLACK);
+    line.high = sat->heightLevel((from.y < to.y ? to.y : from.y) + SAT_LEVEL_SLACK);
+    line.hit = hit;
+    line.flag = flag;
+    line.stopAtHit = stopAtHit;
+    line.setBest((hit->x - from.x) * (hit->x - from.x) + (hit->y - from.y) * (hit->y - from.y) +
+                 (hit->z - from.z) * (hit->z - from.z));
+    const int ret = satLineWalk(line, sat->block_p);
+    if (ret && normal) {
+        *normal = line.normal;
     }
     return ret;
 }
@@ -1535,6 +1530,13 @@ cSat& cSat::operator=(cSatFile* f)
             if (p[k] < bmin[k]) bmin[k] = p[k];
             if (p[k] > bmax[k]) bmax[k] = p[k];
         }
+    }
+    levelScale = 255.0f / (bmax[1] - bmin[1] + 1.0f);
+    for (u32 i = 0; i < polygon_num; i++) {
+        const u16* no = poly_p[i].v;
+        const f32 a = vtx[no[0]].y, b = vtx[no[1]].y, c = vtx[no[2]].y;
+        const f32 low = a < b ? a : b, high = a < b ? b : a;
+        poly_p[i].levels = heightLevel(low < c ? low : c) | heightLevel(high > c ? high : c) << 8;
     }
     return *this;
 }

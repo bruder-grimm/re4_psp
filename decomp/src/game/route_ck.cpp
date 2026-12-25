@@ -682,18 +682,14 @@ int getNearInfo(cEm* pEm, int mode, int flag)
 // the first with a clear line from 500 above pos. -1 when none.
 static s8 findNearPoint(Vec* pPos, int mode, int flag)
 {
-    f32 dist[10];
-    int idx[10];
+    f32 dist[128];   // route point numbers are s8
     Vec p2;
     RTP* rtp;
     RTP_POINT* pt;
-    int* ip;
     int n;
     int m;
     int i;
     int j;
-    int k;
-    f32 d;
 
     rtp = rtpData();
     if (rtp == NULL) {
@@ -723,38 +719,29 @@ static s8 findNearPoint(Vec* pPos, int mode, int flag)
         return -1;
     }
 #endif
-    for (i = 0; i < m; i++) {
-        dist[i] = 1.0e16f;
+    // PSP port: the points in order of their distance (of two equal ones the later first, as the original's sorted list of
+    // ten), looked for one at a time: the first one is nearly always in clear sight
+    if (n > 128) {
+        n = 128;   // nPoint is a u16; a point past 127 has no s8 number anyway
     }
-    pt = rtpPoint(rtpData());
+    pt = rtpPoint(rtp);
     for (i = 0; i < n; i++) {
-        d = (pPos->x - pt->pos.x) * (pPos->x - pt->pos.x) + (pPos->y - pt->pos.y) * (pPos->y - pt->pos.y) +
-            (pPos->z - pt->pos.z) * (pPos->z - pt->pos.z);
-        for (j = m; j > 0; j--) {
-            if (d > dist[j - 1]) {
-                break;
-            }
-        }
-        if (j < m) {
-            for (k = m - 1; k > j; k--) {
-                idx[k] = idx[k - 1];
-                dist[k] = dist[k - 1];
-            }
-            idx[j] = i;
-            dist[j] = d;
-        }
-        pt++;
+        dist[i] =(pPos->x - pt[i].pos.x) * (pPos->x - pt[i].pos.x) + (pPos->y - pt[i].pos.y) * (pPos->y - pt[i].pos.y) +
+                  (pPos->z - pt[i].pos.z) * (pPos->z - pt[i].pos.z);
     }
-    if (mode != 0) {
-        return idx[0];
-    }
-    pt = rtpPoint(rtpData());
     p2 = *pPos;
     p2.y += 500.0f;
-    for (i = 0, ip = idx; i < m; i++, ip++) {
-        if (rckLineHitCheck(&p2, &pt[*ip].pos, flag, 0) == 0) {
-            return *ip;
+    for (i = 0; i < m; i++) {
+        int near = 0;
+        for (j = 1; j < n; j++) {
+            if (dist[j] <= dist[near]) {
+                near = j;
+            }
         }
+        if (mode != 0 || rckLineHitCheck(&p2, &pt[near].pos, flag, 0) == 0) {
+            return near;
+        }
+        dist[near] = 1.0e16f;
     }
     return -1;
 }

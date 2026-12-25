@@ -45,7 +45,7 @@ int cPlPush::catchCheck()
         pos.x = em->pos.x;
         pos.y = em->pos.y + 300.0f;
         pos.z = em->pos.z;
-        if (SatMgr.hitCheck(&m_pEm->getPartsPtr(0)->world, &pos, 0, 0, 0, 0x800) != 0) {
+        if (SatMgr.lineBlocked(&m_pEm->getPartsPtr(0)->world, &pos, 0, 0x800) != 0) {
             continue;
         }
         if (At_em_rect_rect_ck(m_pEm, em)) {
@@ -309,7 +309,7 @@ int cPlPush::emSandCheck(f32 w, f32 h, f32 dy, Vec* pos)
     v1.z = h + sand;
     RotVector(&v1, &rot, &v1);
     PSVECAdd(&v1, &v0, &v1);
-    if (SatMgr.hitCheck(&v0, &v1, 0, 0, 0, 0) == 0) {
+    if (SatMgr.lineBlocked(&v0, &v1, 0, 0) == 0) {
         v0.x = -w;
         v0.y = base;
         v0.z = 0.0f;
@@ -320,7 +320,7 @@ int cPlPush::emSandCheck(f32 w, f32 h, f32 dy, Vec* pos)
         v1.z = h + sand;
         RotVector(&v1, &rot, &v1);
         PSVECAdd(&v1, &v0, &v1);
-        if (SatMgr.hitCheck(&v0, &v1, 0, 0, 0, 0) == 0) {
+        if (SatMgr.lineBlocked(&v0, &v1, 0, 0) == 0) {
             return 0;
         }
     }

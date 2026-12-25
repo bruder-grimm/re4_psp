@@ -28,6 +28,7 @@
 #include "esp.h"
 #include "rnd.h"
 #include "math_sub.h"
+#include "foot_shadow.h"
 #include "eprintf.h"
 #include "db_log.h"
 #include <string.h>
@@ -64,7 +65,11 @@ struct R30bWork {
 static R30bWork* r30b_work;
 
 
+#if RE4_PSP
+static const Vec r30b_cableOfs = {-200.0f, -1000.0f, 700.0f};   // PS2 (st3_0.rel 0x1bd40)
+#else
 static f32 r30b_cableOfs = 6000.0f;
+#endif
 static f32 r30b_spd = 100.0f;
 static f32 r30b_accel = 5.0f;
 static Vec r30b_patrolTbl0[2] = {{-11900.0f, -2000.0f, -6500.0f}, {-7000.0f, -2000.0f, -5000.0f}};
@@ -146,10 +151,21 @@ void R30bInit()
 
                     if (cable) {
                         MotionSetCore(cable, &cable->Motion, ROOM_ARC_PTR(pG->pRoom, 0x21), 0, 0, 1, 0);
+#if RE4_PSP   // PS2 (st3_0.rel 0x14b74): too small to be seen, it only casts the crane's shadow
+                        cable->pos.x += r30b_cableOfs.x;
+                        cable->pos.y += r30b_cableOfs.y;
+                        cable->pos.z += r30b_cableOfs.z;
+                        cable->be_flag |= 0x1010;
+                        Vec sca = {0.01f, 0.01f, 0.01f};
+                        cable->setSca(&sca);
+                        cable->pFsdTbl = &Obm72_fs_tbl;
+                        cable->LightInfo.EnableMask = 4;
+#else
                         cable->pos.y += r30b_cableOfs;
                         cable->be_flag |= 0x1010;
                         Vec sca = {0.3f, 0.3f, 0.3f};
                         cable->setSca(&sca);
+#endif
                     }
                 }
                 r30b_work->magnet = SetObjSmd(ROOM_ARC_PTR(pG->pRoom, 0x28), ROOM_ARC_PTR(pG->pRoom, 0x20), &crane->pos, &crane->ang, 0x10, 1);
@@ -820,7 +836,11 @@ static void R30bCrane()
             crane->setPos(&c->pos);
             magnet->setPos(&c->pos);
             cable->setPos(&c->pos);
+#if RE4_PSP
+            cable->setPos(cable->pos.x + r30b_cableOfs.x, cable->pos.y + r30b_cableOfs.y, cable->pos.z + r30b_cableOfs.z);
+#else
             cable->setPos(cable->pos.x, cable->pos.y + r30b_cableOfs, cable->pos.z);
+#endif
             light->setPos(light->pos.x, light->pos.y, c->pos.z);
             if (c->nCatch > 0) {
                 for (i = 0; i < c->nCatch; i++) {

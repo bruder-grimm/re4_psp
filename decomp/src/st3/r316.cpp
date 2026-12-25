@@ -104,6 +104,8 @@ void R316Init()
     SmdSetTrans(0x3D, 1);
     SmdSetTrans(0x3E, 0);
     SceSetItemEvent(7, 0x84, 3, 2, r316_openShelf, r316_openedShelf, 0, 0);
+    // PSP port: only the PS2's version of this room starts these effects of its disc data
+    EstSet(0, -1, 0, 0, EFF_ROOM, 0x2, 0xA01, ESP_CORE_KIND_NONE, 0, 0);
 }
 
 // Per-frame room main: nothing.

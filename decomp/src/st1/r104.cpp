@@ -209,7 +209,12 @@ static void r104_checkBgmPlay()
         SceSleep(1);
     }
     SndRoomStrStart(1, 3, 1);
+#ifdef RE4_PSP
+    while (!(RsfCheck(G_ROOM_ID, 3) && RsfCheck(G_ROOM_ID, 6) && RsfCheck(G_ROOM_ID, 9) && RsfCheck(G_ROOM_ID, 12) &&
+             RsfCheck(G_ROOM_ID, 29) && RsfCheck(G_ROOM_ID, 30))) {
+#else
     while (!(RsfCheck(G_ROOM_ID, 3) && RsfCheck(G_ROOM_ID, 6) && RsfCheck(G_ROOM_ID, 9) && RsfCheck(G_ROOM_ID, 12))) {
+#endif
         SceSleep(1);
     }
     while (SceCountEmAlive(0x10, 0x20) != 0) {
@@ -222,10 +227,14 @@ static void r104_checkBgmPlay()
 static void r104_execEmDash()
 {
     RsfSet(G_ROOM_ID, 15);
+#if !RE4_PSP   // not in the PS2's
     pG->Em_list[0xF2].be_flag |= 1;
+#endif
     pG->Em_list[0xFC].be_flag |= 1;
     pG->Em_list[0xFD].be_flag |= 1;
+#if !RE4_PSP   // not in the PS2's
     setEm(0xF2, -1, 0, 1, 1);
+#endif
     setEm(0xFC, -1, 0, 1, 1);
     setEm(0xFD, -1, 0, 1, 1);
     r104_work->emNum += 3;
@@ -491,6 +500,12 @@ int EmReset_set(EmReset* r)
     if (RsfCheck(G_ROOM_ID, r->flagC)) {
         return 0;
     }
+#ifdef RE4_PSP   // the PS2's waves come twice, not three times
+    if (RsfCheck(G_ROOM_ID, r->flagB)) {
+        RsfSet(G_ROOM_ID, r->flagC);
+        return 0;
+    }
+#endif
     if (FlagChkVar(&pG->Room_flg, (u32) r->flagD) == 0) {
         r->em[0].setEm(r->R104ResetData::em[0], -1, 0, 0, 1);
         r->em[1].setEm(r->R104ResetData::em[1], -1, 0, 0, 1);
@@ -639,17 +654,41 @@ static void r104_checkEmReset()
     }
     for (;;) {
         SceSleep(1);
+#ifdef RE4_PSP   // the PS2's: nothing before the three (r104_execEmDash) have come
+        if (!RsfCheck(G_ROOM_ID, 15)) {
+            continue;
+        }
+#endif
         alive = SceCountEmAlive(0x10, 0x20);
         if (SceAtHitCheck(3) == 1) {
             RsfSet(G_ROOM_ID, 5);
             RsfSet(G_ROOM_ID, 6);
             RsfSet(G_ROOM_ID, 7);
         }
+#ifdef RE4_PSP   // the PS2's (st1_1.rel A0AC): two enemies by area, the crowd limited to 7
+        if (!RsfCheck(G_ROOM_ID, 29) && SceAtHitCheck(21) == 1) {
+            SceThinOutGanado(7, 0);
+            RsfSet(G_ROOM_ID, 29);
+            setEm(248, -1, 0, 1, 1);
+            setEm(254, -1, 0, 1, 1);
+            continue;
+        }
+        if (!RsfCheck(G_ROOM_ID, 30) && alive < 8 && (SceAtHitCheck(22) == 1 || SceAtHitCheck(23) == 1)) {
+            RsfSet(G_ROOM_ID, 30);
+            setEm(242, -1, 0, 1, 1);
+            setEm(254, -1, 0, 1, 1);
+            continue;
+        }
+#endif
         area = r104_checkNowArea();
         if (area < 0) {
             continue;
         }
+#ifdef RE4_PSP
+        if (alive >= 7) {
+#else
         if (r104_work->emNum - alive < r104_work->resetCnt * 3 + 3) {
+#endif
             continue;
         }
         r104_execEmReset(area);
@@ -747,14 +786,20 @@ static void r104_execEvent00()
     setEm(0xF1, -1, 0, 1, 1);
     setEm(0xF3, -1, 0, 1, 1);
     setEm(0xF4, -1, 0, 1, 1);
+#if !RE4_PSP   // not in the PS2's
     setEm(0xF5, -1, 0, 1, 1);
+#endif
     setEm(0xF6, -1, 0, 1, 1);
     setEm(0xF7, -1, 0, 1, 1);
+#if !RE4_PSP   // not in the PS2's
     setEm(0xF8, -1, 0, 1, 1);
     setEm(0xF9, -1, 0, 1, 1);
     setEm(0xFA, -1, 0, 1, 1);
+#endif
     setEm(0xFB, -1, 0, 1, 1);
+#if !RE4_PSP   // not in the PS2's
     setEm(0xFE, -1, 0, 1, 1);
+#endif
     SceExec(0x12, (TaskFunc) r104_initEmPatrol, 0, 0, SCE_PRIO_DEF_2, 0);
     SceExec(0x12, (TaskFunc) r104_checkEmReset, 0, 0, SCE_PRIO_DEF_2, 0);
     SndBgmTblSet(0x104, 1);

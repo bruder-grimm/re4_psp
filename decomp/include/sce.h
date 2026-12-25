@@ -31,6 +31,9 @@ int SceMesGetSelection();
 void SceMesWait();
 void SceSndCallThunder();
 int SceCheckEmAlive(cEm* pEm);
+#ifdef RE4_PSP
+int SceThinOutGanado(int limit, int hidden);
+#endif
 int SceCountEmAlive(int em_id, int em_id_end);
 void SceDestroyEm(int em_id, int em_id_end);
 void SceInitItemEvent();

@@ -450,6 +450,8 @@ static void r117_LightMechanismInit()
 {
     SceEventStart(1);
     if (RsfCheck(G_ROOM_ID, 2) == 0) {
+        // PSP port: only the PS2's version of this room starts these effects of its disc data
+        EstSet(0, -1, 0, 0, EFF_ROOM, 0x29, 0x1, ESP_CORE_KIND_ROOM02, 0, 0);
         CamCtrl.CutCall(4);
         SceSleep(30);
         r117_LightSet(1);
@@ -463,6 +465,9 @@ static void r117_LightMechanismInit()
             SceSleep(1);
         }
         SceSleep(30);
+        EffectEspDelete(1, ESP_CORE_KIND_ROOM02, 0, 0);
+        EffectEspgenDelete(1, ESP_CORE_KIND_ROOM02, 0);
+        EffectEfmDelete(1, ESP_CORE_KIND_ROOM02, 0);
     }
     CamCtrl.CutCall(2);
     W->step++;

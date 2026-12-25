@@ -15,6 +15,8 @@
 #include "motion.h"
 #include "esp.h"
 #include "snd.h"
+#include "etc_model.h"
+#include "emdoor.h"
 
 // Room 4-0A (D:/Bio4/Prog/r40a.cpp): the storage room; the duralumin case, the two cabinets and
 // the Ganado that show up once the key items were taken.
@@ -88,6 +90,12 @@ void R40aInit()
     SceSetItemEvent(8, 0x80, 1, 9, r40a_DuraluminCaseOpen, r40a_DuraluminCaseOpened, (void*) 0x17, 0);
     SceSetItemEvent(9, 0x87, 2, 8, r40a_TanaOpen, r40a_TanaOpened, (void*) 0x19, 0);
     SceSetItemEvent(0xA, 0x83, 3, 7, r40a_TanaOpen, r40a_TanaOpened, (void*) 0x1B, 0);
+#ifdef RE4_PSP   // as the PS2's
+    cEmDoor* door[2];
+    if (getRoomEtcDoor(20, &door[0], 1) && getRoomEtcDoor(21, &door[1], 1)) {
+        door[0]->setDoor(door[1]);   // the two halves of a double door
+    }
+#endif
 }
 
 // Per-frame room main: nothing.
