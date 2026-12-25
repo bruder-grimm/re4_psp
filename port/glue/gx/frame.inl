@@ -185,9 +185,7 @@ static void frame_begin(void)
     proj_dirty = vp_dirty = 1;
     /* emitted now, or by imm_draw after it took in the game's full-screen quads */
     if (clear_pending) {
-        /* culled distance ends in fog colour (also with the ramp off; the game's clear colour, mostly black, filled
-         * everything past the cut) */
-        clear_color = fog_ramp_on() || fog_cut_on() ? 0xFF000000u | fog_color_now() : clear_rgba;
+        clear_color = clear_rgba;
         clear_depth = clear_z;
         if (!clear_defer) {
             frame_clear();

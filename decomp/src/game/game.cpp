@@ -75,7 +75,7 @@
 #include "light_area.h"
 
 #ifdef __psp__
-// PSP port: 1 = a boss is alive. render_options.inl then lifts the draw limit and the fog wall that comes with it.
+// PSP port: 1 = a boss is alive. gx_pixel_state.inl fits the fog over the whole arena.
 extern "C" { int re4_boss_alive; }
 static void bossAliveUpdate()
 {

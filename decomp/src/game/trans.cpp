@@ -55,7 +55,6 @@ void SetDrawTmpBufType(int type);   // game/TmpBuf.cpp (C++)
 extern "C" int glue_dbg_flags(void);  // gxdbg.txt, read once by the glue
 #ifdef __psp__
 extern "C" f32 glue_scenery_far;
-extern "C" int re4_w1_on;
 extern "C" int re4_look_view;
 extern "C" int glue_scenelight_ambient;
 // PS2 baked room colours (ps2swap FLAG_PS2_BAKED in the BIN flags): drawn unlit, so no per-model light selection
@@ -548,7 +547,6 @@ extern "C" u32 re4_r2off;
 extern "C" int re4_occl_hidden(int room, const f32 (*v)[4], const f32* c, const f32* h);
 extern "C" int re4_occl_dry;
 extern "C" int re4_occl_enabled(void);
-extern "C" f32 glue_fog_solid(void);
 extern "C" int nr_dumping(void);
 extern "C" void glue_log(const char* fmt, ...);
 extern "C" int re4_occl_bone_hidden(const f32* p, f32 radius);
@@ -655,12 +653,6 @@ void ModelTrans(cModel* m)
             LIGHT_POS(m, li, c);
         } else {
             PSVECAdd(&m->pos, &li->Offset, &c);
-        }
-        {   // in solid fog (what sticks out is nearly all fog): the same colour as everything behind it. In every room
-            const f32* z = pG->Camera.v_mat[2];
-            if (-(z[0] * c.x + z[1] * c.y + z[2] * c.z + z[3]) - radius * 0.5f > glue_fog_solid()) {
-                return;
-            }
         }
         if (!(re4_smalloff & 0x10) && !re4_occl_enabled()) {
             goto occl_done;   // P5: occlusion off (no occl.txt): no frustum test, no bone box (the AddOt cull below still culls)
@@ -1242,10 +1234,6 @@ void Render()
     g_prev_add_tpl_addr = (void*) -1;
     re4_bone_wb_flush();   // PSP port: palettes made outside objTrans (me.c) reach RAM before the GE reads them
     GXSetCurrentGXThread();
-    // PSP port: the 18 m draw distance (gx/model_renderer.inl W1) was approved for the village. It hit every room with fog: r228's
-    // doorway ended in a fog wall (the game's fog ends at 207 m), r222's cutscene lost geometry. Stage 1 only. Stage 1 cutscenes
-    // too since 2026-12-21: without W1 the opening shot had almost no fog and the unfogged sky drew black (big boss).
-    re4_w1_on = (pG->room_id >> 8) == 1;
     re4_look_view = StaFlagChk(pG, STA_BINOCULAR);
     if (SysFlagChk(pG, SYS_SCISSOR_ON)) {
         StaFlagOn(pG, STA_SCISSOR);

@@ -128,9 +128,8 @@ static void bones_to_vram(void);
 static int light_round = 1;
 extern f32 glue_dl_far, glue_dl_far_prop;
 static f32 dl_lod_dist;
-/* fog_ramp (fogramp.txt): fog fitted to end at the cull distance (fog_fit); off: it also fogs the sky dome solid */
 /* ge_busy (gebusy.txt): no kicks before the frame end, so ge wait = the GE's busy time (combines with any probe) */ /* gecycle.txt: GE cost probe, mode per 120-frame log window: 0 normal 1 no skinned draws 2 no static draws 3 no immediate draws 4 no draws 5 GE kicked after every draw (mesh blocks follow 1/2/4), 7 (fixed only) static blocks drawn with a 1-pixel scissor (vertex fetch + transform, no fill), 6 (fixed) static blocks at half viewport scale (1/4 pixels), 8 (fixed) DXT1 textures sampled as swizzled T4 (format probe), 9 (fixed) no kicks before the frame end (ge wait = GE busy time). gecycle.txt with one digit: that mode for the whole run */
-static int ge_cycle, ge_probe_mode, ge_probe_fixed, ge_busy, ge_sync_probe, frame_delay_us, fog_ramp;
+static int ge_cycle, ge_probe_mode, ge_probe_fixed, ge_busy, ge_sync_probe, frame_delay_us;
 /* stat_tris: lists n/3, fans n-2; strip draws add their list's count themselves (the strip's degenerate joins are not
  * triangles). wire.txt: everything but the immediate draws (HUD, text) as line strips through the same indices */
 #define GEDRAWC(c_, p_, v_, n_, i_, b_)                                                                              \
@@ -156,27 +155,14 @@ static int ge_cycle, ge_probe_mode, ge_probe_fixed, ge_busy, ge_sync_probe, fram
 /* enemyoff.txt (hex), docs/devlog.md: bit0 = no Ganado cap (old path), bit1 = test: kill a Ganado every 5 s */
 u32 re4_enemyoff;
 int glue_shd_probe; /* shdprobe.txt: shadow.cpp logs the Id 4 (shadow) lights */
-/* trans.cpp Render: this room and moment may use the W1 cut */
-int re4_w1_on;
-/* trans.cpp: the binocular view is on. It looks across the whole village (r101; its sky dome reaches 113 m: a nearer
- * cut dropped half of it), so the W1 cut moves out and the game's own thin fog stays: at 18 m the view was a wall of
- * fog (2026-12-22) */
+/* trans.cpp: the binocular view is on; it draws the whole valley */
 int re4_look_view;
-#define LOOK_FAR 130000.0f
 extern int re4_boss_alive; /* game.cpp */
 extern int re4_room_sky;   /* scroll.cpp: the room has a sky dome */
-#define NO_FAR 1000000.0f
 /* trans.cpp / trans_lit.cpp: 1 = all scenery (kindid 2) takes the room ambient only. Never defined until 2026-12-20:
  * link.py stubbed the name as a function and the game read its first instruction word (non-zero), so lit scenery
  * (r100's tree trunks) got no lights and drew black. 0: the game's lights (PS2 baked scenery still skips them) */
 int glue_scenelight_ambient;
-#define DRAW_NEAREST 18000.0f          /* the draw distance under fog never gets shorter (render_options.inl) */
-#define ROOM_FAR 100000.0f             /* no room without a sky is longer */
-f32 re4_w1_far = DRAW_NEAREST;         /* the draw distance now, game units = mm */
-static f32 draw_distance_fixed;        /* worldoff.txt second number (tests): this distance in every frame */
-static f32 fog_fit_far = DRAW_NEAREST; /* gx_pixel_state.inl GXSetFog: the game's fog curve is matched up to here */
-/* worldoff.txt (hex): world-render lever items off, bit per item (W0 1, W1 2, W2 4, W3 8; docs/devlog.md) */
-u32 re4_worldoff;
 u32 re4_r2off =
     0x91; /* r2off.txt (hex): round-2 speedups turned off, bit per item (A/B control =
            * ffffffff). Default 0x91: lights cap 4 (1), ChannelCol cache (0x10) and cloth one-sqrt (0x80) measured no

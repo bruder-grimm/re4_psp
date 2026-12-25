@@ -44,6 +44,13 @@ The map of the repository is in the [README](../README.md#find-your-way-around).
 - **All 157 rooms** (s108, `disc_r14`): every one loads, no fatal line. r117's rain streaks are on the PS2 picture too, fainter. r20b, r30c, r11c, r212,
   r102, r105, r106 and r100's trees match the PS2. r206's missing obm5500 belongs to a scene that is a movie: no fault.
 - `snap.sh` refuses a snapshot without `re4.prx`: an empty one hung the PSP.
+- **20 saves (PPSSPP).** Twenty slots filled by typewriter, each loaded through the title's Load menu: 20 of 20 the right room. A slot overwritten on the
+  full list loads the new game, its neighbour is unchanged. Rooms that open with a radio call (r207, r210) do not take a scripted save. PSP open.
+- **The port's fog and draw limit are gone (big boss).** Stage 1 ended in solid fog at a distance that followed the frame time (18 to 110 m). It only grew
+  while a frame needed under 28.5 ms, so the view into the village (28 ms) stayed at 35 m and the fog came back. Now every room draws up to the end of the
+  game's own fog, and the sky takes the PS2's own sky fog, as stages 2 to 5 did already. Out: `draw_distance_follow`, `fog_fit`, `re4_w1_on`,
+  `glue_fog_solid`, `worldoff.txt`, `fogramp.txt`, `fogvar.txt`, `far.txt`. Entries below about W1 or the 18 m cut are history.
+  PSP, village walk, 2,089 frames: 29.5 to 29.1 fps, slow frames 15 to 63, triangles 20,300 to 22,800. The still view into the village: 31.7 ms.
 - **Menu pictures had 16 colours.** `ps2swap.gc_tpl` cut every opaque 256-colour picture of the menu files to 16, except the codec's. Error 8 to 14
   of 255, and the title lost its green and brown. `ps2body.T8_MENUS` names the files that keep 256: title, chapter ends, results, `omk_*`, item, puzzle,
   bottle cap and merchant screens. Up to 190 KB more in a menu opened in a room, 1.7 MB on the title (10 MB free there). Data: `build/disc_r15`.

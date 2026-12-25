@@ -538,12 +538,10 @@ u32 *me_clip_submit(const MeClip *c, u32 vt, int *slot)
     if (!me_mode || (re4_meoff & 0x800)) {
         return 0; /* 0x800: the zero-load reference (clips on the CPU) */
     }
-    /* W0 off: the old 32 / 32 */
-    u32 cap = re4_worldoff & 1 ? 32 : ME_RING, scap = re4_worldoff & 1 ? 32 : ME_SUBS;
-    if (ctl.wr - harvested_jobs >= cap) {
+    if (ctl.wr - harvested_jobs >= ME_RING) {
         harvest_results();
     }
-    if (ctl.wr - harvested_jobs >= cap || frame_jobs >= (int)scap) {
+    if (ctl.wr - harvested_jobs >= ME_RING || frame_jobs >= ME_SUBS) {
         stat_queue_full++;
         return 0;
     }

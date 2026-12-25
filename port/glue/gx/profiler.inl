@@ -61,25 +61,9 @@ static void scope_report(void)
     }
 }
 
-/* What the last frame needed of its 33.3 ms: all but the wait for the vertical blank. That lies between main.cpp's
- * marks 3
- * ("DRAW REMAIN") and 0 ("PROCESS TOTAL", the frame's end), together with the swap. A wait for the GE in there counts
- * as work. */
-static u32 frame_busy_us;
-static void frame_busy_mark(int no, u32 now)
-{
-    static u32 started_at, waited;
-    if (no == 3) {
-        waited = ge_wait_total_us;
-    } else if (no == 0) {
-        frame_busy_us = prof_last - started_at + (ge_wait_total_us - waited);
-        started_at = now;
-    }
-}
 void glue_prof_mark(int no, const char *name)
 {
     u32 now = sceKernelGetSystemTimeLow();
-    frame_busy_mark(no, now);
     u32 pc[NPC];
     int pc_on = glue_prf_flag == 0x31465250;
     if (pc_on) {

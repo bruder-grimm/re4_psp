@@ -10,48 +10,6 @@
  * now moves only the far-list switch (dl_lod_dist: parts past it draw their coarse idx_lod). */
 /* the look view draws the whole valley, mostly tiny far triangles: the GE has room (PSP: 49k tris, wait 0.2 ms) */
 #define NR_TRI_BUDGET (re4_look_view ? 60000u : 48000u)
-/* The draw distance under fog (stage 1, trans.cpp Render) follows the time the frames need: nearer while they are too long,
- * further while there is room. The fog ends there (fog_fit), so what moves is haze, never an edge. A room without a sky
- * (r117's church) ends at its walls and starts with everything. */
-#define BUSY_HIGH 31500.0f /* us of the 33.3 ms a frame has; between the two the distance stays */
-#define BUSY_LOW 28500.0f
-#define SKY_FAR 110000.0f /* the village's sky dome and the end of its fog are at 113 m */
-#define START_FAR 30000.0f /* a new room with a sky */
-static f32 draw_distance_follow(f32 distance, f32 farthest)
-{
-    f32 busy = (f32)frame_busy_us;
-    if (busy > BUSY_HIGH) {
-        /* a far view that turns into the crowd: twice as fast down to 40 m (r101, 2026-12-24: seven slow frames in half a second) */
-        f32 fast = distance > FOG_SHIFTED ? 2.0f : 1.0f;
-        distance *= 1.0f - fminf((busy - BUSY_HIGH) / BUSY_HIGH * 0.2f, 0.04f) * fast;
-    } else if (busy < BUSY_LOW) {
-        distance *= 1.0f + fminf((BUSY_LOW - busy) / BUSY_LOW * 0.02f, 0.005f);
-    }
-    return fmaxf(fminf(distance, farthest), DRAW_NEAREST);
-}
-static void draw_distance_frame(void)
-{
-    extern unsigned char *pG;
-    static u32 room;
-    static f32 distance = START_FAR;
-    u32 now_in = pG ? *(u16 *)(pG + 0x4F9C) : 0;
-    if (room != now_in) {
-        room = now_in;
-        distance = re4_room_sky ? START_FAR : ROOM_FAR;
-    }
-    if (draw_distance_fixed > 0.0f) {
-        distance = draw_distance_fixed;
-    } else if (re4_boss_alive) { /* never hidden by the fog (user, 2026-12-22); 3 % a frame, so the haze does not jump */
-        distance = fminf(distance * 1.03f, NO_FAR);
-    } else if (distance > ROOM_FAR) {
-        distance *= 0.97f;
-    } else {
-        distance = draw_distance_follow(distance, re4_room_sky ? SKY_FAR : ROOM_FAR);
-    }
-    re4_w1_far = re4_look_view ? LOOK_FAR : distance;
-    /* a closed room keeps the near fit: matched over 250 m, r102's haze at 5 m was gone */
-    fog_fit_far = re4_look_view || re4_room_sky || re4_boss_alive ? re4_w1_far : fminf(re4_w1_far, DRAW_NEAREST);
-}
 static f32 nr_lod_base;
 static void nr_budget_frame(void)
 {
@@ -92,30 +50,12 @@ static void nr_budget_frame(void)
      * everything); the budget scale only moves the far-list switch (dl_lod_dist) nearer: far parts draw their low list.
      * Tried the game's own far plane (VIEW::setFarPlane, village 70 m): 1 instance a frame fewer, no gain. */
     f32 far = fog_on && fog_end > 0.0f ? fog_end : 1e9f;
-    static f32 scenery_boot = -1.0f;
-    if (scenery_boot < 0.0f) {
-        scenery_boot = glue_scenery_far;
-    }
-    draw_distance_frame();
-    if (re4_w1_on && !(re4_worldoff & 2) && fog_on && far > re4_w1_far) {
-        /* W1: draw distance cut to re4_w1_far under fog (fog_fit ends the fog there); the game's scenery models
-         * (trans.cpp kindid 2) past it get no batch, lights or draw. No fog (interiors): unchanged. worldoff 2: off */
-        far = re4_w1_far;
-        glue_scenery_far = scenery_boot > 0.0f && scenery_boot < far ? scenery_boot : far;
-    } else {
-        glue_scenery_far = scenery_boot;
-    }
     dl_far = far;
     /* small parts too: at 0.75 they vanished before the fog covered them */
     dl_far_prop = far;
     f32 lod = nr_lod_base * nr_far_scale;
     dl_lod_dist = lod < 2000.0f ? 2000.0f : lod;
     dl_lod2_dist = dl_lod_dist * 2.5f; /* far2 (super-low) follows the far switch */
-    /* fog ramp follows the cull distance */
-    if (fog_ge_end != (fog_end > dl_far && fog_ramp ? dl_far : fog_end)) {
-        fog_fit();
-        state_generation++;
-    }
 }
 
 /* nrvar.txt (two digits, A/B switches): first 1 = the old one-colour estimate for lit rigid parts, second 1 = the old
@@ -260,9 +200,7 @@ static NR_COLD void nr_load_switches(void)
     glue_fog_probe = glue_switch_present("fogprobe.txt");
     vram_flip_ram = !glue_switch_present("noflipram.txt");
     {
-        extern int glue_fog_var;
-        char v[8] = {0};
-        glue_fog_var = glue_switch_text("fogvar.txt", v, sizeof v) ? atoi(v) : 0;
+        char v[16] = {0};
         fill_cap_on = glue_switch_present("fillcap.txt");
         if (glue_switch_text("mipbias.txt", v, sizeof v)) {
             glue_mip_bias = atoi(v);

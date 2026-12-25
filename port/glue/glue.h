@@ -62,8 +62,6 @@ int glue_switch_text(const char *name, char *text, int size); /* 1 = it exists; 
  * invalidate. r2off 0x1000: always ranged (old). */
 extern u32 re4_r2off;
 extern u32 re4_enemyoff;
-/* worldoff.txt: world-render items off (bit per item W0..W3) */
-extern u32 re4_worldoff;
 extern u32 re4_kernoff;   /* kernoff.txt: kernel-time cuts off, bit per item (gx.c, docs/devlog.md) */
 extern u32 re4_smalloff;  /* smalloff.txt: small-item speedups off, bit per item (gx.c) */
 extern u32 re4_staticoff; /* staticoff.txt: code-read items off, bit per item (gx.c) */

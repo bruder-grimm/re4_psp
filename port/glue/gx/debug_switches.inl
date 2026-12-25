@@ -141,19 +141,6 @@ int glue_dbg_flags(void)
     }
     {
         char v[16] = {0};
-        if (glue_switch_text("worldoff.txt", v, sizeof v)) {
-            char *e_;
-            re4_worldoff = strtoul(v, &e_, 16);
-            u32 d_ = strtoul(e_, 0, 10);
-            if (d_ > 1000) {
-                draw_distance_fixed = (f32)d_;
-            }
-        }
-        glue_log("gx: worldoff %08x (world-render items off: W0 1 W1 2 W2 4 W3 8), fixed draw distance %.0f\n",
-                 re4_worldoff, draw_distance_fixed);
-    }
-    {
-        char v[16] = {0};
         if (glue_switch_text("smalloff.txt", v, sizeof v)) {
             re4_smalloff = strtoul(v, 0, 16);
         }
@@ -204,16 +191,6 @@ int glue_dbg_flags(void)
         }
     }
     {
-        SceUID bf = glue_switch_open("fogramp.txt");
-        fog_ramp = !(re4_worldoff & 2); /* W1: fog ends at the W1 draw distance */
-        if (bf >= 0) {
-            sceIoClose(bf);
-            fog_ramp = 1;
-            glue_log("gx: fogramp on\n");
-        }
-    } /* off by default: any end before the game's steepens the whole ramp (r101 s -7075 e 175030, far 13629: 82 % fog
-         at 10 m instead of 9 %) */
-    {
         char v[16] = {0};
         if (glue_switch_text("fdelay.txt", v, sizeof v)) {
             frame_delay_us = atoi(v);
@@ -245,20 +222,6 @@ int glue_dbg_flags(void)
         if (glue_switch_present("nolight.txt")) {
             world_light = 0;
             glue_log("gx: nolight.txt: view-space lighting\n");
-        }
-    }
-    /* far.txt next to the EBOOT: "<draw distance> <for small parts>" (game units; device frame-rate tests) */
-    {
-        extern f32 glue_dl_far, glue_dl_far_prop;
-        char b[64];
-        if (glue_switch_text("far.txt", b, sizeof b)) {
-            char *e;
-            f32 a = (f32)strtol(b, &e, 10), c = (f32)strtol(e, &e, 10);
-            if (a > 1000.0f) {
-                glue_dl_far = a;
-            }
-            glue_dl_far_prop = c > 1000.0f ? c : glue_dl_far * 0.75f;
-            glue_log("gx: far.txt: draw distance %.0f, small parts %.0f\n", glue_dl_far, glue_dl_far_prop);
         }
     }
     { /* sceneryfar.txt: render-only maximum view depth for scenery models, in game units */

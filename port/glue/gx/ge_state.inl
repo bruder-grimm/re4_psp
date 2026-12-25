@@ -189,9 +189,8 @@ static __attribute__((noinline)) void apply_state_slow(void)
     k.ac1 = alpha_compare_fn1;
     k.ar1 = alpha_compare_ref1;
     if (k.fog) {
-        int ramp = depth_test_on && depth_write_on;
-        k.fs = ramp ? fog_ge_start : fog_start;
-        k.fe = ramp ? fog_ge_end : fog_end;
+        k.fs = fog_start;
+        k.fe = fog_end;
         k.fc = fog_color;
     }
     int all = !state_shadow_valid || applied_state_debug != gx_dbg;
@@ -236,11 +235,8 @@ static __attribute__((noinline)) void apply_state_slow(void)
     }
     if (all || k.fog != last.fog || k.fs != last.fs || k.fe != last.fe || k.fc != last.fc) {
         if (fog_on && projection_type == 0) {
-            /* the ramp to the cull distance for all depth-tested draws, effects too: with the game's weak fog they
-             * floated in front of fogged houses. (PS2: the fog is a filter over the picture, effects included) */
-            int ramp = depth_test_on;
             sceGuEnable(GU_FOG);
-            sceGuFog(ramp ? fog_ge_start : fog_start, ramp ? fog_ge_end : fog_end, fog_color);
+            sceGuFog(fog_start, fog_end, fog_color);
         } else {
             sceGuDisable(GU_FOG);
         }
@@ -303,8 +299,6 @@ static void model_state_set_blend(int b)
         sceGuDisable(GU_BLEND);
     }
 }
-/* the 18 m limit hides its cut in solid fog, sky included; the look view and every other room show the sky's own fog */
-static int sky_in_solid_fog(void) { return re4_w1_on && !re4_look_view; }
 /* zmode: cModel z_mode (0 test + write, 1 test, 2 always, else the current GX depth state); cull: GX cull mode; blend:
  * trans.cpp blend_mode (-1: none yet) */
 void nr_model_state(int zmode, int cull, int blend)
@@ -327,15 +321,10 @@ void nr_model_state(int zmode, int cull, int blend)
     static u32 nms_gen = ~0u, nms_fc;
     static int nms_key = -1;
     static f32 nms_fs, nms_fe;
-    /* W1: the sky stays in the fog that hides the cut */
-    int fogon = fog_on && projection_type == 0 && (zmode != 3 || sky_in_solid_fog() || sky_fog_strength > 0.0f);
-    /* W1: backdrops without depth write need the short fog too, else they stand dark behind fully fogged houses (r103)
-     */
-    int ramp = en && (upd || (re4_w1_on && (zmode == 1 || zmode == 3)));
-    f32 fs = ramp ? fog_ge_start : fog_start, fe = ramp ? fog_ge_end : fog_end;
+    int fogon = fog_on && projection_type == 0 && (zmode != 3 || sky_fog_strength > 0.0f);
+    f32 fs = fog_start, fe = fog_end;
     u32 fc = fog_color;
-    if (zmode == 3 &&
-        !sky_in_solid_fog()) { /* one value at every distance: a line too long to change within the view */
+    if (zmode == 3) { /* one value at every distance: a line too long to change within the view */
         fs = -1e9f * sky_fog_strength;
         fe = 1e9f + fs;
         fc = sky_fog_color;
@@ -388,7 +377,7 @@ void nr_model_blend(int blend)
     if (add != model_state_additive) {
         sceGuSendCommandi(207, add == 1                                        ? 0
                                : add == 2                                      ? 0xFFFFFF
-                               : model_state_depth == 3 && !sky_in_solid_fog() ? sky_fog_color
+                               : model_state_depth == 3 ? sky_fog_color
                                                                                : fog_color);
         model_state_additive = add;
         ge_ext_gen += add;

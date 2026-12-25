@@ -338,8 +338,6 @@ static __attribute__((noinline)) int nr_clip_part(const NrMesh *m, u32 pi, const
          * skipped, only straddling cells are clipped (c.nv = 0: per-triangle tests, no pass over the whole part's
          * vertices). Device PS2 data before: ~95 % of the clipper's triangles needed nothing. r2off 0x400000: whole
          * part (old) */
-        /* past the solid fog a cell has the colour of everything behind it */
-        f32 fog_z = fog_ramp_on() ? -fog_ge_end : -1e30f;
         BoxView cells[BOX_RUN];
         const u8 *cp = e->ck;
         /* the open run of inside cells / of straddling cells (one draw / one clip job each) */
@@ -353,7 +351,7 @@ static __attribute__((noinline)) int nr_clip_part(const NrMesh *m, u32 pi, const
                     box_view_boxes(cp + 8, 20, e->nck - i < BOX_RUN ? e->nck - i : BOX_RUN, cells);
                 }
                 const BoxView *cell = &cells[i % BOX_RUN];
-                cls = cell->edge < -0.5f || cell->nearest < fog_z || -cell->farthest < view_planes.near_clip
+                cls = cell->edge < -0.5f || -cell->farthest < view_planes.near_clip
                           ? 2
                           : box_needs_clip(cell);
             }

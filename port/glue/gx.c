@@ -22,8 +22,6 @@
 #include "me.h"
 static u32 gx_call_count; /* GX calls per frame (target 0) */
 static int imm_pending;
-static int fog_ramp_on(void);
-static int fog_cut_on(void);
 /* a GXBegin batch waits for its vertices (GXEnd is inline: the next GX call draws it) */
 static u32 fog_color_now(void);
 static void imm_flush(void);

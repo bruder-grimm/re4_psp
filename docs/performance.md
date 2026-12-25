@@ -992,7 +992,6 @@ Kept from the notes of that week (PSP-2000, village route, ms a frame). Each fil
 | `meoff.txt` | 1 sound mixed only between job batches, 4 clip inputs not published early, 800 clip jobs on the CPU; 100, 200, 400 measurements only |
 | `kernoff.txt` | 1 music decoder polls every 3 ms, 2 libc lock with kernel calls, 4 sound through the firmware's mixer, 8 thread priorities asked for |
 | `smalloff.txt` | 1 jacket at 30 Hz, 4 music on the CPU, 8 trigger areas every frame, 10 bone boxes without occlusion, 40 no area link table |
-| `worldoff.txt` | 1 small clip ring, 2 no draw distance under fog, 4 and 8 never built; a second number sets the distance |
 
 Worth it: sound through the SRC channel -0.9, the music decoder on a semaphore -0.3, clip jobs all on the ME -0.5, draw distance 18 m instead
 of the fog's end -8.8, -O2 for the modules -0.2, music on the ME -0.2, effect cuts -0.5.

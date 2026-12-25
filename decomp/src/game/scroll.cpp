@@ -47,7 +47,7 @@ const u8* SmdGetIdNumPtr()
     return &ScrObjIdNum;
 }
 
-extern "C" { int re4_room_sky; }   // PSP port: a sky dome in this room (SmxSetFlag; gx/render_options.inl: the draw limit)
+extern "C" { int re4_room_sky; }   // PSP port: a sky dome in this room (SmxSetFlag; gx/gx_pixel_state.inl: the fog's fit)
 
 // Room start: takes the room's SMD / SMX and the common SMD, allocates the id and work tables.
 // Returns the number of works (0 on failure).

@@ -168,7 +168,8 @@ Picture:
   fixed, not published; the flicker under feet and the later corruption may be something else. Suspects: distances of the detail levels, culling.
 - T21. The lantern's light stayed after the lantern was destroyed. Fixed 2026-12-24 for r102, r112 (the only rooms with such lights) and the flicker of
   broken torches; PPSSPP.
-- T22. The fog is too thick, thicker than the original's. Changed, not published: the draw distance now moves between 18 and 110 m (2026-12-24).
+- T22. The fog is too thick, thicker than the original's. Fixed, not published: the port's own fog and draw limit are gone (2026-12-25), only the game's
+  fog is left.
 
 Sound and speed:
 
@@ -233,7 +234,7 @@ PPSSPP only, watch for them on the PSP:
 
 - Codec and menu Leon pale with dark eyes: the codec glow was added over the whole portrait (the PS2 limits it by a mask in the
   copy's alpha). Menu characters also needed the GE's 2x colour.
-- Opening shot of r101: no fog and a black sky (the port's 18 m fog was off in stage-1 cutscenes).
+- Opening shot of r101: a black sky. (Then hidden by the port's 18 m fog; without that fog since 2026-12-25 the sky has the PS2's own.)
 - Options: Screen Adjust has a sharpness slider (0 soft, 10 filter off) instead of brightness; the widescreen row is now SCREEN INFO.
 
 ## Fixed 2026-12-20, checked in PPSSPP only

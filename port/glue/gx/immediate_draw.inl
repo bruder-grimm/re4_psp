@@ -180,11 +180,9 @@ static void ge_mode_set(const GeMode *m)
     }
     /* the room's fog, every time (it moves with the camera) */
     if (m->fl & GE_FOG && fog_on && projection_type == 0) {
-        int ramp = m->zf != 0; /* as apply_state_slow: effects too */
         /* additive: to black */
         sceGuEnable(GU_FOG);
-        sceGuFog(ramp ? fog_ge_start : fog_start, ramp ? fog_ge_end : fog_end,
-                 m->op == 1 && m->dst == GE_ONE ? 0 : fog_color);
+        sceGuFog(fog_start, fog_end, m->op == 1 && m->dst == GE_ONE ? 0 : fog_color);
     } else if (!ge_mode_valid || ge_mode_last.fl & GE_FOG) {
         sceGuDisable(GU_FOG);
     }
@@ -479,16 +477,13 @@ void ge_imm_fill(const GeMode *m, unsigned c, float z)
     if (clear_pending) {
         /* gameplay frames only: codec, manual and menus clear inside a scissor box */
         int ok = letterbox_prev;
-        /* the sky fill (fog colour added) on a clear that is the fog colour already adds nothing. With W1's
-         * fog ramp the fold below summed them: the sky past the draw distance came out twice the fog colour (white). */
-        int sky = (fog_ramp_on() || fog_cut_on()) && (c & 0xffffffu) == (fog_color_now() & 0xffffffu);
         u32 d = clear_color, dep = clear_depth;
         if (ok && !(m->fl & GE_NOCOL)) {
             u32 o = 0;
             for (int sh = 0; sh < 24 && ok; sh += 8) {
                 u32 sc = (c >> sh) & 255, dc = (d >> sh) & 255, r = sc;
                 if (m->op == 1 && m->src == GE_ONE && m->dst == GE_ONE) {
-                    r = sky ? dc : sc + dc;
+                    r = sc + dc;
                 } else if (m->op) {
                     ok = 0;
                 }
@@ -515,12 +510,6 @@ void ge_imm_fill(const GeMode *m, unsigned c, float z)
             return;
         }
         frame_clear();
-    }
-    /* the sky fill on top of a clear that is the fog colour already */
-    if ((fog_ramp_on() || fog_cut_on()) && (c & 0xffffffu) == (fog_color_now() & 0xffffffu) && m->op == 1 &&
-        m->src == GE_ONE && m->dst == GE_ONE) {
-        imm_copies_skipped++;
-        return;
     }
     f32 x0 = (-1 - proj[0][3]) / proj[0][0], x1 = (1 - proj[0][3]) / proj[0][0], y0 = (-1 - proj[1][3]) / proj[1][1],
         y1 = (1 - proj[1][3]) / proj[1][1];
