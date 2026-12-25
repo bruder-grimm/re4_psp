@@ -190,20 +190,8 @@ attribution.
    first skinned draw that consumes it. Use buffer generations to
    prevent the next tick from overwriting inputs in flight.
 
-   The optional `mebone.txt` boot probe now runs the same bone-command
-   packing kernel as gameplay through the ME queue. The PSP matched all
-   64 matrices word for word. The ME round trip was 124 µs and the
-   CPU pack-and-compare pass took 86 µs. The probe uses synthetic
-   matrices and leaves live palettes on the CPU. Measure a larger
-   snapshot with blend and packing together before wiring a render
-   dependency to this job.
-
-   `meblend.txt` exercises fused blending and packing for 64 synthetic
-   matrices with three influences each. The scalar ME output matched the
-   CPU VFPU reference word for word on the PSP. The main CPU observed the
-   ME job after 352 µs, including polling, versus 74 µs for its own VFPU
-   blend and pack. This is a boot probe. It provides no combat or
-   concurrent audio timing for the fused job.
+   Tried and removed: packing 64 bone matrices took 124 µs on the ME and 86 on the CPU, blending and packing them 352 against 74
+   (the ME has no VFPU).
 4. **Gameplay math.** Consider batches of animation samples and
    collision queries against immutable room geometry after extracting
    their pure math. Preserve parent-before-child pose order and the
@@ -211,80 +199,17 @@ attribution.
    the CPU immediately waits for needs a faster kernel or lower memory
    cost to pay for submission.
 
-### Route shortlist experiment
+### Jobs that did not pay (removed December 25)
 
-`meroute.txt` enables an asynchronous batch at the enemy route reset. The
-CPU copies the loaded room's waypoints and the current player, partner,
-and Ganado positions into a bounded buffer. The ME ranks the nearest ten
-points. The CPU only uses a completed shortlist when its room, frame and
-position still match, then performs visibility tests and gameplay updates
-in their original order. A busy queue, a late result or a moved actor
-uses the CPU path immediately. Player and effects updates retain their
-existing schedule.
+Each worked and gave the CPU's results, but saved nothing on the PSP-2000 (village route, frames 840-1200):
 
-The `meroute:` log counts submissions, consumed shortlists, results that
-were pending at lookup, and queries whose position was absent from the
-snapshot. A same-binary control omits the marker.
+| Job | Without | With |
+|---|---|---|
+| Nearest route points of enemies (EmMgr.move) | 16.93 ms | 16.80 ms, frame 43.74 to 43.67 |
+| Depth order of effects (EspMove + EspTrans) | 3.07 ms | 3.13 ms |
+| Preselection of collision blocks (EmMgr.move) | 16.67 ms | 16.87 ms, and 78 KB of memory |
 
-On PSP-2000 with audio enabled, the rapid village route (frames 840-1200)
-averaged 16.93 ms in EmMgr.move with the marker off and 16.80 ms with it
-on. Mean swap intervals were 43.74 and 43.67 ms. The ME delivered around
-4.3 shortlists per combat frame, with around 0.3 late lookups per frame.
-Player checkpoints, draw counts and skin counts matched, while clipping
-output counts varied. Both runs reported zero late SFX intervals in
-the measured windows. The experiment remains opt-in.
-
-### World sprite ordering-table experiment
-
-`meesp.txt` enables an asynchronous batch of world-parented sprite spheres.
-`EspMove` gathers them during its existing ordered walk and publishes the
-camera, frustum and sphere data. The ME culls spheres and computes
-their depth buckets while the CPU continues effects generators, lighting,
-damage and frame setup. `EspTrans` validates the snapshot and inserts
-entries in the original order, with the CPU path available immediately
-for moved effects, camera changes and pending results. Texture state,
-special effects and GE commands retain their existing render order.
-
-The `meesp:` log reports submitted batches, sprite registrations served
-by the batch (including culls), and pending lookups. Keep `meroute.txt`
-identical on both sides when comparing sprite submission.
-
-On PSP-2000 with route offload enabled in both runs, the rapid village
-route (frames 840-1200) averaged 3.07 ms for EspMove plus EspTrans with
-the sprite job off and 3.13 ms with it on. EspTrans fell from 1.53 to
-1.40 ms, and EspMove rose from 1.53 to 1.73 ms. Swap intervals averaged
-43.59 and 43.56 ms. The PSP used roughly 273 result buckets per combat
-frame. Player checkpoints and draw counts matched, while clipping output
-counts varied. Both runs reported zero late SFX intervals in the measured
-windows. The sprite experiment remains opt-in.
-
-### Static SAT candidate experiment
-
-`mesat.txt` enables an ME prefilter for swept-sphere queries against the
-loaded room's static SAT tree. The CPU flattens the existing tree into
-its original preorder, with subtree-end indices. Ahead of scenario and
-enemy movement, it periodically snapshots regions around the player,
-partner and Ganados. The ME supplies jump tables that skip blocks whose
-coarse sweep bounds cannot touch a region. Regions are reused across
-frames while the predictions stay in the same grid cells.
-
-A sweep uses a completed table only if its full coarse bounds fit inside
-a region. The CPU runs the original block and polygon tests and applies
-contacts in order. When a contact moves the sweep outside the region,
-the walk continues from the same position with exact CPU checks.
-Uncovered sweeps and moving collision pieces use the original walk.
-The `mesat:` counters report submitted batches, covered sweeps, fallback
-sweeps and pushes that left their selected region.
-
-On PSP-2000 with route offload enabled and sprite offload disabled in
-both builds, the rapid village route (frames 840-1200) averaged 16.67 ms
-in EmMgr.move with SAT candidates off and 16.87 ms with them on. Total
-swap intervals averaged 43.60 and 43.71 ms. The batch served 6,361 of
-6,819 eligible static sweeps. Player checkpoints and draw counts matched,
-while clip output counts varied. Both runs reported zero late SFX
-intervals. The experiment remains opt-in. The shared workspace adds
-about 78 KB to the image, and rooms with more than 1,024 blocks use the
-original path.
+Copying the input, checking that the answer still fits and the waiting cost what the job saves.
 
 Budget approximation by projected error at 480 × 272. First test earlier
 selection of an existing lower-detail stream for small distant rigid

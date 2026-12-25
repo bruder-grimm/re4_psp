@@ -9,9 +9,6 @@
 #ifndef RE4_ME_H
 #define RE4_ME_H
 #include <psptypes.h>
-#include "psp_route_batch.h"
-#include "psp_ot_batch.h"
-#include "psp_sat_batch.h"
 
 typedef float f32;
 
@@ -126,11 +123,6 @@ enum {
     ME_JOB_PING = 0,
     ME_JOB_CLIP = 1,
     ME_JOB_OCCL = 2,
-    ME_JOB_BONE_PROBE = 3,
-    ME_JOB_BLEND_PROBE = 4,
-    ME_JOB_ROUTE = 5,
-    ME_JOB_OT = 6,
-    ME_JOB_SAT = 7,
     ME_JOB_POSE = 8,
     ME_JOB_LEAVES = 9,
     ME_JOB_RIPPLES = 10
@@ -226,18 +218,9 @@ typedef struct {
     MeClip c;
     union {
         MeOccl o;
-        MeRouteBatch *route;
-        MeOtBatch *ot;
-        MeSatBatch *sat;
         MePoseBatch *pose;
         MeLeaves *leaves;
         MeRipples *ripples;
-        struct {
-            const f32 (*mat)[3][4];
-            u32 (*words)[16];
-            u32 count;
-            f32 scale;
-        } bones;
     };
 } __attribute__((aligned(64))) MeJob;
 

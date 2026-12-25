@@ -403,7 +403,6 @@ static int kick_every = 6;
 /* immtime.txt: the imm: line's us (off by default, ~330 timer syscalls a frame) */
 static int imm_timing;
 int glue_scope_profile;
-int glue_sat_cache;
 int glue_pose_skip = 1;    // PS2 off-screen pose skip (motion.cpp); noposeskip.txt turns it off
 u32 glue_pose_skipped, glue_pose_full, glue_pose_stale_drawn, glue_pose_late;
 static int kick_hold, kick_draw_count;

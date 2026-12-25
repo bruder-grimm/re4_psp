@@ -77,10 +77,6 @@ int glue_dbg_flags(void)
         if (glue_switch_present("scopeperf.txt")) {
             glue_scope_profile = 1;
         }
-        if (glue_switch_present("satcache.txt")) {
-            glue_sat_cache = 1;
-            glue_log("sat: exact floor and route query caches enabled\n");
-        }
         if (glue_switch_present("locktime.txt")) {
             extern int glue_lock_timing;
             glue_lock_timing = 1;

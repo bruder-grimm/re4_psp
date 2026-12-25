@@ -11,10 +11,6 @@
 #include "dbmodule.h"
 #include "main.h"
 #include "gx.h"
-#ifdef RE4_PSP
-#include "player.h"
-#include "psp_sat_batch.h"
-#endif
 #include <string.h>
 #include <dolphin/base/PPCArch.h>
 
@@ -22,27 +18,6 @@
 
 // at_sub attribute filter bypass mode (cSatMgr::seCk of the manager running the check)
 int SEck;
-#ifdef RE4_PSP
-u32 gSatCollisionRevision = 1;
-u32 gSatFloorCacheHits, gSatFloorCacheMisses;
-extern "C" int glue_sat_cache;
-extern "C" int glue_scope_profile;
-
-// Route queries and floor rays observe live SAT pieces, including doors.
-static inline void satCollisionChanged()
-{
-    if (glue_sat_cache) ++gSatCollisionRevision;
-}
-
-static inline void satPieceChanged(const cSat* piece)
-{
-    // Effect collision lives in EatMgr. It can move without invalidating
-    // scenario floor and visibility queries.
-    if (glue_sat_cache && (u32)piece - (u32)SatMgr.pArray < SatMgr.nArray * SatMgr.size) {
-        satCollisionChanged();
-    }
-}
-#endif
 struct SEckView {
     int v;
 };
@@ -427,25 +402,6 @@ void cSatMgr::adjust(Vec* pNorm, Vec* pos_old, Vec* pos_new, f32 radius, int fla
     }
 }
 
-#ifdef RE4_PSP
-struct SatFloorResult {
-    u32 revision;
-    Vec top;
-    f32 bottomY;
-    int mask;
-    f32 height;
-    Vec* normal;
-};
-static SatFloorResult satFloorResults[128];
-
-static u32 satCoordBits(f32 x)
-{
-    u32 bits;
-    __builtin_memcpy(&bits, &x, sizeof bits);
-    return bits;
-}
-#endif
-
 // Floor height under `pos`: casts from pos.y + up to pos.y - down against floor polygons
 // (0x40) and returns the hit y with the hit polygon's normal pointer in *ppNorm; -100000 when nothing is below
 // (0 when Debug_flg[1] 0x10000000 disables scenery).
@@ -464,33 +420,6 @@ f32 cSatMgr::getFloor(Vec* pos, Vec** ppNorm, f32 above_limit, f32 below_limit, 
     bottom.x = pos->x;
     bottom.y = pos->y - below_limit;
     bottom.z = pos->z;
-#ifdef RE4_PSP
-    if (this == &SatMgr && type == 0 && !glue_scope_profile && glue_sat_cache) {
-        const u32 hash = satCoordBits(top.x) * 0x9E3779B1u + satCoordBits(top.z) * 0x85EBCA6Bu +
-                         satCoordBits(top.y) * 0xC2B2AE35u + satCoordBits(bottom.y) + (u32)mask;
-        SatFloorResult& entry = satFloorResults[(hash ^ (hash >> 16)) & 127];
-        const u32 revision = gSatCollisionRevision;
-        if (entry.revision == revision && entry.top.x == top.x && entry.top.y == top.y &&
-            entry.top.z == top.z && entry.bottomY == bottom.y && entry.mask == mask) {
-            SEck = type;
-            if (entry.normal && ppNorm) *ppNorm = entry.normal;
-            ++gSatFloorCacheHits;
-            return entry.height;
-        }
-        ++gSatFloorCacheMisses;
-        Vec* normal = 0;
-        const int found = hitCheck2(&top, &bottom, &hit, &normal, 0x40, mask);
-        if (found && ppNorm) *ppNorm = normal;
-        entry.revision = revision;
-        // hitCheck2 may mutate bottom, so cache the original lower limit.
-        entry.top = top;
-        entry.bottomY = pos->y - below_limit;
-        entry.mask = mask;
-        entry.height = found ? hit.y : -100000.0f;
-        entry.normal = normal;
-        return entry.height;
-    }
-#endif
     if (hitCheck2(&top, &bottom, &hit, ppNorm, 0x40, mask) == 0) {
         return -100000.0f;
     }
@@ -595,139 +524,6 @@ struct SatSphereSweep {
         maxZ = cz + hz;
     }
 };
-
-#ifdef RE4_PSP
-static cSat* staticSatRoom;
-static const MeSatBatch* satCandidates;
-static cSatBlock* satFlatBlock[SAT_BATCH_NODES];
-static unsigned satFlatCount;
-static int satBuiltRoom, satGeometryDirty;
-static bool satCandidatesReady;
-static int satLastRegion = -1;
-static u32 satBatches, satCovered, satFallback, satEscaped, satFrames;
-extern "C" void glue_log(const char*, ...);
-
-void SatSetStaticRoom(cSat* room)
-{
-    satCollisionChanged();
-    staticSatRoom = room;
-    satCandidates = 0;
-    satFlatCount = 0;
-    satBuiltRoom = satGeometryDirty = 0;
-    satCandidatesReady = false;
-    satLastRegion = -1;
-}
-
-// Keep the original depth-first order. end is where the recursive walk resumes
-// if a block misses, including all of that block's children.
-static bool satFlatten(MeSatBatch* batch, cSatBlock* block, unsigned depth)
-{
-    if (depth == 32) return false;
-    for (; block; block = block->m_pList) {
-        if (satFlatCount == SAT_BATCH_NODES) return false;
-        const unsigned i = satFlatCount++;
-        satFlatBlock[i] = block;
-        MeSatNode& node = batch->node[i];
-        node.bounds.minX = block->min.x - block->m_Size.x;
-        node.bounds.maxX = block->min.x + block->m_Size.x;
-        node.bounds.minZ = block->min.z - block->m_Size.z;
-        node.bounds.maxZ = block->min.z + block->m_Size.z;
-        if ((block->m_Flag & 1) && !satFlatten(batch, (cSatBlock*) block->idx, depth + 1)) return false;
-        node.end = satFlatCount;
-    }
-    return true;
-}
-
-static void satAddRegion(MeSatBounds* regions, unsigned& count, const Vec& pos)
-{
-    if (count == SAT_BATCH_REGIONS) return;
-    Vec local;
-    PSMTXMultVec(staticSatRoom->imat, &pos, &local);
-    if (!(fabsf(local.x) < 10000000.0f && fabsf(local.z) < 10000000.0f)) return;
-    const f32 cx = (int)(local.x * (1.0f / 2048.0f)) * 2048.0f;
-    const f32 cz = (int)(local.z * (1.0f / 2048.0f)) * 2048.0f;
-    MeSatBounds region = {cx - 3072.0f, cx + 3072.0f, cz - 3072.0f, cz + 3072.0f};
-    for (unsigned i = 0; i < count; ++i) {
-        if (regions[i].minX == region.minX && regions[i].minZ == region.minZ) return;
-    }
-    regions[count++] = region;
-}
-
-void SatPrepareCandidates()
-{
-    if (!staticSatRoom || !staticSatRoom->isAlive() || !pPL) return;
-    MeSatBatch* batch = me_sat_begin();
-    if (!batch) return;
-    if (!satBuiltRoom) {
-        satBuiltRoom = 1;
-        if (!satFlatten(batch, staticSatRoom->block_p, 0)) satFlatCount = 0;
-        batch->nodeCount = satFlatCount;
-        satGeometryDirty = 1;
-    }
-    if (!satFlatCount) return;
-
-    if (++satFrames == 120) {
-        glue_log("mesat: %u batches, %u sweeps covered, %u fallback, %u left region\n",
-                 satBatches, satCovered, satFallback, satEscaped);
-        satFrames = satBatches = satCovered = satFallback = satEscaped = 0;
-    }
-    // Refresh prediction periodically. Every actual sweep independently
-    // checks containment, so a fast mover can always take the regular walk.
-    if (satCandidates && (pG->Frame_cnt & 7)) return;
-
-    MeSatBounds regions[SAT_BATCH_REGIONS];
-    unsigned count = 0;
-    satAddRegion(regions, count, pPL->pos);
-    if (pSUB) satAddRegion(regions, count, pSUB->pos);
-    if (!SpfFlagChk(pG, SPF_EM)) {
-        for (cEm* em = EmMgr.getActiveWork(); em && count < SAT_BATCH_REGIONS; em = EmMgr.getNext(em)) {
-            if (em->isAlive() && em->id >= 0x10 && em->id <= 0x20 && (em->atari.m_flag & 0x100)) {
-                satAddRegion(regions, count, em->pos);
-            }
-        }
-    }
-
-    bool changed = !satCandidates || count != batch->regionCount;
-    for (unsigned i = 0; i < count && !changed; ++i) {
-        changed = regions[i].minX != batch->region[i].minX || regions[i].minZ != batch->region[i].minZ;
-    }
-    if (!changed) return;
-    // The main CPU no longer consults an older table once its input is replaced.
-    satCandidates = 0;
-    satCandidatesReady = false;
-    satLastRegion = -1;
-    batch->regionCount = count;
-    for (unsigned i = 0; i < count; ++i) batch->region[i] = regions[i];
-    if (me_sat_submit(batch, satGeometryDirty)) {
-        satCandidates = batch;
-        satGeometryDirty = 0;
-        ++satBatches;
-    }
-}
-
-static bool satContains(const MeSatBounds& b, const SatSphereSweep& sweep)
-{
-    return sweep.minX >= b.minX && sweep.maxX <= b.maxX &&
-           sweep.minZ >= b.minZ && sweep.maxZ <= b.maxZ;
-}
-
-static int satSweepRegion(const SatSphereSweep& sweep)
-{
-    if (!satCandidates) return -1;
-    if (!satCandidatesReady) {
-        if (!me_sat_ready(satCandidates)) return -1;
-        satCandidatesReady = true;
-    }
-    if (satLastRegion >= 0 && satContains(satCandidates->region[satLastRegion], sweep)) return satLastRegion;
-    for (unsigned i = 0; i < satCandidates->regionCount; ++i) {
-        if (satContains(satCandidates->region[i], sweep)) {
-            satLastRegion = i;
-            return i;
-        }
-    }
-    return -1;
-}
-#endif
 
 static int sphereBlockOverlap(const cSatBlock& block, const SatSphereSweep& sweep)
 {
@@ -937,42 +733,6 @@ static inline bool sphereLeafHasPolygons(const cSatBlock& block, int flag)
     return flag & SAT_CK_FLOOR ? floors : flag & SAT_CK_WALL ? walls : floors || walls;
 }
 
-#ifdef RE4_PSP
-static int sweepStaticCandidates(cSat* sat, SatSphereSweep& sweep, int region, int flag,
-                                 Vec* normal, u32 reject, bool* edgeCandidate)
-{
-    const unsigned short* next = satCandidates->next[region];
-    const MeSatBounds& bounds = satCandidates->region[region];
-    const MeSatNode* nodes = satCandidates->node;
-    int hit = 0;
-    for (unsigned i = 0; i < satFlatCount;) {
-        if (next) {
-            i = next[i];
-            if (i >= satFlatCount) break;
-        }
-        cSatBlock* block = satFlatBlock[i];
-        const bool hasChildren = block->m_Flag & 1;
-        if ((!hasChildren && !sphereLeafHasPolygons(*block, flag)) || !sphereBlockOverlap(*block, sweep)) {
-            i = nodes[i].end;
-            continue;
-        }
-        if (!hasChildren &&
-            blkPolySphereCkCore(sat, block, sweep.from, sweep.to, sweep.radius, flag, normal, reject, edgeCandidate)) {
-            hit = 1;
-            sweep.refresh();
-            // The search is still at the original position in preorder. Stop
-            // skipping prefiltered nodes if a push escapes the covered region.
-            if (next && !satContains(bounds, sweep)) {
-                next = 0;
-                ++satEscaped;
-            }
-        }
-        ++i;
-    }
-    return hit;
-}
-#endif
-
 // Sphere of radius r moving from oldPos to pos against every active piece; pos is pushed out
 // of the polygons, nrm (when given) receives the last hit normal. Returns 1 on a hit.
 int cSatMgr::polySphereCk(Vec* pos0, Vec* pos1, f32 radius, int flag, Vec* pNorm, int mask)
@@ -1019,20 +779,7 @@ int cSatMgr::sweepSphere(Vec* pos0, Vec* pos1, f32 radius, int flag, Vec* pNorm,
             memclr_asm(polyBit, (sat->polygon_num + 7) / 8);
             SatSphereSweep sweep = {&lo, &lp, radius};
             sweep.refresh();
-            int hit;
-#ifdef RE4_PSP
-            const int region = sat == staticSatRoom ? satSweepRegion(sweep) : -1;
-            if (region >= 0) {
-                ++satCovered;
-                hit = sweepStaticCandidates(sat, sweep, region, flag, pNorm, reject, edgeCandidate);
-            } else
-#endif
-            {
-#ifdef RE4_PSP
-                if (sat == staticSatRoom && satCandidates) ++satFallback;
-#endif
-                hit = blkPolySphereCk(sat, blk, sweep, flag, pNorm, reject, edgeCandidate);
-            }
+            const int hit = blkPolySphereCk(sat, blk, sweep, flag, pNorm, reject, edgeCandidate);
             if (hit) {
                 PSMTXMultVec(sat->mat, &lp, pos1);
                 if (pNorm) {
@@ -1353,16 +1100,10 @@ static int satLineCk(cSat* sat, const Vec& from, const Vec& to, int flag, int ma
 // Releases a piece (freeing a file built by create(poly)); an invalid pointer is an error.
 void cSatMgr::destroy(cSat* p)
 {
-#ifdef RE4_PSP
-    if (p && p == staticSatRoom) SatSetStaticRoom(0);
-#endif
     if (!VALID_PTR(p)) {
         pLog->err(0, 0, "cSatMgr::destroy() PTR ERR 0x%08x", p);
         return;
     }
-#ifdef RE4_PSP
-    if (this == &SatMgr) satCollisionChanged();
-#endif
     if (p->m_Flag.check(cSat::FLAG_MEM)) {
         Mem_free(p->pFile);
     }
@@ -1464,17 +1205,11 @@ void cSat::init(cSatFile* pSf, Vec* pos, Vec* ang)
 
 void cSat::setEnable()
 {
-#ifdef RE4_PSP
-    if (!isEnable()) satPieceChanged(this);
-#endif
     m_Flag.on(FLAG_ENABLE);
 }
 
 void cSat::setDisable()
 {
-#ifdef RE4_PSP
-    if (isEnable()) satPieceChanged(this);
-#endif
     m_Flag.off(FLAG_ENABLE);
 }
 
@@ -1484,9 +1219,6 @@ void cSat::setCoord(Vec* pos, Vec* ang)
     RotMatrix(mat, ang);
     TransMatrix(mat, pos);
     PSMTXInverse(mat, imat);
-#ifdef RE4_PSP
-    if (isEnable()) satPieceChanged(this);
-#endif
 }
 
 // Places the piece with a full matrix (and its inverse).
@@ -1494,17 +1226,11 @@ void cSat::setMatrix(Mtx mat0)
 {
     memcpy(mat, mat0, sizeof(Mtx));
     PSMTXInverse(mat, imat);
-#ifdef RE4_PSP
-    if (isEnable()) satPieceChanged(this);
-#endif
 }
 
 cSat& cSat::operator=(cSatFile* f)
 {
     Vec* v;
-#ifdef RE4_PSP
-    satPieceChanged(this);
-#endif
 
     vertex_num = f->m_nVertex;
     polygon_num = f->m_nPolygon;

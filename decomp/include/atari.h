@@ -187,12 +187,6 @@ public:
 };
 
 extern cSatMgr SatMgr;
-#ifdef RE4_PSP
-extern u32 gSatCollisionRevision;
-extern u32 gSatFloorCacheHits, gSatFloorCacheMisses;
-void SatSetStaticRoom(cSat* room);
-void SatPrepareCandidates();
-#endif
 
 enum EAT_EFFECT_TYPE {
     EAT_ET_NORMAL = 0,

@@ -164,9 +164,6 @@ def main():
     shutil.copy(os.path.join(ROOT, "port", "pspsys", "psp_main.c"), L)
     shutil.copy(os.path.join(ROOT, "port", "pspsys", "heap_kb.h"), L)
     shutil.copy(os.path.join(ROOT, "port", "include", "psp_bone_words.h"), L)
-    shutil.copy(os.path.join(ROOT, "port", "include", "psp_route_batch.h"), L)
-    shutil.copy(os.path.join(ROOT, "port", "include", "psp_ot_batch.h"), L)
-    shutil.copy(os.path.join(ROOT, "port", "include", "psp_sat_batch.h"), L)
     portglue = []
     if not a.glue:                       # the port's own minimal glue (port/glue) until the real glue layer is given
         for f in sorted(os.listdir(os.path.join(ROOT, "port", "glue"))):

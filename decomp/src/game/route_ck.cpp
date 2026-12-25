@@ -9,9 +9,6 @@
 #include "dbmodule.h"
 #include "eprintf.h"
 #include "db_log.h"
-#ifdef RE4_PSP
-#include "psp_route_batch.h"
-#endif
 
 // EMI entry as this unit draws it (embarrel.h has its own view of the same data).
 struct RckEmiEntry {
@@ -56,135 +53,18 @@ static inline s8* rtpNextTbl()
 
 static int rckLineHitCheck(Vec* from, Vec* to, int attr, int flag);
 
-#ifdef RE4_PSP
-static const MeRouteBatch* routeBatch;
-static RTP* routeBatchRoom;
-static const RTP* routeLoadedRoom;
-static u32 routeBatchFrame;
-static bool routeBatchReady;
-static u32 routeBatches, routeHits, routeLate, routePositionMisses;
-extern "C" void glue_log(const char*, ...);
-extern "C" int glue_sat_cache;
-extern "C" int glue_scope_profile;
-extern int SEck;
-
-struct RouteNearResult {
-    u32 revision;
-    Vec pos;
-    int flag;
-    int result;
-};
-static RouteNearResult routeNearResults[128];
-static u32 routeNearHits, routeNearMisses, routeCacheFrames;
-
-static u32 routeCoordBits(f32 x)
-{
-    u32 bits;
-    __builtin_memcpy(&bits, &x, sizeof bits);
-    return bits;
-}
-
-void RouteCkSetLoadedRoom()
-{
-    routeLoadedRoom = rtpData();
-    routeBatch = 0;
-    for (unsigned i = 0; i < 128; ++i) routeNearResults[i].revision = 0;
-}
-
-static void addRouteQuery(MeRouteBatch* batch, const Vec& pos)
-{
-    if (batch->queryCount < ROUTE_BATCH_QUERIES) {
-        MeRoutePoint query = {pos.x, pos.y, pos.z};
-        batch->queries[batch->queryCount++] = query;
-    }
-}
-
-static const unsigned char* getRouteShortlist(RTP* room, const Vec& pos)
-{
-    if (!routeBatch || room != routeBatchRoom || routeBatchFrame != pG->Frame_cnt ||
-        room->nPoint != routeBatch->pointCount) {
-        return 0;
-    }
-    for (unsigned i = 0; i < routeBatch->queryCount; ++i) {
-        const MeRoutePoint& query = routeBatch->queries[i];
-        if (pos.x != query.x || pos.y != query.y || pos.z != query.z) {
-            continue;
-        }
-        if (!routeBatchReady && !me_route_ready(routeBatch)) {
-            ++routeLate;
-            return 0;
-        }
-        routeBatchReady = true;
-        const unsigned char* result = routeBatch->result[i];
-        const unsigned count = room->nPoint < ROUTE_SHORTLIST ? room->nPoint : ROUTE_SHORTLIST;
-        if (result[count - 1] >= room->nPoint) {
-            return 0;
-        }
-        ++routeHits;
-        return result;
-    }
-    ++routePositionMisses;
-    return 0;
-}
-#endif
-
 // Once per frame before the enemies move: clears every live enemy's and the player's RckStat so
 // the near point is looked up again.
 void RouteCk()
 {
-#ifdef RE4_PSP
-    routeBatch = 0;
-    if (glue_sat_cache && ++routeCacheFrames == 120) {
-        glue_log("route cache: near %u hits / %u misses, floor %u hits / %u misses\n",
-                 routeNearHits, routeNearMisses, gSatFloorCacheHits, gSatFloorCacheMisses);
-        routeCacheFrames = routeNearHits = routeNearMisses = gSatFloorCacheHits = gSatFloorCacheMisses = 0;
-    }
-    RTP* room = rtpData();
-    MeRouteBatch* batch = 0;
-    if (room && room == routeLoadedRoom && room->nPoint && room->nPoint <= ROUTE_BATCH_POINTS) {
-        batch = me_route_begin();
-    }
-    if (batch) {
-        batch->pointCount = room->nPoint;
-        batch->queryCount = 0;
-        for (unsigned i = 0; i < batch->pointCount; ++i) {
-            const Vec& pos = rtpPoint(room)[i].pos;
-            MeRoutePoint point = {pos.x, pos.y, pos.z};
-            batch->points[i] = point;
-        }
-        addRouteQuery(batch, pPL->pos);
-        if (pSUB) {
-            addRouteQuery(batch, pSUB->pos);
-        }
-    }
-#endif
     // cManager::create links only after construction. Destroy unlinks before the
     // deferred-delete flag makes isAlive false.
     for (cEm* em = EmMgr.getActiveWork(); em; em = EmMgr.getNext(em)) {
         if (em->isAlive()) {
             em->RckStat = 0;
-#ifdef RE4_PSP
-            if (batch && em->id >= 0x10 && em->id <= 0x20) {
-                addRouteQuery(batch, em->pos);
-            }
-#endif
         }
     }
     pPL->RckStat = 0;
-#ifdef RE4_PSP
-    if (batch && me_route_submit(batch)) {
-        routeBatch = batch;
-        routeBatchRoom = room;
-        routeBatchFrame = pG->Frame_cnt;
-        routeBatchReady = false;
-        ++routeBatches;
-        if (routeBatches == 120) {
-            glue_log("meroute: %u batches, %u shortlist hits, %u late, %u position misses\n",
-                     routeBatches, routeHits, routeLate, routePositionMisses);
-            routeBatches = routeHits = routeLate = routePositionMisses = 0;
-        }
-    }
-#endif
 }
 
 // Where `em` should walk to reach `target`: the target itself (returns 1) when the line is clear or
@@ -680,7 +560,7 @@ int getNearInfo(cEm* pEm, int mode, int flag)
 
 // Nearest route point to `pos`: the ten closest are sorted; mode != 0 returns the closest, else
 // the first with a clear line from 500 above pos. -1 when none.
-static s8 findNearPoint(Vec* pPos, int mode, int flag)
+s8 getNearPoint(Vec* pPos, int mode, int flag)
 {
     f32 dist[128];   // route point numbers are s8
     Vec p2;
@@ -703,22 +583,6 @@ static s8 findNearPoint(Vec* pPos, int mode, int flag)
     if (m > 10) {
         m = 10;
     }
-#ifdef RE4_PSP
-    if (const unsigned char* shortlist = getRouteShortlist(rtp, *pPos)) {
-        if (mode != 0) {
-            return shortlist[0];
-        }
-        pt = rtpPoint(rtp);
-        p2 = *pPos;
-        p2.y += 500.0f;
-        for (i = 0; i < m; ++i) {
-            if (rckLineHitCheck(&p2, &pt[shortlist[i]].pos, flag, 0) == 0) {
-                return shortlist[i];
-            }
-        }
-        return -1;
-    }
-#endif
     // PSP port: the points in order of their distance (of two equal ones the later first, as the original's sorted list of
     // ten), looked for one at a time: the first one is nearly always in clear sight
     if (n > 128) {
@@ -744,34 +608,6 @@ static s8 findNearPoint(Vec* pPos, int mode, int flag)
         dist[near] = 1.0e16f;
     }
     return -1;
-}
-
-s8 getNearPoint(Vec* pos, int mode, int flag)
-{
-#ifdef RE4_PSP
-    RTP* room = rtpData();
-    if (mode == 0 && room && room == routeLoadedRoom && room->nPoint &&
-        SatMgr.type == 0 && pG->debug_mode != 8 && !glue_scope_profile && glue_sat_cache) {
-        const u32 hash = routeCoordBits(pos->x) * 0x9E3779B1u + routeCoordBits(pos->z) * 0x85EBCA6Bu +
-                         routeCoordBits(pos->y) * 0xC2B2AE35u + (u32)flag;
-        RouteNearResult& entry = routeNearResults[(hash ^ (hash >> 16)) & 127];
-        const u32 revision = gSatCollisionRevision;
-        if (entry.revision == revision && entry.flag == flag &&
-            entry.pos.x == pos->x && entry.pos.y == pos->y && entry.pos.z == pos->z) {
-            SEck = SatMgr.type;
-            ++routeNearHits;
-            return entry.result;
-        }
-        ++routeNearMisses;
-        const s8 result = findNearPoint(pos, mode, flag);
-        entry.revision = revision;
-        entry.pos = *pos;
-        entry.flag = flag;
-        entry.result = result;
-        return result;
-    }
-#endif
-    return findNearPoint(pos, mode, flag);
 }
 
 // Debug: draws every route point as a marker with its index, the links (blue, white when

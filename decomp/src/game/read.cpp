@@ -229,9 +229,6 @@ void ReadAreaData()
 #endif
     }
     pG->Rtp = GetDataExt(pG->pRoom, "RTP", 0);
-#ifdef RE4_PSP
-    RouteCkSetLoadedRoom();
-#endif
     pG->RoomMes = GetDataExt(pG->pRoom, "MDT", 0);
     pG->pOsd = GetDataExt(pG->pRoom, "OSD", 0);
     pG->pEmi = (EmiData*) GetDataExt(pG->pRoom, "EMI", 0);

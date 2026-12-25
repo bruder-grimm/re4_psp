@@ -16,7 +16,6 @@
 #include "glue.h"
 #include "me.h"
 #include "mefw.h"
-#include "psp_bone_words.h"
 
 int me_mode;
 /* default (mist.txt = off): our own loop on the ME (me_worker.cpp), no firmware ME */
@@ -126,8 +125,7 @@ static void me_dead(const char *why)
     /* mode 2 (inline): the CPU wrote every sublist already */
     for (u32 s = CTL_U->rd; me_mode == 1 && s != ctl.wr; s++) {
         MeJob *j = &jobs[s % ME_RING];
-        if (j->kind == ME_JOB_ROUTE || j->kind == ME_JOB_OT || j->kind == ME_JOB_SAT || j->kind == ME_JOB_LEAVES ||
-            j->kind == ME_JOB_RIPPLES) {
+        if (j->kind == ME_JOB_LEAVES || j->kind == ME_JOB_RIPPLES) {
             continue;
         }
         volatile u32 *w = (volatile u32 *)(0x40000000u | (u32)j->sub);
@@ -207,40 +205,6 @@ static int is_emulator(void)
     u32 out = 0;
     /* PPSSPP answers its debug device; a PSP has none */
     return sceIoDevctl("kemulator:", 3, 0, 0, &out, 4) == 0;
-}
-
-/* The CPU reference uses MakeWeightPalette's VFPU operations. */
-static void probe_blend_cpu(const f32 (*mat)[3][4], u32 (*out)[16], u32 count, float scale)
-{
-    for (u32 i = 0; i < count; ++i) {
-        f32 m[3][4] __attribute__((aligned(16)));
-        __asm__ volatile("vzero.q C200\n"
-                         "vzero.q C210\n"
-                         "vzero.q C220\n");
-        float total = 0;
-        for (int bone = 0; bone < 3; ++bone) {
-            float rate = re4_probe_weight(i, bone, total);
-            total += rate;
-            const f32 *s = &mat[(i + 13 * bone) % count][0][0];
-            __asm__ volatile("mtv %1, S300\n"
-                             "ulv.q C100, 0(%0)\n"
-                             "ulv.q C110, 16(%0)\n"
-                             "ulv.q C120, 32(%0)\n"
-                             "vscl.q C100, C100, S300\n"
-                             "vscl.q C110, C110, S300\n"
-                             "vscl.q C120, C120, S300\n"
-                             "vadd.q C200, C200, C100\n"
-                             "vadd.q C210, C210, C110\n"
-                             "vadd.q C220, C220, C120\n" ::"r"(s),
-                             "r"(rate)
-                             : "memory");
-        }
-        __asm__ volatile("sv.q C200, 0(%0)\n"
-                         "sv.q C210, 16(%0)\n"
-                         "sv.q C220, 32(%0)\n" ::"r"(m)
-                         : "memory");
-        re4_pack_bone_words(m, out[i], i, scale);
-    }
 }
 
 /* ---- the ME's owner: our worker, or the firmware (its H.264 decoder) while a movie plays ---- */
@@ -456,38 +420,7 @@ void me_init(void)
         glue_log("me: MIST register %d: jobs inline on the CPU\n", rc);
         return;
     }
-    /* The opt-in batch exercises the same packing kernel used by the game. */
-    enum { BONE_PROBE_COUNT = 64 };
-    static f32 probe_mat[BONE_PROBE_COUNT][3][4] __attribute__((aligned(64)));
-    static u32 probe_words[BONE_PROBE_COUNT][16] __attribute__((aligned(64)));
-    f = glue_switch_open("mebone.txt");
-    int pack_probe = f >= 0;
-    if (pack_probe) {
-        sceIoClose(f);
-    }
-    f = glue_switch_open("meblend.txt");
-    int blend_probe = f >= 0;
-    if (blend_probe) {
-        sceIoClose(f);
-    }
     jobs[0].kind = ME_JOB_PING;
-    if (pack_probe || blend_probe) {
-        for (int i = 0; i < BONE_PROBE_COUNT; ++i) {
-            for (int row = 0; row < 3; ++row) {
-                for (int col = 0; col < 4; ++col) {
-                    probe_mat[i][row][col] = (i * 13 - row * 82 - col * 191) / 7.0f;
-                }
-            }
-        }
-        memset(probe_words, 0xff, sizeof probe_words);
-        sceKernelDcacheWritebackRange(probe_mat, sizeof probe_mat);
-        sceKernelDcacheWritebackInvalidateRange(probe_words, sizeof probe_words);
-        jobs[0].kind = blend_probe ? ME_JOB_BLEND_PROBE : ME_JOB_BONE_PROBE;
-        jobs[0].bones.mat = probe_mat;
-        jobs[0].bones.words = probe_words;
-        jobs[0].bones.count = BONE_PROBE_COUNT;
-        jobs[0].bones.scale = 0.125f;
-    }
     sceKernelDcacheWritebackRange(&jobs[0], sizeof jobs[0]);
     sync_mem();
     CTL_U->wr = 1;
@@ -505,31 +438,6 @@ void me_init(void)
         return;
     }
     meMistWait();
-    if (blend_probe) {
-        u32 expected[BONE_PROBE_COUNT][16];
-        sceKernelDcacheInvalidateRange(probe_words, sizeof probe_words);
-        u32 start = sceKernelGetSystemTimeLow();
-        probe_blend_cpu(probe_mat, expected, BONE_PROBE_COUNT, jobs[0].bones.scale);
-        u32 cpu_us = sceKernelGetSystemTimeLow() - start;
-        u32 mismatches = 0;
-        for (int i = 0; i < BONE_PROBE_COUNT; ++i) {
-            mismatches += memcmp(probe_words[i], expected[i], sizeof expected[i]) != 0;
-        }
-        glue_log(
-            "me: blend probe %u matrices, %u mismatches, %u us trigger-to-observed, %u us CPU VFPU pack and blend\n",
-            BONE_PROBE_COUNT, mismatches, dt, cpu_us);
-    } else if (jobs[0].kind == ME_JOB_BONE_PROBE) {
-        u32 mismatches = 0;
-        sceKernelDcacheInvalidateRange(probe_words, sizeof probe_words);
-        u32 start = sceKernelGetSystemTimeLow();
-        for (u32 i = 0; i < BONE_PROBE_COUNT; ++i) {
-            u32 expected[16];
-            re4_pack_bone_words(probe_mat[i], expected, i, jobs[0].bones.scale);
-            mismatches += memcmp(probe_words[i], expected, sizeof expected) != 0;
-        }
-        glue_log("me: bone probe %u matrices, %u mismatches, %u us round trip, %u us CPU pack + compare\n",
-                 BONE_PROBE_COUNT, mismatches, dt, sceKernelGetSystemTimeLow() - start);
-    }
     harvested_jobs = 1;
     sema_lock = sceKernelCreateSema("re4_me_lock", 0, 1, 1, 0);
     sema_kick = sceKernelCreateSema("re4_me_kick", 0, 0, 100000, 0);
@@ -803,245 +711,6 @@ void me_ripples_submit(MeRipples *b)
 int me_ripples_ready(const MeRipples *b)
 {
     return *(const volatile u32 *)((u32)&b->done | 0x40000000u) == b->ticket || me_mode != 1;
-}
-
-static MeRouteBatch route_batch;
-static u32 route_end;
-static int route_enabled = -1;
-
-MeRouteBatch *me_route_begin(void)
-{
-    if (!me_mode) {
-        return NULL;
-    }
-    if (route_enabled < 0) {
-        SceUID fd = glue_switch_open("meroute.txt");
-        route_enabled = fd >= 0;
-        if (fd >= 0) {
-            sceIoClose(fd);
-            glue_log("meroute: route shortlist jobs enabled (ME mode %d)\n", me_mode);
-        }
-    }
-    if (!route_enabled || (me_mode == 1 && (s32)(CTL_U->rd - route_end) < 0)) {
-        return NULL;
-    }
-    return &route_batch;
-}
-
-int me_route_submit(MeRouteBatch *batch)
-{
-    if (!me_mode || batch != &route_batch || !batch->pointCount || !batch->queryCount ||
-        batch->pointCount > ROUTE_BATCH_POINTS || batch->queryCount > ROUTE_BATCH_QUERIES) {
-        return 0;
-    }
-    if (me_mode == 1 && (s32)(CTL_U->rd - route_end) < 0) {
-        return 0;
-    }
-    if (ctl.wr - harvested_jobs >= ME_RING) {
-        harvest_results();
-    }
-    if (ctl.wr - harvested_jobs >= ME_RING) {
-        return 0;
-    }
-    if (!++batch->ticket) {
-        ++batch->ticket;
-    }
-    if (me_mode == 2) {
-        for (u32 i = 0; i < batch->queryCount; ++i) {
-            me_route_rank(batch->points, batch->pointCount, &batch->queries[i], batch->result[i]);
-        }
-        batch->done = batch->ticket;
-        return 1;
-    }
-    sceKernelDcacheWritebackRange(batch, (u32)batch->result - (u32)batch);
-    int slot = (int)(ctl.wr % ME_RING);
-    MeJob *job = &jobs[slot];
-    job->kind = ME_JOB_ROUTE;
-    job->seq = ctl.wr;
-    job->route = batch;
-    job->sub = NULL;
-    job_fences[slot] = NULL;
-    route_end = ctl.wr + 1;
-    publish_job(job);
-    return 1;
-}
-
-int me_route_ready(const MeRouteBatch *batch)
-{
-    if (!me_mode) {
-        return 0;
-    }
-    if (me_mode == 2) {
-        return batch->done == batch->ticket;
-    }
-    const volatile u32 *done = (const volatile u32 *)((u32)&batch->done | 0x40000000u);
-    if (*done != batch->ticket) {
-        return 0;
-    }
-    sync_mem();
-    sceKernelDcacheInvalidateRange((void *)batch->result, (u32)&batch->done - (u32)batch->result);
-    return 1;
-}
-
-static MeOtBatch ot_batch;
-static u32 draw_list_jobs_end;
-static int ot_enabled = -1;
-
-MeOtBatch *me_ot_begin(void)
-{
-    if (!me_mode) {
-        return NULL;
-    }
-    if (ot_enabled < 0) {
-        SceUID fd = glue_switch_open("meesp.txt");
-        ot_enabled = fd >= 0;
-        if (fd >= 0) {
-            sceIoClose(fd);
-            glue_log("meesp: world sprite queue enabled (ME mode %d)\n", me_mode);
-        }
-    }
-    if (!ot_enabled || (me_mode == 1 && (s32)(CTL_U->rd - draw_list_jobs_end) < 0)) {
-        return NULL;
-    }
-    return &ot_batch;
-}
-
-int me_ot_submit(MeOtBatch *batch)
-{
-    if (!me_mode || batch != &ot_batch || !batch->count || batch->count > OT_BATCH_MAX || !batch->bucketCount ||
-        batch->bucketCount >= OT_BATCH_CULLED) {
-        return 0;
-    }
-    if (me_mode == 1 && (s32)(CTL_U->rd - draw_list_jobs_end) < 0) {
-        return 0;
-    }
-    if (ctl.wr - harvested_jobs >= ME_RING) {
-        harvest_results();
-    }
-    if (ctl.wr - harvested_jobs >= ME_RING) {
-        return 0;
-    }
-    if (!++batch->ticket) {
-        ++batch->ticket;
-    }
-    if (me_mode == 2) {
-        for (u32 i = 0; i < batch->count; ++i) {
-            batch->bucket[i] = me_ot_bucket(batch, i);
-        }
-        batch->done = batch->ticket;
-        return 1;
-    }
-    sceKernelDcacheWritebackRange(batch, (u32)batch->bucket - (u32)batch);
-    int slot = (int)(ctl.wr % ME_RING);
-    MeJob *job = &jobs[slot];
-    job->kind = ME_JOB_OT;
-    job->seq = ctl.wr;
-    job->ot = batch;
-    job->sub = NULL;
-    job_fences[slot] = NULL;
-    draw_list_jobs_end = ctl.wr + 1;
-    publish_job(job);
-    return 1;
-}
-
-int me_ot_ready(const MeOtBatch *batch)
-{
-    if (!me_mode) {
-        return 0;
-    }
-    if (me_mode == 2) {
-        return batch->done == batch->ticket;
-    }
-    const volatile u32 *done = (const volatile u32 *)((u32)&batch->done | 0x40000000u);
-    if (*done != batch->ticket) {
-        return 0;
-    }
-    sync_mem();
-    sceKernelDcacheInvalidateRange((void *)batch->bucket, (u32)&batch->done - (u32)batch->bucket);
-    return 1;
-}
-
-static MeSatBatch sat_batch;
-static u32 collision_jobs_end;
-static int sat_enabled = -1;
-
-MeSatBatch *me_sat_begin(void)
-{
-    if (!me_mode) {
-        return NULL;
-    }
-    if (sat_enabled < 0) {
-        SceUID fd = glue_switch_open("mesat.txt");
-        sat_enabled = fd >= 0;
-        if (fd >= 0) {
-            sceIoClose(fd);
-            glue_log("mesat: static SAT candidates enabled (ME mode %d)\n", me_mode);
-        }
-    }
-    if (!sat_enabled || (me_mode == 1 && (s32)(CTL_U->rd - collision_jobs_end) < 0)) {
-        return NULL;
-    }
-    return &sat_batch;
-}
-
-int me_sat_submit(MeSatBatch *batch, int geometryChanged)
-{
-    if (!me_mode || batch != &sat_batch || !batch->nodeCount || batch->nodeCount > SAT_BATCH_NODES ||
-        !batch->regionCount || batch->regionCount > SAT_BATCH_REGIONS) {
-        return 0;
-    }
-    if (me_mode == 1 && (s32)(CTL_U->rd - collision_jobs_end) < 0) {
-        return 0;
-    }
-    if (ctl.wr - harvested_jobs >= ME_RING) {
-        harvest_results();
-    }
-    if (ctl.wr - harvested_jobs >= ME_RING) {
-        return 0;
-    }
-    if (!++batch->ticket) {
-        ++batch->ticket;
-    }
-    if (me_mode == 2) {
-        for (u32 i = 0; i < batch->regionCount; ++i) {
-            me_sat_candidates(batch, i);
-        }
-        batch->done = batch->ticket;
-        return 1;
-    }
-    u32 inputBytes = (u32)batch->node - (u32)batch;
-    if (geometryChanged) {
-        inputBytes += batch->nodeCount * sizeof *batch->node;
-    }
-    sceKernelDcacheWritebackRange(batch, inputBytes);
-    int slot = (int)(ctl.wr % ME_RING);
-    MeJob *job = &jobs[slot];
-    job->kind = ME_JOB_SAT;
-    job->seq = ctl.wr;
-    job->sat = batch;
-    job->sub = NULL;
-    job_fences[slot] = NULL;
-    collision_jobs_end = ctl.wr + 1;
-    publish_job(job);
-    return 1;
-}
-
-int me_sat_ready(const MeSatBatch *batch)
-{
-    if (!me_mode) {
-        return 0;
-    }
-    if (me_mode == 2) {
-        return batch->done == batch->ticket;
-    }
-    const volatile u32 *done = (const volatile u32 *)((u32)&batch->done | 0x40000000u);
-    if (*done != batch->ticket) {
-        return 0;
-    }
-    sync_mem();
-    const u32 resultBytes = batch->regionCount * sizeof *batch->next;
-    sceKernelDcacheInvalidateRange((void *)batch->next, (resultBytes + 63) & ~63u);
-    return 1;
 }
 
 /* ---- enemy pose batch (mepose.txt; decomp motion.cpp MotionPoseFlush, me.h MePoseBatch) ---- */

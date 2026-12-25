@@ -12,7 +12,6 @@
 #include "rnd.h"
 #ifdef RE4_PSP
 #include "geometry.h"
-#include "psp_ot_batch.h"
 #include "trans_ot.h"
 #endif
 
@@ -281,7 +280,7 @@ static inline int esp_next_slot(cEspSystem* sys, int live, u32* i)
     if (!live) {
         return *i < sys->nEsp;
     }
-    // PSP port: the walk is ascending, so the last position is the usual answer;
+    // PSP port (docs/profile.md P4): the walk is ascending, so the last position is the usual answer;
     // the binary search only when the list changed under it
     static int s_k;
     int k = s_k;
@@ -419,110 +418,10 @@ void PushEsp(cEsp* pEsp)
 }
 
 #ifdef RE4_PSP
-static const MeOtBatch* espQueue;
-static const void* espQueuePool;
-static u32 espQueueFrame;
-static u32 espQueueSlots[OT_BATCH_MAX];
-static u32 espQueueBatches, espQueueUsed, espQueueLate;
 extern "C" u32 re4_r2off;
 extern "C" void glue_log(const char*, ...);
 extern "C" int glue_stats;   // port/glue/glue.h
 
-static MeOtVec otVec(const Vec& v)
-{
-    MeOtVec result = {v.x, v.y, v.z};
-    return result;
-}
-
-static bool otSame(const MeOtVec& a, const Vec& b)
-{
-    return a.x == b.x && a.y == b.y && a.z == b.z;
-}
-
-static f32 espWorldZLimit(const cEsp* esp)
-{
-    return !(esp->m_Flg & 2) && !(esp->m_Tool_flg & 1) ? 200.0f : 0.0f;
-}
-
-static MeOtBatch* espQueueBegin()
-{
-    espQueue = 0;
-    if (re4_r2off & 4) {
-        return 0;
-    }
-    MeOtBatch* batch = me_ot_begin();
-    if (batch) {
-        batch->count = 0;
-    }
-    return batch;
-}
-
-static void espQueueCollect(MeOtBatch* batch, cEsp* esp, u32 index)
-{
-    if (batch->count >= OT_BATCH_MAX || esp->parent != pEffParentWorld || esp->m_Radius == 0.0f ||
-        (esp->m_Tool_flg & (0x400000 | 0x10000 | 0x1C00)) || (esp->m_Flg & 8) ||
-        (u8) (esp->m_Parts_no + 8) <= 5) {
-        return;
-    }
-    const u32 slot = batch->count++;
-    espQueueSlots[slot] = index;
-    batch->sphere[slot].pos = otVec(esp->m_Pos);
-    batch->sphere[slot].radius = esp->m_Radius;
-    batch->sphere[slot].zlimit = espWorldZLimit(esp);
-}
-
-// Effects generators, light and damage updates can overlap before EspTrans consumes the batch.
-static void espQueueSubmit(MeOtBatch* batch, cEspSystem* sys)
-{
-    if (!batch || !batch->count) {
-        return;
-    }
-    CAMERA* camera = &pG->Camera;
-    const GEOM_HEXAHEDRON* frustum = CameraViewFrustumPtr(camera);
-    batch->origin[0] = otVec(frustum->vertex[0]);
-    batch->origin[1] = otVec(frustum->vertex[6]);
-    for (int i = 0; i < 6; ++i) {
-        batch->normal[i] = otVec(frustum->normal[i]);
-    }
-    Vec look;
-    CameraGetLookVecInverse(camera, &look);
-    batch->look = otVec(look);
-    batch->camera = otVec(camera->param.Campos);
-    batch->depthScale = OT_MUL;
-    batch->bucketCount = g_OtWork[17].max;
-    if (me_ot_submit(batch)) {
-        espQueue = batch;
-        espQueuePool = sys->EspArray;
-        espQueueFrame = pG->Frame_cnt;
-        if (++espQueueBatches == 120) {
-            glue_log("meesp: %u batches, %u buckets used, %u pending lookups\n",
-                     espQueueBatches, espQueueUsed, espQueueLate);
-            espQueueBatches = espQueueUsed = espQueueLate = 0;
-        }
-    }
-}
-
-static const MeOtBatch* espQueueForView(cEspSystem* sys, CAMERA* camera)
-{
-    const MeOtBatch* batch = espQueue;
-    if (!batch || espQueueFrame != pG->Frame_cnt || espQueuePool != sys->EspArray ||
-        (re4_r2off & 4) || batch->depthScale != OT_MUL || batch->bucketCount != g_OtWork[17].max) {
-        return 0;
-    }
-    Vec look;
-    CameraGetLookVecInverse(camera, &look);
-    const GEOM_HEXAHEDRON* frustum = CameraViewFrustumPtr(camera);
-    if (!otSame(batch->look, look) || !otSame(batch->camera, camera->param.Campos) ||
-        !otSame(batch->origin[0], frustum->vertex[0]) || !otSame(batch->origin[1], frustum->vertex[6])) {
-        return 0;
-    }
-    for (int i = 0; i < 6; ++i) {
-        if (!otSame(batch->normal[i], frustum->normal[i])) {
-            return 0;
-        }
-    }
-    return batch;
-}
 #endif
 
 #ifdef RE4_PSP
@@ -747,7 +646,6 @@ int EspMove()
     cnt = 0;
 #ifdef RE4_PSP
     fxInit();
-    MeOtBatch* queue = espQueueBegin();
 #endif
     int live = esp_live_ok(sys);   // PSP port: the live-slot list (esp_next_slot)
     for (i = 0; esp_next_slot(sys, live, &i); i++) {
@@ -777,18 +675,12 @@ int EspMove()
                 fxHist((esp->info.owner << 24) | (esp->info.Core_kind << 16) | (esp->m_Id << 8) | esp->m_Tex_id, 2);
             }
 #endif
-#ifdef RE4_PSP
-            if (queue) {
-                espQueueCollect(queue, esp, i);
-            }
-#endif
             if (pG->debug_mode == 0xE) {
                 esp_num_list[esp->info.owner]++;
             }
         }
     }
 #ifdef RE4_PSP
-    espQueueSubmit(queue, sys);
     fxLog(cnt);
 #endif
     color = 0;
@@ -876,9 +768,6 @@ int EspTrans()
         return 1;
     }
     fxCapFrame();
-    const MeOtBatch* queue = espQueueForView(sys, cam);
-    u32 query = 0;
-    bool queueReady = false;
 #endif
     int live = esp_live_ok(sys);   // PSP port: the live-slot list (esp_next_slot)
     for (i = 0; esp_next_slot(sys, live, &i); i++) {
@@ -1044,24 +933,6 @@ int EspTrans()
             if ((esp->m_Flg & 2) == 0 && (esp->m_Tool_flg & 1) == 0) {
                 zlimit = 200.0f;
             }
-#ifdef RE4_PSP
-            if (queue && esp->parent == pEffParentWorld) {
-                while (query < queue->count && espQueueSlots[query] < i) {
-                    ++query;
-                }
-                if (query < queue->count && espQueueSlots[query] == i &&
-                    otSame(queue->sphere[query].pos, wpos) &&
-                    queue->sphere[query].radius == esp->m_Radius && queue->sphere[query].zlimit == zlimit) {
-                    queueReady = queueReady || me_ot_ready(queue);
-                    if (queueReady) {
-                        ++espQueueUsed;
-                        AddOtWorldPrepared(esp, (void (*)(void*)) trans, prio, queue->bucket[query]);
-                        continue;
-                    }
-                    ++espQueueLate;
-                }
-            }
-#endif
             AddOtWorldPosRadius(esp, (void (*)(void*)) trans, wp, esp->m_Radius, prio, zlimit);
         }
     }

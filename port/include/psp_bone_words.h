@@ -32,14 +32,4 @@ static inline void re4_pack_bone_words(const float m[3][4], u32 *out, unsigned i
     out[14] = out[15] = 0;
 }
 
-/* Synthetic palette entries use three source bones and the game's
- * percentage weights, with the remainder assigned to the last bone. */
-static inline float re4_probe_weight(unsigned int index, int bone, float total)
-{
-    if (bone == 2) {
-        return 1.0f - total;
-    }
-    return (float)(10 + (index + 7 * bone) % 31) * 0.01f;
-}
-
 #endif

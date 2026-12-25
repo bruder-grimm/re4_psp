@@ -12,7 +12,6 @@
 #include <pspgu.h>
 #include <me-mist/me-mist-easy.h>
 #include "me.h"
-#include "psp_bone_words.h"
 
 #define GECMD(c_, a_) (((u32)(c_) << 24) | ((u32)(a_) & 0xffffffu))
 #define GEBASE(p_) GECMD(0x10, ((u32)(p_) >> 8) & 0xf0000u)
@@ -836,15 +835,6 @@ static int me_job_ok(const MeCtl *ctl, const MeJob *j)
     if (j->kind == ME_JOB_CLIP) {
         return j->list < 2 && me_addr_ok(j->sub, ME_SUB_WORDS * 4) && me_addr_ok(ctl->arena[j->list], ME_ARENA);
     }
-    if (j->kind == ME_JOB_SAT) {
-        return me_addr_ok(j->sat, sizeof *j->sat) && !((u32)j->sat & 63);
-    }
-    if (j->kind == ME_JOB_OT) {
-        return me_addr_ok(j->ot, sizeof *j->ot) && !((u32)j->ot & 63);
-    }
-    if (j->kind == ME_JOB_ROUTE) {
-        return me_addr_ok(j->route, sizeof *j->route) && !((u32)j->route & 63);
-    }
     if (j->kind == ME_JOB_OCCL) {
         return me_addr_ok(j->o.dst, OCCL_PYR) && me_addr_ok(j->o.done, 4);
     }
@@ -856,9 +846,6 @@ static int me_job_ok(const MeCtl *ctl, const MeJob *j)
     }
     if (j->kind == ME_JOB_RIPPLES) {
         return me_addr_ok(j->ripples, sizeof *j->ripples) && !((u32)j->ripples & 63);
-    }
-    if (j->kind == ME_JOB_BONE_PROBE || j->kind == ME_JOB_BLEND_PROBE) {
-        return j->bones.count <= 4096 && me_addr_ok(j->bones.words, j->bones.count * sizeof *j->bones.words);
     }
     return 1;
 }
@@ -940,49 +927,6 @@ static int run_pending_jobs(MeCtl *ctl, int max)
             }
             dcache_writeback(j->sub, ME_SUB_WORDS * 4);
             dcache_writeback(j, sizeof *j);
-        } else if (j->kind == ME_JOB_SAT) {
-            MeSatBatch *batch = j->sat;
-            dcache_invalidate(batch, offsetof(MeSatBatch, node));
-            if (batch->nodeCount <= SAT_BATCH_NODES && batch->regionCount <= SAT_BATCH_REGIONS) {
-                dcache_invalidate(batch->node, batch->nodeCount * sizeof *batch->node);
-                for (u32 i = 0; i < batch->regionCount; ++i) {
-                    me_sat_candidates(batch, i);
-                }
-                dcache_writeback(batch->next, batch->regionCount * sizeof *batch->next);
-                __asm__ volatile("sync" ::: "memory");
-                batch->done = batch->ticket;
-                dcache_writeback(&batch->done, 64);
-            } else {
-                ctl->bad++;
-            }
-        } else if (j->kind == ME_JOB_OT) {
-            MeOtBatch *batch = j->ot;
-            dcache_invalidate(batch, sizeof *batch);
-            if (batch->count <= OT_BATCH_MAX && batch->bucketCount > 0 && batch->bucketCount < OT_BATCH_CULLED) {
-                for (u32 i = 0; i < batch->count; ++i) {
-                    batch->bucket[i] = me_ot_bucket(batch, i);
-                }
-                dcache_writeback(batch->bucket, sizeof batch->bucket);
-                __asm__ volatile("sync" ::: "memory");
-                batch->done = batch->ticket;
-                dcache_writeback(&batch->done, 64);
-            } else {
-                ctl->bad++;
-            }
-        } else if (j->kind == ME_JOB_ROUTE) {
-            MeRouteBatch *batch = j->route;
-            dcache_invalidate(batch, sizeof *batch);
-            if (batch->pointCount <= ROUTE_BATCH_POINTS && batch->queryCount <= ROUTE_BATCH_QUERIES) {
-                for (u32 i = 0; i < batch->queryCount; ++i) {
-                    me_route_rank(batch->points, batch->pointCount, &batch->queries[i], batch->result[i]);
-                }
-                dcache_writeback(batch->result, sizeof batch->result);
-                __asm__ volatile("sync" ::: "memory");
-                batch->done = batch->ticket;
-                dcache_writeback(&batch->done, 64);
-            } else {
-                ctl->bad++;
-            }
         } else if (j->kind == ME_JOB_POSE) {
             /* The one job that calls out of this file: the game's pose code (build.py me_pose: no VFPU, no calls
              * to CPU code, checked at build time). It reads and writes game memory, so nothing stale may be in this
@@ -1039,29 +983,6 @@ static int run_pending_jobs(MeCtl *ctl, int max)
             dcache_writeback(j->o.dst, OCCL_PYR);
             *j->o.done = j->o.stamp;
             dcache_writeback(j->o.done, 4);
-        } else if (j->kind == ME_JOB_BONE_PROBE || j->kind == ME_JOB_BLEND_PROBE) {
-            dcache_invalidate(j->bones.mat, j->bones.count * sizeof *j->bones.mat);
-            dcache_invalidate(j->bones.words, j->bones.count * sizeof *j->bones.words);
-            for (u32 i = 0; i < j->bones.count; ++i) {
-                if (j->kind == ME_JOB_BONE_PROBE) {
-                    re4_pack_bone_words(j->bones.mat[i], j->bones.words[i], i, j->bones.scale);
-                    continue;
-                }
-                f32 m[3][4] = {{0}};
-                float total = 0;
-                for (int bone = 0; bone < 3; ++bone) {
-                    float rate = re4_probe_weight(i, bone, total);
-                    total += rate;
-                    const f32(*src)[4] = j->bones.mat[(i + 13 * bone) % j->bones.count];
-                    for (int row = 0; row < 3; ++row) {
-                        for (int col = 0; col < 4; ++col) {
-                            m[row][col] += src[row][col] * rate;
-                        }
-                    }
-                }
-                re4_pack_bone_words(m, j->bones.words[i], i, j->bones.scale);
-            }
-            dcache_writeback(j->bones.words, j->bones.count * sizeof *j->bones.words);
         }
         rd++;
         ctl->rd = rd;
