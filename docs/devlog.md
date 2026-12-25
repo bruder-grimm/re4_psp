@@ -28,6 +28,284 @@ The map of the repository is in the [README](../README.md#find-your-way-around).
 
 ## Current target and state (2026-11-14)
 
+### 2026-12-25, second part: vanishing hair, ceiling seams, failed saves, clean-up
+
+- **Leon's hair vanished for single frames (PSP).** A model that was culled had already set depth writes on, and the next sprites (mist, no depth
+  write of their own) were drawn with that state: they wrote depth, and the hair behind failed the depth test. The state is sent again
+  whenever the last one is not certain (`ge_state.inl`). PSP: 0 bad of 1,561 frames.
+- **Seams in ceilings, floors and walls (r308; port-wide).** `gemodel._split` cuts big triangles at the middle of their edges. The new corner
+  is rounded to the GE's grid and lies beside the uncut edge of the neighbour part: background shows through in single pixels. `_seal`
+  moves new outer corners 3 mm outwards. Magenta background, r308 at three places: 157, 21 and 0 pixels before, 0 after (PPSSPP). All
+  rooms converted: `build/disc_r14`. The count on the PSP is open.
+- **Failed saves.** The PS2 disc has "dammy" as text for errors -5 and -0x80; `card.cpp` shows "Save failed." / "Failed to load data." instead.
+  `CARDClose` and `CARDUnmount` gave the write's error back, the game takes that for "busy" and asked for ever. They always answer OK now, the
+  error comes from the write. PPSSPP: failed save, retry, leaving. The load side is only read, not run.
+- **Icon, pictures and sound for the PSP's menu** come from `port/assets` (not in git, not in the release).
+- **All 157 rooms** (s108, `disc_r14`): every one loads, no fatal line. r117's rain streaks are on the PS2 picture too, fainter. r20b, r30c, r11c, r212,
+  r102, r105, r106 and r100's trees match the PS2. r206's missing obm5500 belongs to a scene that is a movie: no fault.
+- `snap.sh` refuses a snapshot without `re4.prx`: an empty one hung the PSP.
+- Finished A/B switches are gone (perfbaseline, perfcombo, stategroups, scratchconcat, viewepoch, lightrecip, posevfpu, rotvfpu, posefuse,
+  hokanscale, hokanverify, hermite, texprobe, meshlvl, lightpart). Results: performance.md. Old test gates gone: `roomsweep.sh`, `pprun.sh`.
+
+### 2026-12-25: white rims on leaves and wire, black trees, Leon grey instead of brown
+
+- **White rims (r504 leaves, r221 wire; port-wide, old fault).** An alpha-tested soft edge blends with what is already drawn and writes
+  depth. What is drawn later behind it cannot cover the rim, which keeps the clear colour. Proof: clear colour set to magenta, rims magenta.
+  Two causes in `trans.cpp`:
+  1. `ModelBatchAdd` reserved 8 lights per model, so the light buffer was full after 44 models and `nb_order` sorted the run in halves
+     (r504: leaves before the sky). Now `nb_light_room`: 1 light for baked scenery, 4 otherwise; buffer 24 KB (r209 has more than 78 lit
+     models in a run), `NB_M` 256.
+  2. A model with solid and alpha-tested parts was drawn whole, by its box's nearest corner (r221: the wire door before the hall's
+     floor). Now its solid parts go with the solid models and its alpha-tested parts later, far to near (`nr_part_phase`, `nb_ord` with a
+     phase). Distant scenery (one packet per model) is not split. Sorting such models before the pure cut-outs was not enough.
+- **Black trees (r504; SMX flag 0x80, also in r100, r101, r20e, r400, r500, r506, r51f).** PS2 0x27582c makes them model kind 5, and
+  0x223ba0 gives kind 5 the lights with mask 0xFF alone. The port skipped those lights for everybody: ambient 32 28 27 only. Now
+  `cObjScr::allLights`. The rule of the day before (type 5 lights turned with the piece) was wrong and is gone.
+- **Leon grey instead of brown (r504 most, r10f, r22b, r229, r30f).** His light there is 190 186 161 x 1.64. The port clamped it to
+  255 255 255 before the cut's factor (0.25), the PS2 clamps after. `GeLight.over` carries the part above 1; same for the billboards' colour.
+- Ground redder than the PS2 (red / blue about 1.1 in 145 rooms): `PS2_BAKE_WARM`, chosen 2026-12-22, no fault.
+- **Contrast light, correction:** p = 0.64 x the LIT value; the converter stores 0.32 x, so p = 2 x stored (PS2 0x20d8c8).
+- **Line on the ground in front of Leon:** the hard switch between two mip levels. Blending between levels is on by default
+  (`nomipblend.txt`: off).
+- PS2 pictures at any spot: `build/run/ps2shot.py ROOM x y z yaw TAG` (PCSX2 over PINE).
+- All rooms against the PS2 pictures (s103, 157 rooms): mean grid distance 8.41, before 8.84.
+
+### 2026-12-24: the inventory's debug menus are on SELECT + L + R
+
+- **SELECT alone could replace the player's inventory.** The developers' menus CASE MAKE (attache case, `ss_debug.cpp`) and ITEM MAKE
+  (Keys / Treasures, `ss_item.cpp`) open on Z = SELECT, without text in the port (`gxdbg.txt` bit 0x100 shows it); left / right then swaps the items.
+  Both open and close with SELECT + L + R now (`glue_debug_menu_combo`, `io.c`). Hold SELECT first: L and R pressed while it is down are hidden from
+  the game, as L alone turns the inventory's page. SELECT alone still opens the map in the game. Checked in PPSSPP (r101), not on a PSP.
+
+### 2026-12-24: The Mercenaries, title menu, save texts, the PS2's enemy waves
+
+- **Title menu after a finished game was unusable.** `title.dat` is the PS2's: New Game, Load, Options, Extras; the GameCube code expected New
+  Game, Ada, Mercenaries, Load, Options in it. `title.cpp` now follows the PS2 (SLUS 2798A0, 27A9C0): Extras is a page of its own (entry 16) with
+  Assignment Ada and The Mercenaries. Separate Ways and the other extras are hidden: their code is not in the GameCube game. Language select is
+  hidden as on the USA disc. Test: `title.txt` = `X` unlocks everything.
+- **r404 (Mercenaries, 4th map): black picture, player at "not a number" on one of three starts.** `r404_initEmSet` found its angle table by the
+  distance from another one on the GameCube's stack (0x28). Now indexed; no other code in `decomp/src` does this.
+- **Name plates of HUNK, Krauser, Wesker** were one off: PS2 order 0x43 Krauser, 0x44 Wesker, 0x45 HUNK (SLUS 3B6A90).
+- **Character and stage selection had black bars:** title state 6 was missing in the `glue_band_force` rule.
+- **"Resident Evil 4" at New Game was cut off:** New Game goes through the debug room menu, which cleared the sound id `titleExit` waits for.
+- **Save questions ran off the right edge:** positions were the GameCube's; `card.cpp` has the PS2's table (SLUS 2EFC08, -1 = centred). Message
+  numbers differ from 45 on ("Now accessing" without a window is 47, not 45).
+- **PlayStation 2 / memory card are PSP / Memory Stick now**, offline (`conv.py` `mes_psp`, only `etc/memcard.das`, English block).
+- **PS2-only enemy waves.** The PS2's rooms have extra area events, waves and smaller opening groups. Whole functions follow the PS2 (never only
+  the additions): r101, r104, r107 (three enemies, five fish), r10f, r11a, r11d, r208, r21a, r205, r411; r405 has the PS2's autosave.
+  `SceThinOutGanado` is the PS2's crowd limit. Flag words: PS2 pG+456 = `Room_flg[0]`, +460 `[1]`, +464 `[2]` (area flags), +468 `[3]`.
+  A `setEm` followed at once by `destroy` is a preload, not a spawn.
+- **Scenery hidden by area** (`SmdHideSw`, `scroll.cpp`): the PS2's room scripts hide object groups by area flags; r107, r111, r113, r217, r400, r403,
+  r404. Scene test starter `11:N` stands the player in every flag area and logs flags, objects drawn and enemies.
+
+### 2026-12-24: save-menu music, prompts and skipped cutscenes
+
+- **Freeze at a movie's end (PSP).** `kcall` runs the Media Engine's reset at a user address in kernel mode. The interrupt lock of the start-hang fix
+  (below) ended inside that code: an interrupt that had waited came right there. The lock is now in `kcall` itself (`me-core-mapper/kernel/main.c`, a
+  kernel address), from before the call until after it. Reading, not proven: starter `10:N` of the scene test swaps the ME's owner N times.
+- **Doubled sounds after a pause (T23).** The game pauses a voice with AX state 0 and resumes with 1; our `voice_on` played the sample from its start.
+  `glue_voice_pause` keeps the place (`__sceSasSetPause`; own mixer: pitch 0). Six pauses in r103: old 17 restarts, new 0, both mixers.
+- **Lantern light (T21).** The PS2's r102 / r112 have two tasks the GameCube code lacks: lantern broken (etc flag 1 / 2) = `offKind` of its light
+  and a new colour for the scenery around it. Ported as `r102_checkLantern`. `ps2calls.py --theirs` lists calls only the PS2's rooms have.
+- **Leon's place after scenes (T6).** `evtEndPos` (event.cpp) holds the PS2's EvtPosSet values. Off in r31c, r310, r102, r330 and others only because
+  the room's script moves him afterwards, as on the PS2. All of them end with control.
+- **Ganados at fences and windows (T8, T9).** em10's skipped wall checks reset `HoseiCnt`, the count of frames against a wall that starts
+  climbing. No check is skipped while it counts, and a check that pushes the Ganado back over the skipped way counts as standing still.
+- **Memory card (T19).** `card.c` had 100 blocks and 64 KB of RAM per save; now 200, unchanged files stay in `save.bin`.
+- **The save menu's music played on after leaving it (tester).** `cCard::MainLoop` asks for stream 0x1D again every 2700 frames and stores the
+  result. The PS2 track loops, so it is still playing; `SndStrReq` returned 0, the handle was lost and `cCard::exit` stopped nothing.
+  `SndStrReq` (`decomp/src/game/snd.cpp`) now returns the handle of the running stream. That covers the other callers that store it (rooms, bosses,
+  Mercenaries). PPSSPP, about 100 s in the menu: old build plays on, new build logs `mus: closed str 29` at the exit. PSP: the same line.
+- **Prompts, PPSSPP, all taken:** Krauser's last form (r31c, 16 of 16), the statue chase of r226 up to the climb, the lake boss's rope (r10b, taken
+  and missed), r317 with each prompt missed once (game over, retry, control). Ada's ending (r40e with 5 samples) runs into the credits.
+  Luis shot too often (r11cs20): game over, retry.
+- **Movies `*c.pmf`** are the rest of a scene after START in a scene with a prompt (`EvtMovieOpenRest`), not costumes.
+- **Leon meets Luis, end of 1-1 (r106), crash reported on a PSP, watched or skipped: not reproduced.** On the PSP over psplink, with the memory of a
+  start from the menu: r106s00 watched and skipped, results, "Save?" Yes, saved (new file, then over it), r104s00, its prompt, r104s01, control in
+  r104. Not covered: a start from the memory stick, and the published build (2026-12-22, without the fixes of 2026-12-23). The tester's version is
+  unknown.
+- **The chapter-end screen had the black bars of the 4:3 picture.** `main.cpp` filled the screen only while the game's bar frame (`IDC_CINESCO`)
+  existed; the results screens remove it (`IdSys.roomInit`). `IDC_TITLE`, the class of all results pictures, now counts too. Seen: chapter end
+  (PSP), game clear and The Mercenaries (PPSSPP).
+- **Every story cutscene skipped with START** (43 rooms, PPSSPP with a PSP's memory, `build/testkit/skip.lst`): no freeze, no crash; prompts still
+  come after the skip (r104, r11f, r215, r227, r31c, r10b), control returns. r317's knife fight ignores START. r331 and r333 lead into the jet-ski
+  ride, which the test does not steer.
+- **Leaves fell behind the save screen and inside houses (user, on the PSP).** They are the port's own (`gx/leaves.inl`, r100 and r103) and only looked
+  at the room number. Now: none while the game hides the scenery (`Disp_flg` bit `DPF_SCR`: save screen, menus, results); indoors the rule of the
+  game's rain, the room's effect areas with flag 1. They fade out while the player is in one (`STA_CAMERA_IN_ROOM`), and a leaf inside one is not
+  drawn (`leaf_indoors` in `me_task.c`; the areas come from `re4_indoor_areas` in `esp_app.cpp`). PPSSPP, reachable spots in 7 areas: 13 to 56 leaf
+  pixels before, 0 now; outdoors the same leaves as before.
+- **Hang at the game's start (PSP, 1 of 3 runs that evening).** psplink showed a breakpoint exception, EPC in `meLibReset`'s wait loop, Status
+  0x60088603. Reading: `kcall` runs it at a user address in kernel mode, an interrupt landed there and the kernel's handler stopped on a `break`.
+  Interrupts are off now in `meLibInit` / `meLibReset` (`me-core-custom.c`). Proven on the PSP on 2026-12-24: 20 starts
+  in a row without a hang (before: one in three runs hung). My `reset`
+  after the hang then froze the PSP (rule added to STATE.md).
+- **Hordes and window climbers stood still (testers T8, T9).** Our saving lets a Ganado beyond 12 m (4 m off screen) skip its wall check every
+  second frame. The game starts climbing (fences, windows, ladders, doors, jumps down) when a wall has held the Ganado for 4 to 11 frames
+  (`HoseiCnt`); each skipped frame counted that down again, so it never started. r104's horde stopped at the first fence on the hill. Now a
+  Ganado held by a wall is checked every frame (`em10.cpp`). Found with `scenetest` starter E:N (logs every Ganado's place) against r2off 1000000.
+- **The memory card was full at 12 saves (tester T19), and every save cost 64 KB of the game's memory.** `card.c` had 100 blocks and kept all card
+  files in RAM. Now 200 blocks (20 slots need 161) and the files stay in `save.bin`; same format, old saves load. Tested on the Mac against the
+  old code: 20 saves, overwrite, delete, failed writes and renames.
+- **Leon stood in the wrong place after movie cutscenes (tester T6).** The GameCube's scenes move a body model and `Event::ExeEndEvt` puts
+  Leon where that body ends. Our scenes are movies without a body, so he stayed where the scene had started and could start it again (r105:
+  the chief's scene, then Ada's twice). The PS2 has the same movies and its room scripts call `EvtPosSet` after each. All 47 places are now a
+  table in `event.cpp` (`evt_end_pos`, read from the PS2's modules with `port/tools/ps2evtpos.py`), used in `ExeEndEvt`, before Ashley is placed.
+- **The church bell could not be shot (tester T7).** r108's script puts the hit box at scenery object 0x1C; in the PS2's data that is the whole
+  church, at 0 0 0. Place and the choice of the Ganados that come now follow the PS2's code (`st1_1.rel` 0xfc28, 0xfdb0). PPSSPP: hit from two
+  places before the church, 3 Ganados become 6. New tools: `port/tools/ps2rel.py` (disassembles the PS2's room modules with names) and
+  `ps2calls.py` (compares the constants of our room scripts with the PS2's). Scene test `D:1..3` shoots at hit targets.
+- Scene test: `B:1` answers the results' "Save?" with Yes and saves, `C:1` ends a Mercenaries round (`omake.txt`).
+- Scene test: starter `A:1` presses START in every cutscene, `9` hides Krauser, fight mode waits until the scene before has ended. A scene
+  forced from another room has no prompt handler and ends in its death scene: the fault of the test, not of the game.
+
+### 2026-12-23: the PSP crash after the intro (r120), the r31c flicker, blotchy textures
+
+- **r120 crashed on the PSP after its movies** (bus error in the texture code). r120 is the only room of 164 without scenery (no SMD).
+  `SmdInit` (`decomp/src/game/scroll.cpp`) returned early and kept the last room's table; the memory was in use again, so
+  `SmdSetTrans` wrote into Leon's model and its texture list (count 8 became 10). Now such a room gets an empty table. The scene test logs
+  `scene: TPL BROKEN` when a texture list disagrees with its own size (`port/src/psp/scene_test.cpp`).
+- **r31c flickered at the fort** (a dark rectangle at the top, every second frame). `sceGuScissor` of the SDK takes x, y, width, height; all
+  of `port/glue/gx` passed the right and bottom edge. An area that starts at line 70 so ended at line 342, below the frame's 272 lines:
+  the characters' shadow was drawn on into the other frame buffer, the one on display (or, from the second buffer, into the depth buffer).
+  The `sceGuScissor` wrapper in `renderer_state.inl` now converts the corners. Every area not starting at 0, 0 was wrong: shadow, shadow
+  map border, cleared copy rectangles, the game's letterbox outside gameplay. PPSSPP: 2 of 2 window recordings steady, menus pixel-identical.
+  A `SHOT` in input.txt cannot show such a fault: it is taken before the next frame damages the picture. Record the window instead.
+- r120 with the fix on the PSP: all three movies, control in r100, clean exit. The first try of the PSP series crashed in the test's own checker
+  (it read Leon's model during a room change); it now runs in gameplay only.
+- r31c's scenes in story order are S00, S02 (crest), S01 (tower). Called as S00, S01, S02 the end of S02 reads a Krauser that S01 removed
+  (null pointer); the game never gets there in that order.
+- **Blotchy textures (r11c's cabinet, port-wide):** textures over 128 pixels are halved, then cut to 16 colours without the grain the
+  PS2 originals have, so soft shading became flat patches. `quant.py`: the palette splitter lost a colour (fixed), new error diffusion
+  (`dither`); `ps2swap.py`: palette chosen in square-root space for dark tones; `texconv.py`: mip levels too. r11c looks like the PS2 now.
+  All other rooms still have the old data.
+
+### 2026-12-23: tester report, chapters 1 and 2 (crashes, stuck prompts, floors, shadows)
+
+Work of the session "Chapter 1 & 2 game bugs", merged into the tree the same day. Tests: `scenetest.txt` (port/src/psp/scene_test.cpp:
+starts a scene by its function, presses or misses every prompt, lets movies end, picks up every item of a room; offsets from
+port/tools/device/scenes.py), `memhold.txt=5403` (PPSSPP with only the memory a PSP has).
+
+- **`OSCreateThread: 80020190` at the playing manual (village, every radio call with a file).** The C heap went from 12.8 to 16 MB on
+  12-23; the sub screen then swapped 3 MB of the game heap into pages taken from the partition, 0.6 MB stayed, and a thread stack no longer
+  fitted. Now (io.c): pages of 64 KB in chunks of 256 KB, 1 MB of the partition stays free for thread stacks, movie modules and the save
+  screen, the C heap is used before that reserve. PSP, same start, same pickup: old build fatal, new build opens the file screen and picks
+  up all village items, never under 3.5 MB free.
+- **Missed prompt left Leon held for good (r31c prison guard, r11f in chapter 2), Luis siege halted (`model.cpp(1907)`).** The PS2 archives
+  of em39, pl14 and pl0a have other slot numbers than the GameCube code: em39 has one entry more at 0xE8, so every motion from 0xE9 on played
+  the one before it. em39.h / em39.cpp +1, pl14.cpp and pl_klauser.cpp / wep07.cpp on the PS2 numbers. `ActionButton::set` now clears the
+  old stop flag for enforced prompts. Checked in PPSSPP (miss in r31c: Leon is free and can retry; siege runs through), r11f on the PSP.
+- **Floors and ground with holes (village, farm r103, r100 "grey polygons").** The guard band test allowed 14 half-screens in y. In
+  gameplay the letterbox band fills the screen, so half of the 4:3 picture is 181 pixels and not 136: triangles left the GE's 4096 pixel
+  range unclipped and were dropped. `GUARD_BAND_Y` 10.5 (box_view_test.inl). 28 rooms of stage 1 checked; stages 2 and 3 not yet.
+- **Examined item shows another item's model or texture; r101 poster black.** Models and textures were found again by their address after a
+  load had written something else there. Each entry keeps its content key now and compares it after a load wrote over it
+  (model_renderer.inl `content` / `rewritten`, texture_binding.inl `tex_same`). `.bin` files (single models) are registered in dvd.c.
+- **Windows fade while aiming:** the near fade of effects took panes too (esp_sub.cpp).
+- **White edges on firs and grass (r105, r106):** cut-out parts were drawn before solid models behind them. Models with an alpha-tested
+  part are drawn after the solid ones (trans.cpp `nb_order`, switch `orderoff.txt` for the old order). PSP cost not measured.
+- **Character shadows on walls, ceilings and roofs.** The shadow volume has no depth compare; it took every surface not steeper than 60
+  degrees, whichever way it faced. Now only triangles that face up (character_shadows.inl `csh_floor`). r100 house at 45069 -362 -10158: Leon's shape on the roof above him is gone; the PS2 has none there. Measured: r100 4507 triangles
+  up, 53 down (roofs), r206 1091 / 109.
+- **Trail at 20 to 21 fps (report):** not reproduced. PSP, frame trace, build with all of the above: r100 from the start to its exit (228 m)
+  30.0 fps, no slow frame; r101 from its door to the village (47 m) 29.9 fps, 6 slow frames of 969. The released build could not be
+  measured: its run did not leave (old `title.txt` in the snapshot folder, my mistake), the PSP needed a power cycle.
+
+Second part, the same day. Everything below is checked in PPSSPP (PSP-size memory) unless it says PSP:
+
+- **z-fighting after the cave's kick prompt and at the last houses.** Not the 16-bit depth, as noted here before. The reduced far geometry
+  moves a surface by up to 170 mm, so the wall came through the dirt that lies on it. The converter now measures the gap between the
+  surfaces of a room and keeps every position whose gap is smaller than the reduction may move (`gemodel.py` `layers()`, `LAYERED`). All
+  rooms were converted again. r106 on the PSP: clean.
+- **st5 rooms had no mip levels:** one entry was missing in conv.py. Converted again.
+- **Weapons with a stock or scope, Ashley's other costume, Assignment Ada and the Mercenaries froze at the load.** Their files run another
+  file's code module, and the converter wrote no module header for them ("BSS SIZE OVER", the game waits forever). `ps2body.py`
+  `SHARED_MODULE`. All weapon items load and draw; the extra modes start at 29.9 fps.
+- **The Ashley section halted ("not a model").** The PS2 archive has other slots than the GameCube code: body, skirt, hands (pl_ashley.cpp).
+- **Quick prompts lost presses (softlock in chapter 2).** The pad was read once per game frame (33 to 50 ms); a tap between two reads was
+  lost. io.c now also reads the pad's latch.
+- **Menus take the d-pad.** In the game the d-pad stays the right stick (`Key_type_tbl`, pad.cpp).
+- **The door's fade turned green and a clear-coloured edge crept in.** The screen copy is 32-bit now, and only the visible band is copied
+  (filter09.cpp, `EFB_COPY_PSM`). Not compared with the PS2 yet.
+- **Far trees grey:** the baked colours were ignored when the model before had switched them off (mesh_draw.inl `run_baked`).
+- **The first frame showed the PSP menu's memory:** cleared at the start (ge_init.inl).
+- **Chapter results: a changing digit beside "Enemies Killed".** The PS2 screen has a fourth digit that the GameCube code never sets
+  (option.cpp `kills()`, PS2 program 0x155640).
+- **Nests that seemed to be missing:** the "one broken window marks every breakable object" fault of 12-22. Now both nests of r105 and the one of
+  r225 break, drop their item and it can be picked up.
+- **The camera while pushing furniture:** steady in r101 and r20e, not reproduced.
+- **Doors.** Every door of every room was taken, more than 260, no failure. The ones the story keeps shut were opened a second time the
+  way a player does it: [locked_doors.md](locked_doors.md).
+- **Cutscenes and prompts:** see `docs/bugs.md` for what is still untested. On the PSP r332's series stopped once at the start of r332s20:
+  the PSP was back in psplink 4 s after the last log line. The repeat played all three scenes and left cleanly. Cause unknown.
+- **An audit document from outside** was checked against the code. Right and fixed: an uninitialised pointer in dvd.c, a division by zero in
+  snd.c, the garbage in the first frame. The other claims were wrong, or solved already.
+- **Test switches** (files in the game's folder, scene_test.cpp / compat.cpp). `scenetest.txt`: `press`, `fail`, `only` (scenes), `kill` (scenes
+  that wait for the enemies' death), `doors`, `fight`, `push`, `break`. `keys.txt`: doors and key items the story's way, `@OFFSET` runs a story
+  step first. `omake.txt`: "CHARACTER STAGE" starts an extra mode.
+
+### 2026-12-23: the village drops frames: card reads, enemy logic, statistics
+
+Measured on the PSP with the frame trace along fixed routes (docs/performance.md, "Where the village's slow frames come from"). Village centre,
+12 Ganados: 26.1 fps with 29 % slow frames (three vertical blanks) before, 29.6 fps with 2 % after. Whole village, 2000 frames: 29.7 fps, 2 %.
+
+- **Reads from the memory card.** Geometry and textures were read one by one when the camera first saw them, 4.4 ms each from a card
+  (0.5 ms over USB, so no test run showed it): up to 17 in one frame, worst frame 87 ms. `port/glue/ge_store.c` (moved out of dvd.c) now
+  reads a room's rows of ge.pak ahead in 64 KB blocks while the room loads, as long as 3 MB of the C heap stay free. Reads during play in the
+  centre: 1180 before, 0 to 3 after; worst frame 47 ms. The heap's peak is 12.1 of 16 MB (r100). Full heap: the read-ahead is given up until the next room.
+- **Statistics.** The renderer's counters and their log lines every 120 frames cost a slow frame each time. They run only when `input.txt` exists or
+  with `stats.txt` (0 = off). Without them the log gets one short block every 1200 frames. A thread of its own writes the log.
+- **File opens.** `files.idx` now holds every file's size (`path<TAB>size`), so asking for a length no longer opens the file (17 to 34 ms on a card).
+  A file whose size differs from the index stops the game with a message. An index without sizes still works.
+- **Enemy logic.** Keys of characters whose pose is thrown away are not decoded; Ganados look for the player in turns as intended; line checks against
+  the collision world use `lineBlocked` (first hit is enough) instead of `hitCheck` with unused outputs; body checks walk a compact array.
+- **Drawing.** Box tests on the VFPU in drawing order (box_view_test.inl), near-pass test stops at the first hit, bone matrices on the VFPU.
+
+- **A file open per sound.** `SndCall` (snd.cpp) looked for the test switch `selog.txt` on every sound request, from the game's thread: 17 to 34 ms on a card, at
+  times 20 to 90 ms over USB (frames of 60 to 120 ms with an idle CPU). It is in every release since v20261222-c96579e. The switch is read once now, and
+  `glue_switch_open` lists the `*.txt` files next to the EBOOT once instead of trying to open over a hundred names that are not there.
+  After it: 4000 frames of the village on the PSP, no frame over 45 ms.
+- **A hang while loading** (found on the way, PPSSPP, r107 to r108): a vertical blank between the creation and the start of the disc thread
+  suspended a thread that did not run yet; the kernel refuses that, and the disc thread then waited for ever at a high priority. `suspend_other`
+  (thread.c) leaves such a thread pending and `entry` stops it before its first instruction. The read-ahead and log threads now run above the disc
+  thread, which waits busily. With the race forced, the old code hangs in the first room and the new one runs through 16.
+
+Checked: 27,700 poses and all line queries identical to the old code; 19 rooms in one PPSSPP run with the read-ahead on and off, same pictures except
+for the animation's phase; release state (`stats.txt=0`) on the PSP and across 10 rooms in PPSSPP.
+
+### 2026-12-23: the draw distance follows the time a frame needs
+
+Stage 1 was cut at 18 m under fog (r100 at 30 m by an exception for that room). Now `draw_distance_follow` (render_options.inl) moves the distance
+between 18 and 40 m: down by up to 4 % a frame when the frame needs over 31.5 ms, up by up to 0.5 % below 28.5 ms. The work of a frame is all of it except
+the wait for the vertical blank (`frame_busy_us`, profiler.inl). The fog ends at that distance, so what moves is haze. Rooms without a sky end at their
+walls; bosses and the binoculars are never cut. `worldoff.txt` "0 DISTANCE" sets a fixed distance for tests.
+
+PSP, whole village, 2000 frames:
+
+| | fps | slow frames | render setup | triangles |
+|---|--:|--:|--:|--:|
+| 18 m | 29.5 | 2.9 % | 9.9 ms | 17,100 |
+| 35 m | 29.2 | 5.0 % | 11.4 ms | 22,900 |
+| follows (mean 30 m) | 29.6 | 2.6 % | 11.0 ms | 20,300 |
+
+r103 29.8 fps at 52 m in the mean (0.9 % slow), r107 29.9 (0.5 %). PPSSPP pictures of 12 rooms: r103's yard, r106's house and r108's fence are visible now.
+
+### 2026-12-23: the island rooms (st5) have textures without mip levels (cause found, data not changed yet)
+
+r514 ran at 11 to 19 fps with the GE busy for 40 to 110 ms. Not the lights (`genolight.txt`: no change), not where the textures are (all from VRAM: no
+change). With every texture bound as 16x16 the wait falls from 70.8 ms to 0: the GE's texture cache misses on far surfaces.
+
+`conv.tpl` (port/tools/conv.py, `cap = TEX_CAP if ... in ("em", "st1", "st2", "st3", "st4")`) leaves out `st5`. That test also decides which
+textures become T4 with mip levels, so all 35 rooms of the island kept DXT1 without levels. r514 converted with `st5` in the list (one room, in a scratch
+folder; the same conversion without it gives the shipped file byte for byte), same walk on the PSP:
+
+| r514 | fps | slow frames | GE wait |
+|---|--:|--:|--:|
+| shipped data | 14.9 | 97.8 % | 50.4 ms |
+| with `st5` | 28.8 | 8.6 % | 3.5 ms |
+
+The pictures match; the grating on the floor is a little softer in the distance. The sidecar grows by 107 KB of 5 MB. Open: the change to conv.py and the conversion of st5.
+
 ### 2026-12-23: inventory and HUD noise after a while in one room (palette leak); black bars in the title and save screens
 
 User reports after the 12-22 release: inventory, HUD, blood and dust drawn as coloured noise again. The C heap filled up again, by another
@@ -128,7 +406,7 @@ store the number the same way. No new conversion needed.
   asset_index.py.
 - PSP (disc with the new files): both windows smash, the pistol turns on the examine screen at 29.9 fps, both runs left cleanly.
 
-### 2026-12-22, night: the frame's clear let the GE run into unwritten commands, Leon's elbows, shadows on
+### 2026-12-22, night: the frame's clear let the GE run into unwritten commands, Leon's elbows, shadows on, falling leaves
 
 - **PSP hang (GE never finishes; picture stands, sound goes on).** Seen in r100 right after a jump from r101 (frame 360).
   The GE stood in vertex data, called from inside the vertices of the frame's clear. libgu's `sceGuClear` takes its
@@ -144,6 +422,10 @@ store the number the same way. No new conversion needed.
   packets read their bones from RAM. Bones in eDRAM: village 34.0 ms against 34.7 ms from RAM.
 - **Character shadows are on by default** (`charshadow.txt` "0": off). PSP: village 34.6 against 33.9 ms, tower r227 39.5
   against 38.7 ms.
+- **Falling leaves** (gx/leaves.inl; `leaves.txt` "0" off, "2" every room). The GameCube version has them, the PS2 data
+  has no emitter for them, so shape, colour and motion are the port's own. The ME moves 96 leaves in a box ahead of the
+  camera and writes their triangles (`ME_JOB_LEAVES`, two buffers); the CPU submits the job and makes one draw call. Rooms: r100
+  and r103. PPSSPP: drawn, in front of and behind scenery. PSP (r100, 24,122 triangles): drawn, 34.3 ms with and 34.2 ms without.
 - **Shorter PSP runs.** Scripted runs skip the opening radio call in r101; `AT=330 END=720` of `spot.sh` takes about 40 s
   instead of 100. END must be a multiple of 120.
 - `usbhostfs_pc` on the Mac crashes in libusb (`darwin_reenumerate_device`) now and then: "PSP does not answer" can
@@ -1187,8 +1469,8 @@ historical cuts are outstanding work, not completion exemptions. Older dated not
   (staticoff 7) 41.008 / 41.001: -0.02 ms. PPSSPP frame-exact shots (5 frames): P1 alone identical to old; all on
   differs in 440-1374 px by up to 18 levels (L1's shared bound is the suspect; L1 / M1 not yet isolated).
 - 2026-12-16 (effects, round 5): grouping effect sprites by texture with an overlap check was 0.11 ms (rapid) and
-  0.18 ms (shooting) slower on the device; reverted. Bind census: docs/agent_fx2.md. No exact grouping left to build.
-- 2026-12-14 (concession plan, maintainer lifted the exact-PS2-look rule): docs/psp-plan.md. Device dev_a2: 56.7 ms a
+  0.18 ms (shooting) slower on the device; reverted. No exact grouping left to build.
+- 2026-12-14 (concession plan, maintainer lifted the exact-PS2-look rule). Device dev_a2: 56.7 ms a
   frame, GE busy only 8.7 ms (gebusy), so the CPU is the whole gap. Ranked levers: enemy cap (-6 to -8), world render
   (ME clip fallback, draw distance, prebuilt cell lists; -7 to -10), effects budget (-3 to -4), fibers, small items.
 - 2026-12-14 (frame plan A2 / A4): A2 built: a Ganado beyond 12 m, not attacking, on the ground, in no special move
@@ -1196,7 +1478,7 @@ historical cuts are outstanding work, not completion exemptions. Older dated not
   0x1000000 = every frame; log `em: far half X of Y`). PPSSPP rapid route: 480 of 1320 passes skipped per 120 frames,
   no crash, 29.9 fps. Device dev_a2 (rapid route 840-1200, twice each): 56.71 / 56.65 ms on, 57.69 / 57.67 ms off
   (r2off.txt 1000091) = -1.0 ms; player checkpoints identical. Off vs dev_oc 58.18 ms: -0.5 ms from the 8-room reconvert. A4 not built: enemies past 8 m already draw 30 % far lists and the GE waits 0 ms, so a lighter mesh saves
-  at most ~0.2 ms CPU (docs/frame-plan.md).
+  at most ~0.2 ms CPU.
 - 2026-12-11 (CPU clipping on PS2 data, device dev_gd / dev_ck / dev_oc, rapid route 840-1200, PROFMOD=none, each twice):
   CPU clipping was the top hotspot (cpusamp: me_clip_run 9.0 %, cv_put 3.1 %, ~15 % with helpers). Three changes, each kept:
   guard planes at the GE window (nr.h NR_GUARD_X 8 / NR_GUARD_Y 14, was 5 x both; r2off 0x8 = old): -0.2 ms;
@@ -1462,7 +1744,7 @@ historical cuts are outstanding work, not completion exemptions. Older dated not
   (dispatcher wakes), own-CPU +1.7 ms. SAS stays the default; the "~1.4 ms per call" note above is wrong. Also: io.c
   ARAM copies now write back the dcache (the ME reads ARAM samples). GC geometry strip probe (`stripprobe.txt`, gx_dl.h
   `glue_model_probe`): 153 of 156 route models never read their GC vertex/normal/uv arrays or list bodies after
-  getBoundingBox at create time, ~2.5 MB; the offline strip (conv.py) and heap shrink are not done (docs/perf-steps.md).
+  getBoundingBox at create time, ~2.5 MB; the offline strip (conv.py) and heap shrink are not done.
 - 2026-11-27 kernel bucket is mostly audio (device, rapid route; docs/performance.md): the hot PC 0x88025e78 is the
   sampler alarm firing at sceInterruptManager's interrupt re-enable, so it counts time with interrupts off. With
   nosound.txt the kernel share fell from 15.0 % to 7.4 % and cadence from 61.5 to 57.2 ms. `__sceSasCore` costs the CPU
@@ -1608,7 +1890,7 @@ counters, audio checks and trial results.
 
 2026-11-21, immediate path costs: memcmp -> eqw word compares in gx.c (newlib's is bytewise), decode_verts attribute
 table and imm_material TEV result cached; `imm:` us no longer counts the frame's swap wait. Device dev_177 / dev_178: memcmp,
-imm_material off the profile, CPU equal within noise (37.0-37.4 ms) (docs/profile.md section 8). Remaining CPU levers: TODO.md "CPU levers".
+imm_material off the profile, CPU equal within noise (37.0-37.4 ms).
 
 2026-11-21, renderer review and tests:
 - Billboards were never visible: nr_bb_load multiplied the float corners by 2^frac only, but GU_MODEL is M x 32768 / 2^frac
@@ -1657,7 +1939,7 @@ Fx (dev_157 cpusamp): phase EspTrans 2.3 ms also holds IDSystem (id_sys), AddOt*
 the port's own OSD/prof snprintf (~0.16 ms/frame); phase EspMove 2.0 ms = EspMove loop 18 %, cEsp::CommonMove 16 %,
 cEsp48::move 10 %, AnmMove, ColorUpdate, sinf.
 
-2026-11-21, cache layout batch (docs/profile.md section 7): nr_draw and the light / state helpers split hot / cold
+2026-11-21, cache layout batch: nr_draw and the light / state helpers split hot / cold
 (`NR_COLD`; nr_draw 17 208 -> 6 400 B), link.py places `.text.unlikely.*` together and the functions of
 `port/tools/hot_order.txt` (port/tools/hotorder.py, from a fnprof table) contiguous at the start of .text,
 setModel2 scans a per-frame light table (`ltabv.txt` = check against the full scan; PPSSPP village run: no mismatch),
@@ -1681,9 +1963,9 @@ inflated; use ratios and miss-per-call patterns, confirm sizes with uninstrument
 devrun runs must be multiples of 120.
 2026-11-27, fnprof now records every thread (own call stack and counter snapshot per thread, thread table at the end of fnprof.bin, 64-bit inclusive
 cycles; the game logic runs in task threads and was invisible before). `port/tools/debug/fnprof_tree.py` prints inclusive trees. The instrumented frame takes ~900 ms
-(2000 cycles per hook), so use shares and call counts, scale to the prof marks (docs/profile_2026-11-27.md). The fnprof image is 3 MB bigger than the boot stub's
+(2000 cycles per hook), so use shares and call counts, scale to the prof marks. The fnprof image is 3 MB bigger than the boot stub's
 memory check allows (need 56024 KB, free 55954): patch the REQUIRED_KB `ori` at stub offset 0x784 in the snapshot's re4stub.prx (see the doc).
-Full results and plan: docs/profile.md. dev_170 (village, frames 2400-2520): memory stall 45 % of the game thread's cycles. Render path is memory/I-cache
+dev_170 (village, frames 2400-2520): memory stall 45 % of the game thread's cycles. Render path is memory/I-cache
 bound: NatModelRender 90 % memory stall, nr_draw 81 % (8971 I-miss/frame), apply_state 82 %, ExecOt 82 %,
 ge_lit_set_impl 7625 I-miss/frame. cLightMgr::setModel2 42 D-miss per call (light list walk, 152 calls/frame).
 (Corrected the same day: the me_clip_run / cv_put / cv_copy / pd rows were the Media Engine running instrumented
@@ -2240,12 +2522,12 @@ Suggested changes (only suggested; snd.c and the music player belong to others):
 - 2026-12-15 merged build (A2, E1 cap, W0/W1, P2/P3/P5; main): device rapid route, enemyoff.txt 4 (new measurement
   switch, em10CatchPLRtnCk returns 0: no grab), frames 841-1201: 43.24 / 43.32 ms (dev_mrg2_a/b). Without the switch the
   cap lets a grab happen near frame 1000 and windows 1081/1201 drop to ~34 ms (camera at a wall): do not use those.
-  Partition free 2028 KB (1876 largest). Round 2 briefs: docs/agent_round2.md.
+  Partition free 2028 KB (1876 largest).
 - 2026-12-15 round 2 merged into main: kern (kernoff.txt; K-src SRC audio channel -0.91 ms, K-mus decoder semaphore
   -0.33 ms, K-libc/K-prio syscall cuts; all on 41.97 ms vs 42.87 / 42.29 ms per item off; SRC output rate 44099-44100 Hz,
   0 underruns) and meoff (meoff.txt; mix served between ME jobs, ME idle counter `me: idle`, batched clip/palette
   writebacks -0.06 ms; measurement-only knockout bits 0x100-0x2000). ME load in combat 16-21 %. Game-side RENDER SETUP
-  ~4.4 ms (foot shadow ceiling -0.66 ms), glue side ~14.6 ms. Notes: docs/agent_kern.md, docs/agent_meoff.md.
+  ~4.4 ms (foot shadow ceiling -0.66 ms), glue side ~14.6 ms.
 
 ## 2026-12-20: gx.c split, clear names
 
@@ -2328,3 +2610,180 @@ spawn at the PS2 sweep pose, shots with the sun shadows off and on, `build/run/q
   frame (mean 55.8 / 55.4, p10 31 / 32), but costs village combat (rapid route) render setup +1.2..+3.2 ms (heaviest
   window 17.4 -> 20.6 ms, 28.8 -> 27.0 fps): not taken. Open, as is the user's report of sky and fog breaking apart when
   a Ganado grabs Leon and the camera looks at the sky (not reproduced yet).
+
+### 2026-12-23: test routes went through walls; collision checked
+
+The user saw Leon walk through a wall during a PSP run. The game's collision is intact; the test route was wrong.
+- `route.py` planned over `viewpaths.floor_graph`, which let steps slip through walls (16 of 141 steps in r101) and used the flat
+  safety floor at height 0 that lies under the hill in r101. Leon got stuck at the wall, and `re4_test_walk` then put him on the next
+  point behind it. A wall stops only who comes from its front (`At_poly_sphere_ck2`, also in the original), so he walked back through.
+- Now `walkpaths.walkable()` drops every step that crosses a wall or the ground, from either side; `route.py`, `walkspot.py` and
+  `walkpaths.py` use it. A stuck walk ends with a log line. `route.py --check ROOM FILE` lists steps through walls.
+- Checked against the PS2 collision, position by position: PPSSPP r101, r103, r208 and the PSP village route: 0 crossings; r107 only up
+  to its 7th point, where an object stopped him (the runs before the change stopped there too).
+  The runs from before the collision height levels crossed at the same three spots of r101, all behind a wall.
+- PSP numbers of r101, r103, r107, r208 and r227 routes from before this fix do not compare with later ones.
+
+### 2026-12-24: weapons, attachments, infrared scope, jagged scope outline
+
+Tested with `ARM id [part]` (new pad script line, `port/glue/io.c`, `compat.cpp`: arms the weapon and puts the part on it and into the case).
+All of Leon's weapons with their parts were fired and shown in the case in PPSSPP and on the PSP: about 28 fps, worst CPU 47 ms, no error.
+- Missing pictures of attachments in the case were the test's fault (parts not placed in the case are hidden by the game). The
+  silencer 0x3F has no picture in the PS2's `ss_pzzl.dat` for Leon either.
+- Infrared scope: `filter07.cpp` drew nothing useful on the GE. Now `glue_thermal` (`framebuffer_copy.inl`) does what the PS2 does (0x211e18): half-size
+  copy, two quarter-size copies at 3/8 shifted 2 % left and right, then the green channel as index into the 256-colour heat palette.
+  Enemies stand out because `setThermo` loads light cut 11 and turns the fog off. The PS2 does not repaint models, only the GameCube does.
+  The Regenerador's parasites (r307) show red on the PSP. Not done: the second palette of hot rooms (PS2 only, STA_55).
+- Jagged scope outline: `conv.tpl` halves every texture of `em/` files that are not the player's, and did it through DXT1, which has one
+  alpha bit. The scope mask (128 x 128, 16 alpha steps on the PS2) became 64 x 64 on / off, the dimmed surroundings became black.
+  Effect and 2D pictures (`ps2swap.T4_FX`) are not halved any more and stay T4 with soft alpha. It hit every enemy and weapon file with such pictures.
+  Sidecars after the clean-up passes: +500 KB over all files, at most +70 KB in one (em36). The scoped rifles are files of their own
+  (wep21, wep24, wep31, wep32). Data: `build/disc_r9` = disc_r8 with all of `em/` converted again; dataver line added, not sealed.
+- Matilda: burst timing and reload frame, TMP and Typewriter shot start point follow the PS2 (`wep17.cpp`, `objVp70.cpp`, `pl_machine.cpp`).
+  Held trigger: 15, 12, 9, 6, 3, 0 in PPSSPP.
+- Not proven: a parasite killed by a rifle shot (the script never held the crosshair on one; `em36.cpp` is the original's code).
+- Test switches: the scene trace and `AIM` know enemy ids 0x10-0x3F (0x36 was left out; crates are no longer aimed at).
+
+### 2026-12-24: breakables, traps and torches against shots and blasts (T26, T27)
+Test: `scenetest.txt` = `hits WEAPON [1|2|3]` (scene_test.cpp; 2 pistol, 13 grenade blast; 1 one of each kind with pictures, 2 only what is within 4 m of Leon,
+3 the grenade on the floor 2.5 m away). `build/testkit/hits.sh PIN WEAPON "ROOMS" TAG` runs rooms in 4 PPSSPPs. Result over all rooms with Leon in reach: boxes, barrels,
+  torches, bars, beetle targets and traps all break; a blast also breaks every free window, wooden doors and shields. Wooden doors lose their panels one by one, then break.
+- Windows of type 1 (`et0701`: r101, r107, r11c, r11d, r500, r504, r509) ignored every bullet. `WindowData[1].hpType` was 3 (GameCube); the PS2's table (0x3220F0, 96 bytes a row) has 0:
+  one shot breaks it. All other rows are the same. Checked in PPSSPP: r107, r11d, r500, one pistol shot each.
+- Never break, and need not: iron doors, racks, trees, rocks, gates, shields (parts only), invisible hit sensors (0x4D type 1), windows the room script
+  protects (`SetEnableDamage`: r101, r105). Hit target type 2 is a beetle that flies off.
+- Lantern (torch type 5): bursts, then burning oil drops and spreads. PSP pictures r102.
+- Hanging lamps (torch types 1 and 4) vanish with a sound only. Same on the PS2: `emTorchSetBreak` at 0x1e4a00 is the same code, and `et10.eff` / `et0b.eff`
+  hold only the flame in all 13 rooms on the disc, so effect 2 does not exist (`EST_ID Invalid` in the log is harmless).
+- Torch types 0, 2, 3 (standing, falling) are in the code but in no room on the disc.
+- Tripwire bombs go off from blasts; bear traps ignore them, as on the PS2.
+- Type 05 sprites (feathers: crow, chicken, r22c) were halved for speed; the halving is removed.
+- r313, r314 are empty rooms: a jump there ends a test run. Leave them out of room lists.
+
+### 2026-12-24: gameplay follows the PS2: Typewriter, Ashley's call, dynamite, hunters (T10, T11, T13, T15, T16)
+- Typewriter (T15): the PS2 marks an endless magazine with charge 0x8000 (`INFINITE_CHARGE`, `isInfinite()` in item.h). It reloads with its animation, counts nothing down
+  and shows `---` on the HUD, in the case, the shop and the examine screen. PSP: fires, reloads, no countdown. The case dashes: PPSSPP picture. Old saves get the values on load.
+- Yellow herb (T16): the mixing rules are the PS2's (0x11F268): yellow mixes only with a single green, a single red or green + red. Not a fault. New from the PS2: a mixed item of
+  type 5 that Leon already owns joins its stack.
+- r118 at night (T13): Ashley calls only the first time through the area, only while Ganados live, and stops when she dies, is carried off or caught. The seventh Ganado comes once, with fewer
+  than 6 left, after Leon crossed the flag area. PPSSPP: both seen once.
+- Dynamite (T10, T11): noticing and throwing are the PS2's rules (15 m ahead, 3.5 m around, 5 m for steps, 25 m for shots). On the PSP r107's two throwers do not light up while Leon is in the
+  house area. The hold at a wall that let the fuse run out is T8, fixed. Holding Leon from the front lights a 150-frame fuse (was 120). PPSSPP, r106 and r108: they light, throw, the stick
+  flies and bounces for 50 to 80 frames. A thrower who runs after his own stick dies in its 5 m blast, by the original's rule.
+- Hunters (`EM10_HUNTER`, Character 2, 6, 7): come for Leon without having seen him, keep closer, as on the PS2. PPSSPP: r208 from 20 m.
+- scene_test: `E:N` also logs sticks, kept room flags and living Ganados; `12:N` sets story flag N with Ashley there, then `5` enters the room again. "only" runs no starters except `E`.
+  Id 0x18 is the Merchant with a class of his own: calling Ganado functions on him crashed the PSP (r112), not PPSSPP. The trace now asks the class.
+
+### 2026-12-24: near haze (dark shadows) and blurry near walls
+
+- **Near haze:** the PS2 fogs the whole picture by depth, also close to the camera (r103: fog from -7679). `fog_fit` starts the GE's ramp
+  later, so near blacks stayed black. `glue_near_haze()` (`gx_pixel_state.inl`) gives the missing share; `bio4_NearHaze` (`gx_sub.cpp`)
+  draws it as one blended full-screen fill between the world (order table 17) and the screen effects (18). Called from
+  `bio4_AddBgColor` it was drawn before the models. Type 4 (curved) fogs take the curve's value at 1.5 m; 16 rooms at 1.5 / 2.2 / 3 / 4 m:
+  sum of |black level - PS2| 25 / 28 / 34 / 47, without 23; 3x3 pattern error 55 / 57 / 58 / 61, without 63.
+  All rooms, linear fogs plus curves at 4 m: mean 43 (PS2 45), blacks 14 (PS2 16). Not swept again at 1.5 m.
+  `nearhaze.txt`: 0 = off, above 100 = that depth. PSP cost of the fill: not measured.
+- **Blurry near walls:** not the mip choice (`nomipf.txt`, and `mipbias.txt` -10 / -20: no change). Cause: `TEX_CAP` 128 in conv.py / ps2swap.py;
+  the PS2's textures are 256. Converted with `TEX_CAP=256` the walls of r30c, r31b, r117 look like the PS2's. The cap is from 2026-11-12, before
+  textures had mip levels. Room files grow by 108 KB (r20b) to 766 KB (r31c). Not in the default: needs a PSP run first.
+- **Both on the PSP** (GE busy, 128 / 256 textures, fog fill on): r103 15.3 / 15.3 ms, r31c 15.7 / 16.2, r30c 17.4 / 16.8; free memory
+  0.07 to 0.18 MB less. The fill itself: +0.2 to 0.3 ms. So rooms convert at 256 now (`conv.ROOM_CAP`); enemies stay at half size.
+- **Mist blinked on the ground (r118 at night, seen by the user on the PSP):** `ge_cap` (`immediate_draw.inl`) faded out blended sprites over a
+  quarter of the screen; one with a corner behind the camera counted as the whole screen and vanished for that frame (brightness 39, 46,
+  38 in three frames). Off now; `fillcap.txt` = the old way. PSP bursts: smooth. GE cost of the full mist: not measured yet.
+- The door emblem in r118 z-fights while walking to it (PSP frames). Open.
+- r118 at night (T13) on the PSP: the view scene plays and ends, Ashley's call once, no crash.
+- conv.py `mdt`: 29 rooms failed, their six languages share one empty text block. Fixed, all rooms converted (`build/disc_r10`).
+- `usbhostfs_pc` crashes now and then while the PSP resets (libusb): `port/tools/device/hostfs.sh` restarts it.
+- **Grainy trunks and pillars are PPSSPP's, not ours:** its software renderer picks no smaller mip level where a texture's u runs down the
+  screen (r103 and r504 trunks, r118 pillars: same grain at `mipbias.txt` 30 and with one level). Same pose on the PSP (r118, frame
+  725, r9 or r10 textures): pillar grain 0.08, PPSSPP 0.33. About half of all wall area has u upright, so never judge texture grain in
+  PPSSPP. To confirm on the PSP with bias 30.
+- **Ground shimmer while walking (user, "looks like anisotropic filtering"; PSP, r118, 12 frames in a row at 5 places):** `mipbias` 5 (half a
+  level softer) is the default now: what motion does not explain falls by 12 to 18 % at the three places without mist, fine grain by 13 to
+  28 %, no GE cost. Blending between levels (`mipblend.txt`) alone changes nothing, about +0.4 ms.
+- **Full mist (`ge_cap` off), PSP, same places at night:** no measurable GE cost.
+- **r118's door emblem flickered (PSP only):** it is a scenery model 1.1 mm off the door. The GE's 16-bit depth steps by 1.0 mm at 5 m and
+  6 mm at 12 m. `gemodel.layers()` now moves layers closer than `LIFT_MM` (12) out along their normal, every vertex at one place alike; models with
+  bones, shapes or baked billboards stay. 2,900 to 5,400 vertices a room (r118, r101, r204, r31c), size unchanged. PSP: 12 of 12 frames solid,
+  before 5 of 12. Doors and other objects (ETM) get `layers()` too (`conv.model_bin`). All rooms since 2026-12-25:
+  `build/disc_r13`, 165 files in 7 minutes, same size; `disc_r10` is the state before.
+- **Gameplay fixes on the PSP (2026-12-25, `build/testkit/pspgame.sh`):** type 1 windows break with one shot (r107, r11d); r106's throwers light and
+  throw three sticks that fly and land; r208's hunters notice Leon and come from 10 m to 2 m. No exception, clean exits. r208 with them
+  runs at 25 to 29 fps (57,000 triangles).
+- (Wrong and removed the same day, see "white rims" above: these trees lacked their own light.) **r504's white tree** (work 87 / 91, lit by the game, texture 83): one directional light from +x -z falls on the side that faces the camera; on the
+  PS2 only the left edge is lit. Fixed (`trans_lit.cpp` natLightCompute, type 5): the PS2 lights scenery with the normals as stored, without the
+  piece's own rotation; the GE turns them, so the light is turned with the piece. r504's difference to the PS2 (6 x 4 grid) 2.8 -> 2.5.
+- **The spread glow (effect 0x45, `Esp45_Trans` -> `Filter00SetAddSpread`) was dropped** in `Filter00Render`. PS2 (0x20d520, 0x2932e4): last frame's
+  half-size copy, taken before the contrast, x colour / 128, added (type 1, GS ALPHA 0x68) or blended (type 0, 0x64) with alpha / 256: the effect halves its
+  alpha first. The copy holds the earlier spreads, so on a still picture it is a gain per channel that grows frame by frame (`glue_spread`), and it goes into the
+  contrast pass's colour table without a pass of its own. PSP, r308: GE 26.5 ms with it, 26.6 without. Lost: movement between two frames, the zoom adding up.
+- **Contrast strength** (PS2 0x20d8c8): level 1 min(p, 128) / 512, level 2 min(p, 128) / 256, level 3 min(p + 128, 255) / 256. The converter's p x 0.32 is
+  only right for p = 200 at level 1; `contrast_gain` takes the stored value back to p, the room data stay. r308's difference to the PS2 21.8 -> 7.5 with both.
+- **Filter03** (effect 0x46): its screen copies are skipped, so it draws nothing. r101 and r308 ask for level 0, colour 30 19 10. Open.
+- **r50e crashed on load (2026-12-25; in the release of 2026-12-23 too):** its second ambient emitter repeats with `interval` 0 and `rnd_interval` 0, and
+  `SeAtCheck` divided by it: psp-gcc puts a `break 7` behind every division. The PS2 waits `rnd_base + Rnd()` then (0x276190); ported. The
+  GameCube does not trap on x / 0, so the game code is built with `-mno-check-zero-division` now. PSP: r50e, r51e, r512, r204 load and run.
+  Earlier sweeps never reached r50e, r512, r516, r51a, r51e and r100: 420 s were too short. Check the "no rNNN" lines of `sweep.sh`.
+- Sweep of all 151 rooms with `disc_r10`: all load, no memory errors, mean brightness 43.5 (PS2 44.7).
+- Tools: `build/testkit/sweep.sh`, `swcmp.py`, `pairb.sh` (every room at the PS2 reference's pose against the PS2 picture).
+  Not faults, other scene in the reference: r200, r217, r334, r403, r500, r506, r518.
+
+### 2026-12-24: free memory against crowds: little to gain
+
+A crowd's steady cost is spread thin (top entry of the CPU sampler 2.8 %), so no table in memory replaces it. The slow frames come when a crowd
+turns into view (r103 route, frames 1165-1176). One part of that is one-off work: the ready GE command lists per mesh, pose buffer and detail level
+(`port/glue/skin_packets.h`). A list whose mesh is already built for another pose buffer is now copied and only its bone addresses are rewritten;
+the budget grew from 512 KB to 1.5 MB. `gxdbg.txt=40000000` builds every list from the mesh again. PSP, same route, one run each:
+
+| | from the mesh | copied |
+|---|--:|--:|
+| list building in frames with over 0.3 ms of it, sum | 20.6 ms (19 frames) | 16.4 ms (15 frames) |
+| worst frame's list building | 5.0 ms | 4.9 ms |
+| busy, mean of all frames | 25.1 ms | 25.4 ms |
+| slow frames | 1.3 % | 1.3 % |
+
+So 4 ms less over the whole route, and no measurable change of the frame rate. Pictures of a 12-Ganado fight are identical in PPSSPP. Kept.
+Tried and taken out again: coarser character meshes past 12 m (three of four villager parts have no far list; the guard for thin limbs refuses
+them). The GE never keeps the CPU waiting in these frames, so fewer triangles save next to nothing (see 2026-12-14, A4).
+
+### 2026-12-24: the view ends between 18 and 110 m, why the village is rough, hole in Leon's nape
+
+**View distance.** `draw_distance_follow` may now go to 110 m instead of 40 m (`SKY_FAR`). From 40 m on (`FOG_SHIFTED`) the fog start moves back to the
+game's own, and the distance shrinks twice as fast. Through the binoculars all is drawn to 130 m and still holds 30 fps, because the zoomed slice is narrow
+and Leon stands still. The limit in normal play is the CPU (game logic and render setup), not the GE: a still scene of 52,000 triangles ran at 29.9 fps.
+PSP, village route r101, 2089 frames:
+
+| view | fps | busy mean | slow frames (missed 30 fps) |
+|---|--:|--:|--:|
+| fixed 18 m | - | 24.2 ms | 0.4 % |
+| fixed 40 m | - | 26.4 ms | 1.6 % |
+| fixed 70 m | - | 26.9 ms | 3.4 % |
+| fixed 110 m | - | 26.9 ms | 3.6 % |
+| follows, up to 40 m (old) | 29.5 | 25.5 ms | 0.6 % |
+| follows, up to 110 m (new) | 29.5 | 25.6 ms | 0.6 % (4 frames after loading) |
+
+With the new rule 34 % of the frames see past 40 m, at most 98 m. A fight with 12 Ganados in r101: 29.5 fps, same as before.
+
+**Roughness.** The published version has neither the following distance nor the geometry read-ahead. In the current build what is left is turning towards a
+crowd (r103): 46,000 to 62,000 triangles, 44 to 79 skinned parts, render setup 18 to 26 ms, about 6 slow frames. Simpler far models do not help: `farscale.txt`
+0, 0.5 and 0.25 on the r103 route gave 25.8, 25.6 and 25.5 ms and 6 to 7 slow frames each. The switch
+removed only 6 % of the triangles, so this says little about simpler models as such; the cost per part is the suspect. Not solved.
+
+**Hole in Leon's nape** (seen since r30c / r40f). Two causes, both in the converter, for every character with colour + mask parts (part flag 0x04):
+1. `ps2swap.gc_tpl` took the opacity from the mask picture's brightness. The PS2 draws with the alpha, whose strands reach further. Now the mask
+   picture's own alpha is used, unless it is solid (minimum over 200). Do not take the neighbouring colour picture's alpha: em10, em14, em1e, ema0, ema4 and emae
+   have a cloth picture under another model's mask number, which would turn into a cut-out.
+2. `strips.py` kept all triangles but drew them in another order. In half-transparent layers an outer card then writes depth first and hides the one below.
+   `gemodel.py` marks such parts (skin header word 3 = 2) and `strips_in_order` keeps their order. +1,442 vertices over all 1841 entries.
+Checked: Leon against the PS2 picture of r103 (PPSSPP) and on the PSP (r103, r101, and a Ganado fight in r101 with the final data: 29.3 fps). Ashley, Ada, HUNK, Wesker
+and Ganados old against new in PPSSPP, from behind: no holes, no change for the worse. Not looked at closely: Krauser, Luis, bosses, faces.
+Data: `build/disc_r9`.
+Open:
+- `_skin_batches` groups triangles by bone set before `strips.py`, so the order holds only inside a group (Leon 69 groups, 100 in true order; Ada 202 and 1889).
+  Look here first if hair still shows a hole.
+- Room files use the same code: characters stored there (r332, r500, r51e, r510, r532) and scenery masks change with the next room conversion. Prove one or two
+  rooms with such masks first. Scenery with masks is still reordered by `strips.py` and `cliptab.py`; not checked for holes.
+
+**Tools.** `quickshot.py` leaves the game by QUIT and waits for the ME to stop instead of resetting a running game (not run yet). "PSP does not answer" can
+also mean that `usbhostfs_pc` crashed on the Mac: check that process first.

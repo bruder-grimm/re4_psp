@@ -87,7 +87,7 @@ Disabling the OSD (dev_87) gave nothing. dev_88 (Luna batch 1, VI blocking wait)
 Evidence: `build/run/dev_N.{log,out}`, frozen `build/link/dev_N`, assets `build/disc_*`.
 Provenance trap: the village enemies load **em15.drs**, not em10.drs.
 
-### 2026-11-27: round-2 list (docs/perf-steps.md), device A/B, rapid route, frames 840-1200
+### 2026-11-27: round-2 list, device A/B, rapid route, frames 840-1200
 
 All items sit behind `r2off.txt` (hex, a set bit turns the item off; control `ffffffff`). Control `dev_r2c_1127` (all off +
 general light path) vs `dev_r2t_1127` (all on): mean swap interval **-2.30 ms** (67.64 -> 65.30, 61.18 -> 58.91, 50.25 -> 47.95 at
@@ -808,7 +808,7 @@ Update (2026-12-07, later): the IK-off result is void. Skipping IK left enemy le
 only the foot target; the leg angles come from ikCalc). IK runs again; enemies skip only the floor query
 (SatMgr.getFloor). Device cost of that variant: not measured yet (STATE.md RESUME HERE).
 
-Update (2026-12-11): code survey items N1-N9 (docs/frame-plan.md "Code survey", "Results"). In: N1 clip reservation trim
+Update (2026-12-11): code survey items N1-N9. In: N1 clip reservation trim
 (also a correctness fix: parts drawn unclipped and sprites dropped when the CPU clip path filled the vertex pool), N2
 writebacks over 16 KB as WritebackAll. Measured and dropped in PPSSPP / by earlier device data: GE BBOX part culling (the
 rigid packet path it extends was +0.20 ms), sorting additive sprites (4 % of sprites are additive), C++ without
@@ -836,7 +836,7 @@ Findings:
 1. **The CPU work of this frame is 25 ms; the frame is 44 ms.** Frame = CPU alone + ~0.86 x GE alone. While the GE runs, every
    render function is 2-3 x slower (nr_draw_run x 2.8, ModelBatchDraw x 2.6, dl_matrices x 3.1, kernel x 5.4); tight loops on
    cached data are not (box_test_mask x 1.2). So it is the cost of a cache miss that rises, not the code. The older rule
-   "GE-only savings are useless while CPU bound" (frame-plan.md) is wrong: a GE ms saved is ~0.86 ms of frame.
+   "GE-only savings are useless while CPU bound" is wrong: a GE ms saved is ~0.86 ms of frame.
 2. **The GE's time is vertex work, not pixels.** Scenery as wireframe (PSP screenshot build/run/psp_wire2.jpg: scenery is
    lines; carpet, glows, clipped parts and billboards stay filled): GE alone 23.2 ms, frame unchanged. GE lighting off: unchanged.
    Texture source (eDRAM or main RAM): unchanged. gedump per frame: 90,217 vertices for 32,411 triangles (2.8 a triangle):
@@ -942,3 +942,180 @@ PSP-2000, fast village route, frames 1440-1800, PROFMOD=none (prof = mean of 3 l
   where the CPU waits for the GE) and it hides 1-3 of 17-25 tested characters a frame: about 3-4 ms lost, 25 fps.
 - ME poses with 12 Ganados: still ~5.7 deferred poses a frame (the others are off screen and skipped), 902 of 3418 on
   the ME, wait 100 us. EmMgr.move +0.1, RENDER SETUP -0.3, swap -0.0 to -0.6: no clear gain. Off by default.
+
+
+## Where the village's slow frames come from, December 23
+
+Tools (test only): `frametrace.txt` records every presented frame (gx/frame_trace.inl, reader port/tools/debug/frame_trace.py);
+`route.txt` lets Leon run a way with the stick (compat.cpp re4_test_walk, made by port/tools/device/route.py from the floor
+collision); port/tools/device/route_run.sh does one run, `SAMP=frame` adds the PC sampler for 20 s. Two runs of the same route put Leon on the same
+places at the same frames, so they can be compared window by window.
+
+r101, 228 m through the whole village, PSP-2000 at ~387 MHz: 28.1 fps, 13 % of the frames slow (three vertical blanks). They are not
+spread out: the outskirts hold 30, the village centre (x 3000 to 15000, z -3000 to 8000) runs at 23 to 25 fps for as long as Leon is there,
+and the house at (-6000, -9000) at 25 to 26.
+
+| ms a frame, village centre | |
+|---|--:|
+| RENDER SETUP | 13.5 in good, 17.4 in slow frames |
+| EmMgr.move (12 Ganados and 5 others active) | 10.4 / 12.4 |
+| Player | 4 |
+| objTrans | 2 / 3 |
+| everything else on the CPU | about 6 |
+| waiting for the GE | 0.6 |
+| CPU with the GE held back (`gebusy.txt`) | 33 to 36 |
+| GE alone | 21 to 26 |
+
+- The CPU alone is over the budget in the centre: about 7 ms have to go. The GE costs another 4 ms through the shared memory bus.
+- **Occlusion culling is not the cause outdoors.** The scenery tests are off there on purpose (they start when a frame waits over 3 ms for the
+  GE, which never happens). Forced on (`occlforce.txt`) they take away 1000 to 2000 of 25000 triangles in the centre and cost 1 to 2 ms:
+  23.5 instead of 24.6 fps. Only at the house they hide a third of the triangles, for no gain in time.
+- Single long frames (48 to 54 ms) are display lists read from the sidecars: 13 to 21 in one frame when new models come into view.
+- Leon is 5300 triangles in 9 draws in every frame, 10400 when the near pass draws him a second time (camera against a wall).
+- Enemy logic, function by function: key decoding (Hermite, Fcc) about 14 %, the rest of the pose 20 %, lines against the collision
+  world 18 %, body against body 13 %. **12 of the 17 characters are off screen a frame; MotionMove decodes all their keys and then throws
+  the pose away** (the pose skip starts after MotionMoveCore). Next step: advance the time only, decode when the pose is needed.
+- What was left after that (frames of 60 to 120 ms with an idle CPU) was a file open on every sound request, see devlog.md, December 23.
+- **How to find a cost in the GE** (r514, December 23): `genolight.txt`, `texnear.txt` and `texprobe.txt` one by one while Leon stands still. If none
+  explains it, draw one more model every three frames and read the GE wait over the count. Cost that follows the pixels and
+  not the triangles is the texture cache: bind every texture as 16x16 once and compare.
+- An instrumented build (`RE4_FNPROF=1`) hangs when it starts the Media Engine, and the reset after that froze the PSP. Do not run one on
+  the PSP before that is understood. spot.sh now refuses to start after a hang (`build/run/psp_stuck`).
+
+## Switches and dead ends of December 14 to 16
+
+Kept from the notes of that week (PSP-2000, village route, ms a frame). Each file holds a hex number, a set bit = the old path.
+
+| File | Bits |
+|---|---|
+| `fxoff.txt` | 1 cosmetic effect ids created again, 2 feathers and ash at full density, 4 no sprite cap, 8 effects use the game's random numbers again (changes the fight, so comparisons fail), FF00 the cap (0 = 160) |
+| `meoff.txt` | 1 sound mixed only between job batches, 4 clip inputs not published early, 800 clip jobs on the CPU; 100, 200, 400 measurements only |
+| `kernoff.txt` | 1 music decoder polls every 3 ms, 2 libc lock with kernel calls, 4 sound through the firmware's mixer, 8 thread priorities asked for |
+| `smalloff.txt` | 1 jacket at 30 Hz, 4 music on the CPU, 8 trigger areas every frame, 10 bone boxes without occlusion, 40 no area link table |
+| `worldoff.txt` | 1 small clip ring, 2 no draw distance under fog, 4 and 8 never built; a second number sets the distance |
+
+Worth it: sound through the SRC channel -0.9, the music decoder on a semaphore -0.3, clip jobs all on the ME -0.5, draw distance 18 m instead
+of the fog's end -8.8, -O2 for the modules -0.2, music on the ME -0.2, effect cuts -0.5.
+
+Not worth it, with the reason:
+- Skin palette, collision, routes and effects on the ME: at most 0.2 to 0.35 each. The ME has no VFPU (a matrix blend takes 5 times as long as on
+  the CPU), collision answers are needed at once, and the copies cost what the work saves. The ME was 16 to 21 % busy.
+- Fewer texture binds for 2D and effects (replay cache, address hints, grouping sprites that do not overlap): each 0.1 to 0.2 slower. All binds
+  together cost 1.0; it is cache misses, not work.
+- Sorting additive sprites (4 % qualify), collision positions once a frame, folding `updateOldPos` into the pose (other models read the old
+  position), `-fno-exceptions`, a whole-model draw packet (+0.2): dropped.
+- Game tasks as fibers: at most 0.2 left after the changes above, with a deadlock risk.
+- Jacket at 15 Hz, trigger areas at 15 Hz: no gain.
+
+One kernel call costs 0.3 to 0.5 us, a thread switch about 7, writing back the whole data cache 9 (1 KB alone 1.5). PSPLink itself costs next to
+nothing. Compare only runs of the same binary: another code layout alone moves a frame by up to 0.7.
+
+## How the PS2 does it (read from its program, November 27)
+
+### Poses off the screen
+
+Source: `build/ps2/iso/SLUS_211.34` (stripped ELF, but it carries a name table: 12-byte entries {name ptr, address, hash},
+~6800 mangled names, e.g. `move__6cEmMgr` = 0x1BAF90). Enemy code is in SN Systems `SNR2` overlays inside
+`DATA/BIO4DAT.AFS` (em10 = AFS entry 422), also with names.
+
+- `cEmMgr::move` and `emMove` are the same as on GameCube: no distance or rate throttle in the loop.
+- `MotionMove` (PS2 0x230270, 2880 B vs GC 2140 B) adds a visibility test when `Motion.Mot_flag & 0x02000000`:
+  visible if camera distance < 3000, else a VU0 frustum test of a sphere at pos + (0, 1000, 0), r 1000
+  (`CameraViewFrustumPtr` + `collision_sphere_hexahedron`; a camera-space z test in one special mode).
+- Not visible: it still runs `MotionMoveCore` + `MotionSequenceCtrl` (keyframe time advances), sets
+  `Mot_flag |= 0x00100000` (pose stale) and returns. Skipped: `partsMatCalc`, blend motion, IK, `partsWorldCalc`, hokan,
+  double joints. Next visible frame: the stale bit is cleared and byte +0x2FF (PS2 offset) zeroed, then the full pose runs.
+- `Mot_flag & 0x00200000`: camera-space depth below -10000 sets `0x00400000`; rooms 0x400-0x404 set it for non-player models.
+- em10 (village Ganados) sets `Mot_flag |= 0x02200000` at two places (overlay offsets 0x6970, 0x17170). GC em10 does not.
+- All SNR2 overlays in BIO4DAT.AFS scanned (`lui` with bit 0x200 + `sw ..,0x2E0`) on 2026-11-27. Modules that set it:
+  em10 GANADO (every stage copy; 444 KB and 676 KB builds, 3 sites each), em21 DOG, em23 CROW, em24 SNAKE S, em26 COW,
+  em27 BLACKBASS, em28 CHICKEN, em29 BAT (one `|= 0x02200000` each). Not set: em09, em18, em22, em25, em2a-em3f
+  (bosses, El Gigante, insects, Saddler, Regenerator, Armor, Truck, Helicopter), em4e, the player/partner (main ELF).
+  So PS2 culls the crowd and animal enemies, never bosses or the player.
+- Port: add the same test and early return to `decomp/src/game/motion.cpp` MotionMove and the flag set in the modules above. The GC field is
+  `Motion.Mot_flag` (cModel 0x1D8 + 0x44); bits 20-25 are unused on GC. Use the VFPU/existing frustum for the sphere test.
+
+### Other hot functions vs PS2 (2026-11-27)
+
+- Main ELF callers of the visibility tests (`CameraViewFrustumPtr`, `collision_sphere_hexahedron`, `InScreenCheck`): only
+  `MotionMove` is new on PS2. No other hot function gained a cull or early out.
+- Same logic as GC: `cEmMgr::move`, `emMove`, `getPartsPtr` (array with be_flag 0x2000, else list walk), `EmAtCheck`,
+  `hitCheck2`, `lineOverlap`, `MotionMoveCore`, `partsMatCalc`, `updateOldPos`.
+- Vectorised on PS2 (VU0 macro instructions / total): `partsWorldCalc` 143/492, `MakeWeightPalette` 129/1180 (other signature:
+  writes 3x3 palettes for VU1), `At_poly_line_ck` 85/348, `InverseKinematics` 84/894, `MotionHokan` 63/460, `matBlend` 56/306,
+  `PSMTXConcat` 28/30, `EspCommonTrans` 26/950. These are the VFPU targets (user step 8); our versions are scalar.
+- Our `walkLineBlocks` / `At_poly_line_ck_dir` are port restructurings of the SAT line test: compare against PS2
+  `At_poly_line_ck` + `hitCheck3`, not 1:1.
+
+### Render and lighting vs PS2 (2026-11-27)
+
+- PS2 render is its own file (`ps2trans.cpp`): `Trans` -> `AppendModelOt(cModel*)` (one model-level OT sort by sphere,
+  7x `PSMTXMultVecSR`, no per-part culling) -> `InsertPacket(cModel*)`: one `PSMTXConcat`, `calc_src_col` (lighting),
+  `TexBlend`, `specular_setup`, `BuildTex`, then DMA packets. Per-part matrices, skinning and clipping run on VU1
+  (`PS2SET::clip_matrix` once per frame). No per-part CPU work at draw time.
+- Port per-part CPU work with no PS2 counterpart: `box_test` (1.5 %), per-part `lights_select_new` (1.6 %) +
+  `ge_lit_send` (1.1 %), `ModelBatchDraw`/`ModelBatchAdd`/`nr_draw` (4 %), `dl_matrices`/`GXLoadPosMtxImm` (1.4 %).
+- Lighting: PS2 `LightSetModel` runs once per model (from `calc_src_col`), picks lights by `GetDistance3` to the model.
+  The port selects up to 4 lights per part box. Do it once per model like PS2 (rigid room parts: once per placement).
+- `EspMove`: same logic as GC (PS2 drops only the debug counters).
+- `em10SomebodyDamageNowCk` (0.9 %): every Ganado scans the whole EmMgr array each call (n^2 over all works, cache misses
+  on every cEm). Same in the GC source; cheap fix: build the list of damaged/dying Ganados once per frame, scan that.
+
+### PS2 skinning (2026-11-27)
+
+- `InsertPacketSS(cModel*)` (13 KB, the skinned-model packet builder) calls `MakeWeightPalette(const WEIGHT*, cModel*, n,
+  out)` once per model. For each of the n palette entries (one per distinct weight combination in the mesh) it zeroes a
+  4x4 and, for each bone in the entry (`WEIGHT` byte 3 = count, bytes 0.. = part index, bytes 4.. = weight in %, x 0.01):
+  `M = View (pG+0xC0) x partWorld (part+0x10) x invBind (part+0x120)`, then `entry += w x M`. All 4x4 on VU0 macro
+  (`vmulax/vmadday/vmaddaz/vmaddw`), 64-byte entries.
+- So the CPU pre-blends one model-view matrix per weight combination (`MakeWeightPalette` has one caller,
+  `InsertPacketSS`). VU1 still has a per-vertex blend loop (next section), so plain parts can send bone matrices unblended.
+- GE analogue: one draw per palette entry with `GU_MODEL` = the pre-blended matrix and no weights in the vertex (option A,
+  generalised to multi-bone vertices by pre-blending per combination offline-indexed). Trade: more draws/matrix uploads,
+  GE does 1 matrix per vertex instead of up to 8 weighted. Compare against the current bone-set batches (step 5).
+
+### PS2 VU1 microcode (2026-11-27)
+
+Decoded with a small VU disassembler (scratchpad `vudis.py`; binutils has no VU micro mode). `VIF1Vu1SetMpg` picks one
+of 15 programs from the table at 0x326DA8 (`ps2_draw_{normal,para1,para2,pnt3,pnt4,para1pnt1,para1s,para2s,
+specular_para1s,specular_para2s,specular_pr1pn1,sscrn,r20eorg}_display_list`, ~1400-1700 VU instructions each). The
+variant is chosen by `cLightMgr::setEnv`: they differ in the light setup (parallel/point counts, specular, screen effects),
+not in the transform. `normal` (0x3385f0) per vertex:
+
+1. Input: 3 qwords per vertex, all integers: position xyz (scaled by a per-batch float), normal xyz (x 1/127), UV (x 1/256).
+   Position `.w` = offset of a weight record in the same VU buffer (records are shared by vertices).
+2. Weight record: indices (up to 3, `.w` = count) + float weights. Loop: `M += w_i x Palette[vi5 + idx_i]` (4x4,
+   `mr32` rotates to the next index/weight). Palette and constants are double-buffered at VU qword 667 / 742.
+3. `pos = M x p`, `normal = M3x3 x n`, then view-proj (VU qwords 0-3) and a clip matrix (4-7) + `clipw` per vertex.
+4. Lighting per vertex: 4 point lights (`erleng`/`rsqrt` = 1/distance, attenuation, N.L clamped by `max 0`) + ambient.
+5. `ftoi4` to GS 12.4 fixed point, store to an output buffer, `xgkick` per batch (`xtop` double buffering).
+
+All 8 checked variants have the same blend loop (r20eorg has none: unskinned effect program). So the PS2 per-vertex work is
+exactly what the GE does in hardware: weighted bones (GE: up to 8 per vertex), 4 lights with attenuation, clip, project.
+
+GE analogue (what the port should do):
+- Send per-part bone matrices once per model and let the GE weight them (`GU_WEIGHTS`, `sceGuBoneMatrix`). No CPU
+  pre-blend: the GE blend is free, the PS2 needed `MakeWeightPalette` only because VU1 memory is small.
+- Bake the inverse bind matrix into the vertex data offline (vertices stored in bone space). Then bone matrix = part world
+  matrix from `partsWorldCalc` as is: zero per-frame concat (PS2 does View x World x invBind per bone per frame).
+- View goes in `GU_VIEW` once per frame, not into every bone matrix.
+- Lights: up to 4 GE lights per model (PS2: one `LightSetModel` per model), set once per model, not per part.
+
+### PS2 filters, memory, kernel bucket (2026-11-27)
+
+- PS2 filters (`ps2_Bio4_Prog_filter.cpp`): `FILTER::copy_frame/copy_screen/paint_over/ga_convert/depth_map/trans_clut`,
+  `FILTER00` contrast/spread/blur, `FILTER01` bokashi (blur, DOF by camera Z), `FILTER03` glare. All GS work: the
+  frame and Z buffers sit in GS VRAM and are re-read as textures in another pixel format; a channel is pulled out with a
+  CLUT (`ga_convert` = colour channel to alpha, `depth_map` = Z bytes through a CLUT). No CPU pixel work.
+- GE analogue: the frame buffer is in VRAM and can be a texture directly. Read the 32-bit buffer as a T8 texture 4x as
+  wide with a CLUT (byte offset picks the channel), depth through the VRAM depth mirror as a 16-bit texture. So the
+  "A8 EFB copy" of filter03 = one GE sprite pass, no CPU.
+- Memory: PS2 had 32 MB EE + 4 MB GS VRAM + 2 MB IOP + 2 MB SPU2, and loaded one native copy of each model (VIF packets).
+  The port holds the GC model files in the GC heap (`re4_m_main` 18.8 MB) and the GE sidecars in a second heap
+  (`RE4_HEAP_KB` 12544 KB): geometry is held twice. Fix like PS2: strip the GC vertex/display-list data offline from
+  files whose draws come from the sidecar (keep headers, skeleton, collision), then shrink the GC heap.
+- Kernel bucket (14.8 %, sampled PC 0x88025e78 in the interrupt manager): not psplink (user: memory-stick run, same fps).
+  The PSP syscall exception is dispatched by the interrupt manager, so this is most likely our syscalls. Every
+  `OSDisableInterrupts`/`OSRestoreInterrupts` (os.c `glue_lock`/`glue_unlock`) does 2x `sceKernelGetSystemTimeLow` for
+  lock-hold stats; plus per-draw dcache writebacks, `sceKernelDelayThread(100)` yields, LwMutex contention. Count
+  syscalls per frame per call site; take timing out of the lock path in release builds.

@@ -223,7 +223,7 @@ After a change to a converter, convert again into a new folder: `port/tools/ps2b
 
 - [docs/bugs.md](docs/bugs.md): all open defects
 - [docs/performance.md](docs/performance.md): measurements on the PSP, what helped and what did not. Read it before you optimise.
-  [docs/profile.md](docs/profile.md) and [docs/perf-steps.md](docs/perf-steps.md) list where the CPU time goes
+- [docs/locked_doors.md](docs/locked_doors.md): doors the story keeps shut, and what opens them
 - [docs/me.md](docs/me.md): rules for code on the Media Engine
 - [docs/ps2_assets.md](docs/ps2_assets.md): the file formats on the PS2 disc
 - [docs/devlog.md](docs/devlog.md): technical reference and the dated history of causes and fixes. Long; search it for a file or room
