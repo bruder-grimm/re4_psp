@@ -45,7 +45,8 @@ The map of the repository is in the [README](../README.md#find-your-way-around).
   r102, r105, r106 and r100's trees match the PS2. r206's missing obm5500 belongs to a scene that is a movie: no fault.
 - `snap.sh` refuses a snapshot without `re4.prx`: an empty one hung the PSP.
 - **20 saves (PPSSPP).** Twenty slots filled by typewriter, each loaded through the title's Load menu: 20 of 20 the right room. A slot overwritten on the
-  full list loads the new game, its neighbour is unchanged. Rooms that open with a radio call (r207, r210) do not take a scripted save. PSP open.
+  full list loads the new game, its neighbour is unchanged. Rooms that open with a radio call (r207, r210) do not take a scripted save.
+  PSP: the full list shows, slot 5 overwritten, slots 3 and 20 load the right room.
 - **The port's fog and draw limit are gone (big boss).** Stage 1 ended in solid fog at a distance that followed the frame time (18 to 110 m). It only grew
   while a frame needed under 28.5 ms, so the view into the village (28 ms) stayed at 35 m and the fog came back. Now every room draws up to the end of the
   game's own fog, and the sky takes the PS2's own sky fog, as stages 2 to 5 did already. Out: `draw_distance_follow`, `fog_fit`, `re4_w1_on`,
