@@ -233,6 +233,8 @@ After a change to a converter, convert again into a new folder: `port/tools/ps2b
 - The decompilation: https://github.com/adonis-singh/re4 and its contributors
 - Media Engine libraries: mcidclan (MIT, `port/third_party`)
 - The PSP toolchain: pspdev
-- Special thanks to discord user .milk for extensive alpha testing and countless bug reports
+- Special thanks to: 
+- - sacredmilk.og for extensive alpha testing and countless bug reports
+- - classicjam for the XMB assets
 
 Resident Evil 4 belongs to Capcom. This project is not connected with Capcom, Nintendo or Sony.
