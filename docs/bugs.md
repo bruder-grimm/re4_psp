@@ -64,6 +64,8 @@ Measured on a PSP-2000, 2026-12-19:
 - Island rooms (st5) had textures without mip levels (r514 11 to 19 fps). Fixed and converted again 2026-12-23; not measured on the PSP yet.
 - Short dips after a room has loaded.
 
+Village walk 2026-12-25, without the port's fog: 29.87 fps, 12 slow frames of 1689 (0.7 %); two standing views need 30.7 and 33.4 ms.
+
 Measured again 2026-12-23, walks of 800 to 2000 frames, share of frames over two vertical blanks: village 29.6 fps (3 %), village centre with 12
 Ganados 29.6 (2 %), r103 29.8 (1 %), r107 29.9 (0.5 %), r208 with enemies 29.0 (6 %), r205 30.0 (0 %, a 10 m walk only), r227 tower with enemies 28.5 (10 %).
 

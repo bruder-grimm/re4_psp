@@ -63,8 +63,10 @@ The map of the repository is in the [README](../README.md#find-your-way-around).
   (now only on a change, `nr_draw_run_model`); a tint, which half of r101's scenery has, ended the run of the far models (now only the colour is sent); baked scenery
   chose lights it does not use; the test for a character's shadow missed the cache between the draws (now one loop per batch); `hot_order.txt` was from November
   and covered 11 % of the samples (made anew by `hotorder.py` from PC samples).
-  Work a frame, two standing views: 32.0 -> 30.3 and 36.8 -> 32.6 ms. Walk: 39 -> 21 slow frames, 29.63 -> 29.80 fps. Those runs did not yet have the two
-  last parts: scenery reached by a scene light, and frames of the near pass (camera against a wall) also take the short way. Not measured on the PSP yet.
+  Final build, village walk: 39 -> 12 slow frames, 29.63 -> 29.87 fps, frames over 33.3 ms of work 256 -> 118. Work a frame, two standing views: 32.0 -> 30.7
+  and 36.8 -> 33.4 ms. Without the last two parts (scenery reached by a scene light, and frames of the near pass, camera against a wall, also take the short
+  way) it was 21 slow frames in the walk, but 30.3 and 32.6 ms standing (the numbers in the commit message). One run each: the 0.4 and 0.8 ms are not explained.
+  What is left over 33.3 ms has 30 to 45 character parts on screen.
   Pictures of 40 rooms and 18 places against walls: the same but for smoke, rain and moving characters.
   A model with an effect of its own in `nr_draw` / `nb_draw` must be kept out of the runs (`nr_run_ready`, `ModelBatchAdd`).
 - Scenery occlusion outdoors, tried again without the draw limit (`occlforce.txt`): hides 35 of 85 tested parts and costs 1.5 ms more than it saves. Stays off.
