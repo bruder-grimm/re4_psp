@@ -281,7 +281,7 @@ static inline int esp_next_slot(cEspSystem* sys, int live, u32* i)
     if (!live) {
         return *i < sys->nEsp;
     }
-    // PSP port (docs/profile.md P4): the walk is ascending, so the last position is the usual answer;
+    // PSP port: the walk is ascending, so the last position is the usual answer;
     // the binary search only when the list changed under it
     static int s_k;
     int k = s_k;

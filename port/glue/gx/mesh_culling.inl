@@ -85,7 +85,7 @@ int nr_cull(const f32 mv[3][4], const void *d, const void *tpl, const void *atpl
     return nr_cull_prepared(mv, nr_find_mesh(d, tpl, atpl, skin), skin);
 }
 
-/* two-pass render (trans.cpp NatModelCull / NatModelDraw, docs/profile.md P1.3): the cull pass keeps each visible
+/* two-pass render (trans.cpp NatModelCull / NatModelDraw): the cull pass keeps each visible
  * info's mesh and depth, the draw pass puts them back before nr_draw */
 void *nr_cull_take(f32 *depth)
 {

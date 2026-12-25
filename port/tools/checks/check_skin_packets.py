@@ -49,6 +49,9 @@ static void *test_calloc(size_t n,size_t z) { void *p=calloc(n,z); remember(p); 
 static void *test_memalign(size_t a,size_t n) { void *p=NULL; if (posix_memalign(&p,a,n)) return NULL; remember(p); return p; }
 static void sceKernelDcacheWritebackRange(const void *p,u32 n) { (void)p;(void)n; }
 static void sceGuCallList(const void *p) { last_call=p;call_count++; }
+static u32 gx_dbg,skin_packet_copies,skin_packet_us;
+static u32 sceKernelGetSystemTimeLow(void) { return 0; }
+static const u32 *bone_words(const u8 *pal) { return (const u32 *)(pal+16); }  /* the blocks stay beside the matrices */
 #define calloc test_calloc
 #define free test_free
 #define memalign test_memalign

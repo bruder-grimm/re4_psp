@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
-"""Generate G3.1 tests (one per distinct room of debug/roominfo.dat) into port/tools/checks/rooms/.
+"""The rooms of debug/roominfo.dat and the pad presses that pick one in the developer room menu.
 Menu model (decomp title.cpp titleDebugMenu / room_jmp.cpp): cursor starts on row 0; UP/DOWN move rows (wrap),
 row 3 STAGE and row 4 ROOM step with LEFT/RIGHT; START ends the menu and starts the room with the row-8 ENEMY SET
 and row-11 SCENARIO defaults (ON). Start state is the port's patch: stage 1, room 1 (record index of 0x101).
 ROOM steps through the roominfo records, one step = the first record of the next / previous distinct roomNo."""
-import json, os, struct, sys
+import os, struct, sys
 sys.path.insert(0, os.path.dirname(__file__))
 import conv
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-OUT = os.path.join(ROOT, "port/tools/checks/rooms")
 ROOMINFO = os.path.join(ROOT, "build/disc_act/debug/roominfo.dat")   # ps2roominfo.py (PS2 rooms' door arrivals)
 
 
@@ -30,7 +29,6 @@ def roominfo():
     return d
 FIRST, GAP, HOLD = 200, 12, 4      # first menu press frame, frames between presses, frames held
 START_STAGE, START_ROOM = 1, 1     # prep.py: pG->stage_no = 1; pG->room_no = 1
-SU_AFTER = [1800, 2100, 2400, 2700]  # frames after START (load time unknown)
 
 
 def read_stages(d):
@@ -63,34 +61,3 @@ def build(stages, st, idx):
     key, k = moves(len(f), cur, f.index(idx))
     ev += [key] * k
     return ev
-
-
-def main():
-    d = roominfo()
-    stages = read_stages(d)
-    os.makedirs(OUT, exist_ok=True)
-    n = 0
-    for st, recs in enumerate(stages):
-        for idx in firsts(recs):
-            room = recs[idx]
-            name = "G3.1-%x-%02x" % (st, room & 0xFF)
-            ev = build(stages, st, idx)
-            lines = ["%d %s %d" % (FIRST + GAP * i, e, HOLD) for i, e in enumerate(ev)]
-            start = FIRST + GAP * len(ev) + 30
-            lines.append("%d START %d" % (start, HOLD))
-            lines += ["%d SU 20" % (start + s) for s in SU_AFTER]
-            with open(os.path.join(OUT, name + ".input"), "w") as f:
-                f.write("\n".join(lines) + "\n")
-            t = {"name": name, "input": "port/tools/checks/rooms/%s.input" % name, "gxdbg": None, "seconds": 120,
-                 "shots": {"first": 90, "every": 10}, "room": "0x%03x" % room, "stage": st,
-                 "disc": 2 if st == 3 or room == 0x22C else 1,   # game.cpp gameStageInit: disc 2 from stage 3, except r22c
-                 "log_expect": [], "fps_min": None, "pixel": []}
-            with open(os.path.join(OUT, name + ".json"), "w") as f:
-                json.dump(t, f, indent=1)
-                f.write("\n")
-            n += 1
-    print("wrote %d tests to %s" % (n, OUT))
-
-
-if __name__ == "__main__":
-    main()

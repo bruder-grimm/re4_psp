@@ -171,17 +171,6 @@ job slices bounded so the audio threads can acquire the existing ME
 lock between tasks. The audio-off profiler configuration is for hotspot
 attribution.
 
-For full-route audio comparisons, use the original village input,
-the frozen combat assets and `SAMP0=2640 SAMP1=3240 PROFMOD=none`
-for both runs. Analyze them with
-`compare_cpu.py --start 2640 --end 3240 --require-matched --require-sfx`.
-The full-route control has active SFX in combat and its music has
-already stopped. Also run the short combat route with
-`--require-audio` to check music and SFX during ME work.
-The audio totals come from the five-second reports written in the
-selected frame windows. Check report counts alongside totals because
-faster runs can produce fewer reports.
-
 1. **Guard-band clipping.** Measure queue delay, GE fence clamps and
    frame time together. Try submitting immutable clip inputs earlier
    while preparing the model batch, with the original display-list

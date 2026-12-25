@@ -190,7 +190,7 @@ GXTexObj* EspGeMask(cEsp* esp, GXTexObj* tex)
 // Default Trans (draw) entry shared by the sprite effects: dispatches to the shimmer / nega variants,
 // otherwise draws the sprite quad (the GameCube's g_EspCommonDisplayList: unit square, uv through the texture
 // matrix) with the effect's texture, an optional mask texture and the colour from ChannelSet. PSP: GE vertices.
-// PSP port (perf-steps round 2 item 7): m_Mat is diag(sx, sy, 1) plus a translation in x, y; R x m_Mat in
+// PSP port: m_Mat is diag(sx, sy, 1) plus a translation in x, y; R x m_Mat in
 // closed form instead of a full PSMTXConcat (r2off.txt bit 0x40: the concat).
 static inline void espRotDiag(Mtx r, Mtx m)
 {

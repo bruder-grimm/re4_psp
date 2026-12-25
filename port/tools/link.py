@@ -121,7 +121,7 @@ def stub_data_names(L, und):
 
 def build_stub(env):
     """build/link/stub/: the device package's boot stub (EBOOT.PBP) + re4.prx (the game). build/link/EBOOT.PBP stays the
-    single-file build that run.sh / check.py use."""
+    single-file build that run.sh / pprun.sh use."""
     S = os.path.join(L, "stub")
     os.makedirs(S, exist_ok=True)
     out = subprocess.run([os.path.join(PSPDEV, "bin", "psp-size"), os.path.join(L, "re4.elf")], capture_output=True, text=True).stdout.split()

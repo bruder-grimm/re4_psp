@@ -1,5 +1,0 @@
-{"name": "G1.1-village-spot2", "input": "port/tools/checks/village_spot2.input", "gxdbg": null, "seconds": 166,
- "shots": {"first": 148, "every": 3},
- "log_expect": [{"re": "gx: player at (-?\\d+) -?\\d+ (-?\\d+)", "near": [466, 5097], "tol": 600}],
- "fps_min": null,
- "pixel": [{"shots": [2,3,4,5], "region": [40, 700, 360, 840], "max_near_black_pct": 20}]}

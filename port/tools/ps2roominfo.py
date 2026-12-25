@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """debug/roominfo.dat from the converted PS2 rooms (2026-12-17: no GameCube disc; the PS2 disc has no roominfo).
 
-The developer room menu (title.cpp / room_jmp.cpp) and the test tools (tour.py, rooms.py, doors.py, suite.py) read it:
+The developer room menu (title.cpp / room_jmp.cpp) and the test tools (tour.py, rooms.py) read it:
 u32 nstage, u32 ofs[nstage]; at each ofs u32 count + CRoomInfo[count] (0x20: u16 flag (bit 0 pos valid), u16 stage << 8
 | room, Vec pos, f32 angle, u32 name / person / person2 string offsets from the table start); strings after the tables.
 Little-endian (the converted layout the game reads). A room's records are the arrival points of every door (type-1 AEV

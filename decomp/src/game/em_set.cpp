@@ -366,7 +366,7 @@ void EmListWaitDelete()
     }
 }
 
-// PSP port (psp-plan E1): cap of active Ganados. Every spawn path creates enemies as before; this
+// PSP port: cap of active Ganados. Every spawn path creates enemies as before; this
 // rebalancer parks the extras: a parked Ganado is alive (scripts, kill counts, SceCountEmAlive unchanged) but
 // skips emMove, is not drawn (be_flag 0x2) and has no body / hit volume (atari 0x200). Park only off-screen,
 // farther than 10 m, not attacking / damaged, never event (0x400 / 0x800) enemies; unpark when a slot frees,

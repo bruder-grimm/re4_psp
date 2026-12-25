@@ -1,7 +1,0 @@
-{"name": "G2.2-r100-path", "input": "port/tools/checks/G2.2-r100-path.input", "gxdbg": null, "seconds": 285,
- "shots": {"first": 280, "every": 5},
- "log_expect": [{"re": "gx: player at (-?\\d+) -?\\d+ (-?\\d+)", "near": [-83380, -34600], "tol": 4000},
-                {"re": "gx: room (r101)$"}],
- "fps_from": 3300,
- "fps_min": 25,
- "pixel": []}

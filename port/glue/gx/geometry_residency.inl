@@ -5,7 +5,7 @@
  * kept what the loading camera saw. So it is a ring of slots: draws leave a time stamp (geometry_stamp), and at the
  * start of a frame, with the GE idle, what was drawn lately from RAM is copied in over what has not been drawn for a
  * while. The CPU copies. Block transfers by the GE at the list's start hung it (PSP, 2026-12-22): after a transfer the
- * GE runs past the stall address, and sceGuTexSync does not hold back what follows in the list (devtest/gelist). A slot
+ * GE runs past the stall address, and sceGuTexSync does not hold back what follows in the list (measured). A slot
  * belongs to one draw list and is entered by patching the vertex address in it; the CPU keeps its own copy. */
 #define GV_SLOTS 1536
 #define GV_FRAME_BYTES (16u * 1024u) /* copied per frame */

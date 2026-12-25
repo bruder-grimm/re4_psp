@@ -1,8 +1,11 @@
 """Focused checks for offline rigid stream expansion."""
+import os
 import struct
+import sys
 import unittest
 
-from port.tools.unindex_rigid import unindex_entry, unindex_sidecar
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from unindex_rigid import unindex_entry, unindex_sidecar
 
 
 def pad(data):

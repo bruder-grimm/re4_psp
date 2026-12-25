@@ -33,7 +33,7 @@ static inline f32 shadowRate(Vec* pos, Vec* lpos, f32 range)
 // Shd_color 0xFF disables it.
 int re4_lite_no_foot_shadow = 0;   // PSP: foot shadows are back (native quads, gx/foot_shadows.inl nr_shadow_quad)
 
-extern "C" u32 re4_meoff;   // me.c: round 2 switches (docs/agent_meoff.md)
+extern "C" u32 re4_meoff;   // me.c: round 2 switches
 void DrawFootShadow(cModel* pMod)
 {
     Vec dir;

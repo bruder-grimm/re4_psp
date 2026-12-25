@@ -1046,7 +1046,7 @@ int commonScreenMatSub(cModel* m, cModelInfo* info)
 }
 
 // Per parts: world matrix x bind matrix into the parts' weight matrix (the skinning palette base).
-extern "C" u32 re4_meoff;   // me.c: round 2 switches (docs/agent_meoff.md)
+extern "C" u32 re4_meoff;   // me.c: round 2 switches
 void calcWeightMat(cModel* m)
 {
     Mtx inv;
@@ -1421,7 +1421,7 @@ static int NatModelRender(cModel* m)
     return drawn;
 }
 
-// Two-pass render (docs/profile.md P1.3): ExecOt hands a run of consecutive ModelRender entries to
+// Two-pass render: ExecOt hands a run of consecutive ModelRender entries to
 // ModelBatchAdd (pass A: per model the infos' nr_ready / matrices / nr_cull and the model's lights, kept in small records),
 // then ModelBatchDraw per entry in the same order (pass D: blend, lights sent, nr_draw). The per-model code no longer fits
 // the 16 KB I-cache as one loop; split in two, each pass runs a smaller working set ~150 times. Same draws, same order.

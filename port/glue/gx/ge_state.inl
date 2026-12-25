@@ -148,7 +148,7 @@ static NR_COLD void apply_view_slow(void) /* projection / viewport changed: rare
 static __attribute__((noinline)) void apply_state_slow(void);
 static u32 applied_state_generation;
 static int applied_state_debug;
-/* the per-draw check inline, the key compare and GE setters out of line (docs/profile.md P1) */
+/* the per-draw check inline, the key compare and GE setters out of line */
 static inline void apply_state(void)
 {
     if (__builtin_expect(proj_dirty | vp_dirty, 0)) {

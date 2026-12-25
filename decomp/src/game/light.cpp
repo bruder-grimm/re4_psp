@@ -577,7 +577,7 @@ void Light00_Move(cLight* pLi)
 // Picks the lights for a model: every alive, enabled light (EnableMask vs LightInfo.EnableMask, kind
 // on, not a foot-shadow type 4, SelectMask bit, non-black colour, volume hit test) up to 8, stored in
 // LightInfo.pLight; during an event only lights on event-flagged parents.
-// PSP port (docs/profile.md P2): the lights that pass the model-independent tests (alive, not a foot-shadow
+// PSP port: the lights that pass the model-independent tests (alive, not a foot-shadow
 // light, kind on, non-black) are gathered once per frame into a small table; each model then scans only those, in
 // index order (setModel2 read ~3 cache lines of every light for every model: 42 D-misses a call, 152 calls a frame).
 // The tests are pure, so the order of the checks does not change the result. ltabv.txt: every call compared with the

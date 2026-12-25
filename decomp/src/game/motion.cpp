@@ -1708,7 +1708,7 @@ static int HermiteInterpolation7(HERMITE_SET* prm, Vec* out, u16* hist)
     return ret;
 }
 
-extern "C" u32 re4_meoff;   // me.c: round 2 switches (docs/agent_meoff.md)
+extern "C" u32 re4_meoff;   // me.c: round 2 switches
 int HermiteInterpolation(HERMITE_SET* prm, Vec* out, u16* hist)
 {
     if (__builtin_expect(re4_meoff & 0x200, 0)) {   // measurement only (meoff 0x200): sampled twice, same result: the cost of the sampling

@@ -40,8 +40,10 @@ Every script explains its arguments in the comment at its top. Run them from the
 | Script | What |
 |---|---|
 | `setup.sh`, `run.sh` | set up PPSSPP on a Mac; build, start the game and take screenshots |
-| `check.py`, `suite.py`, `checks/` | scripted tests: button scripts (`.input`) with the expected result (`.json`), and unit tests |
-| `tour.py`, `rooms.py`, `doors.py`, `walkpaths.py` | visit rooms; generate room and door tests |
+| `roomsweep.sh`, `roomcmp.py` | every room at the places of the PS2 pictures, 4 PPSSPPs at once; the list of the rooms that differ most |
+| `pprun.sh` | one scripted PPSSPP run (`input.txt` pad script, switch files) in a folder of its own: log and pictures in `build/pp/` |
+| `checks/` | unit tests, each a program of its own |
+| `tour.py`, `rooms.py`, `doors.py`, `walkpaths.py`, `walkspot.py` | visit rooms one after the other; lists of rooms, doors and places a player can reach |
 | `device/` | the same on a real PSP over USB (PSPLink): `snap.sh` makes a test build, `devrun.sh` runs and measures it, `sweep.py` visits every room, `stick.py` copies a package |
 | `mac/` | screenshot helpers |
 | `progress.py` | shows how far a long job is |

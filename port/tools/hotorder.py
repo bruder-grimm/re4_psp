@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Write port/tools/hot_order.txt: the functions the per-frame loop runs most, in the order link.py places them at the
-start of .text (2026-11-21, docs/profile.md P1). Measure the resulting
+start of .text (2026-11-21). Measure the resulting
 layout in the 16 KB two-way I-cache with the normal build.
 
 usage: hotorder.py FNPROF_TABLE.txt [--elf build/link/re4.elf] [--kb 32]

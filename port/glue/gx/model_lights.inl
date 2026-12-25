@@ -321,7 +321,7 @@ static u32 ge_light_select_epoch;
  */
 static f32 ge_light_bound_center[3], ge_light_bound_radius = -1.0f;
 static __attribute__((noinline)) void ge_send_lights(int n, f32 f);
-/* the unchanged-lights check here, the register writes out of line (docs/profile.md P1) */
+/* the unchanged-lights check here, the register writes out of line */
 static void ge_set_lights_impl(int n, u32 amb, f32 f, int limit)
 {
     /* nolight.txt probe: GE cost of lighting */

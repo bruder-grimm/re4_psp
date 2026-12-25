@@ -1,5 +1,0 @@
-{"name": "G2.1-village-fps", "input": "port/tools/checks/G2.1-village-fps.input", "gxdbg": null, "seconds": 175,
- "shots": {"first": 170, "every": 5},
- "log_expect": [{"re": "gx: player at (-?\\d+) -?\\d+ (-?\\d+)", "near": [-12091, 5755], "tol": 3000}],
- "fps_min": 20,
- "pixel": []}

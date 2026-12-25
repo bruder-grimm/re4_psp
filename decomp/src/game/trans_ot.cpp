@@ -31,7 +31,7 @@ f32 OT_MUL = 0.05f;
 asm(".section .sdata; .balign 8");
 int g_NowExecOtType;
 
-// PSP port (perf-steps round 2): the big tables (model 0x80, world 0x400 buckets) keep a bitmap of the buckets
+// PSP port: the big tables (model 0x80, world 0x400 buckets) keep a bitmap of the buckets
 // that got entries. ClearOt resets only those heads; ExecOt jumps over runs of empty heads (it walked all 1024 heads of the
 // world table, 16 KB, every frame: 63 D-misses a call). r2off.txt bit 0x100: the full walk and clear.
 extern "C" u32 re4_r2off;

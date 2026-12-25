@@ -13,7 +13,7 @@ for p in sorted(glob.glob(os.path.join(disc, "**", "*.ge"), recursive=True)):
         continue
     for k1, k2, off, size in rows:
         t = k2 ^ gemodel.T4_SALT
-        if t >> 24 != 14 or not size or (size - 64 and size < 68):
+        if t >> 24 != 14 or max(t & 0xFFF, t >> 12 & 0xFFF) > 512 or not size or (size - 64 and size < 68):
             continue
         if off not in done:
             pak.seek(off); done[off] = pak.read(64)

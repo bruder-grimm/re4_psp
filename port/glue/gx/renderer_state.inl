@@ -180,7 +180,7 @@ static f32 fog_fit_far = DRAW_NEAREST; /* gx_pixel_state.inl GXSetFog: the game'
 /* worldoff.txt (hex): world-render lever items off, bit per item (W0 1, W1 2, W2 4, W3 8; docs/devlog.md) */
 u32 re4_worldoff;
 u32 re4_r2off =
-    0x91; /* r2off.txt (hex): round-2 speedups turned off, bit per item (docs/perf-steps.md round 2; A/B control =
+    0x91; /* r2off.txt (hex): round-2 speedups turned off, bit per item (A/B control =
            * ffffffff). Default 0x91: lights cap 4 (1), ChannelCol cache (0x10) and cloth one-sqrt (0x80) measured no
            * gain on the device (leave-one-out: -0.01, -0.02, -0.03 ms), so they stay off */
 /* kernoff.txt (hex): kernel-time cuts off, bit per item, set = old path (docs/devlog.md) */
@@ -212,7 +212,7 @@ static u32 ge_light_set_calls, ge_light_sends;
 static u32 ge_point_light_count, ge_directional_light_count;
 /* a point light far from the draw's bounding sphere (radius / distance under light_directional_threshold) goes to the
  * GE as a directional light (the direction and the distance falloff at the sphere's centre): a GE point light costs ~60
- * ns per vertex, a directional one next to nothing (port/devtest/gebench, PSP-2000). light_bound_radius < 0: no
+ * ns per vertex, a directional one next to nothing (measured on a PSP-2000). light_bound_radius < 0: no
  * bound_textures (the next ge_set_lights lights by points). */
 static f32 nr_far_scale_pinned; /* farscale.txt (gx/render_options.inl nr_budget_frame) */
 /* point only with the light inside the bound_textures (r40b / r307 door: a lamp 0.5 m in front lit all of it as its

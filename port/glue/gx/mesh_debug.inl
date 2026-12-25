@@ -112,7 +112,7 @@ static NR_COLD void dump_lights(const char *w, int nsel, f32 f, int dbl, u32 col
         }
     }
 }
-/* (docs/profile.md P1): nr_draw's rare paths live out of line (cold section), so the per-draw body stays small
+/* nr_draw's rare paths live out of line (cold section), so the per-draw body stays small
  * in the 16 KB I-cache (dev_170: 54 I-misses per call) */
 static NR_COLD u32 nr_draw_id_begin(void)
 {

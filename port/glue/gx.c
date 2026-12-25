@@ -43,7 +43,7 @@ static inline void imm_leave(void)
         imm_forget();
     }
 }
-/* rare paths out of line: hot loops stay small in the 16 KB I-cache (docs/profile.md P1) */
+/* rare paths out of line: hot loops stay small in the 16 KB I-cache */
 #define NR_COLD __attribute__((cold, noinline))
 /* gx_call_sites.txt (native audit): histogram of the game's GX call sites (return addresses), logged every 120 frames
  */

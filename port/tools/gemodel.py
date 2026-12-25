@@ -820,7 +820,7 @@ SK_MAXW = 8                     # GE bone matrices per draw (sceGuBoneMatrix 0..
 SKIN_BATCH_MODE = __import__("os").environ.get("GEMODEL_SKIN_BATCH_MODE", "bone_set")
 UNINDEX_RIGID = __import__("os").environ.get("GEMODEL_UNINDEXED", "1") != "0"
 # skin batches without indices (2026-11-19): the vertices in draw order. The GE fetches an indexed vertex from main RAM in ~190 ns,
-# a sequential one in ~40 ns + ~25-50 ns per weight (port/devtest/gebench on a PSP-2000); header word 2 = 1 marks it
+# a sequential one in ~40 ns + ~25-50 ns per weight (measured on a PSP-2000); header word 2 = 1 marks it
 UNINDEX_SKIN = __import__("os").environ.get("GEMODEL_SKIN_UNINDEXED", "1") != "0"
 
 
