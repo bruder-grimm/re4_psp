@@ -101,15 +101,13 @@ def quantize(px, k):
         best_axis = 0
         for bi in range(len(queue)):
             v, a = spread[bi]
-            if v > best_var:
+            if v > best_var and len(queue[bi]) > 1:
                 best_var = v
                 best_box_idx = bi
                 best_axis = a
         if best_box_idx == -1:
             break
         box = queue[best_box_idx]
-        if len(box) <= 1:
-            break
         # Split along best_axis at weighted median
         box_sorted = sorted(box, key=lambda b: b[best_axis])
         # Find weighted median
@@ -123,14 +121,9 @@ def quantize(px, k):
                 split_pos = pi
                 break
         # Ensure we actually split (left and right non-empty)
-        if split_pos == 0:
-            split_pos = 1
-        if split_pos >= len(box_sorted):
-            split_pos = len(box_sorted) - 1
+        split_pos = min(max(split_pos, 1), len(box_sorted) - 1)
         left = box_sorted[:split_pos]
-        right = box_sorted[split_pos + 1:]
-        if not left or not right:
-            break
+        right = box_sorted[split_pos:]   # 2026-12-23: + 1 lost a colour, and a box of two ended the whole cut
         queue[best_box_idx] = left
         queue.append(right)
         spread[best_box_idx] = weighted_variance(left)
@@ -242,7 +235,41 @@ def quantize(px, k):
     return palette, idx
 
 
+def dither(px, palette, idx, w):
+    """palette indices of the opaque texels again, with the rounding error passed on (Floyd-Steinberg, every other row
+    backwards). 2026-12-23: a halved PS2 texture lost the grain that stands for the shades between its 16 colours, dark
+    smooth panels drew as flat blotches (r11c cabinet, et05). Texels on a transparent entry stay."""
+    pal = [(j, *c[:3]) for j, c in enumerate(palette) if c[3]]
+    out, h = list(idx), len(px) // w
+    cur = [[0.0] * 3 for _ in range(w + 2)]
+    for y in range(h):
+        nxt = [[0.0] * 3 for _ in range(w + 2)]
+        step = -1 if y & 1 else 1
+        for x in (range(w - 1, -1, -1) if y & 1 else range(w)):
+            p = px[y * w + x]
+            if palette[idx[y * w + x]][3] == 0:
+                continue
+            e = cur[x + 1]
+            r, g, b = (min(255.0, max(0.0, p[k] + e[k])) for k in range(3))
+            j, pr, pg, pb = min(pal, key=lambda c: (c[1] - r) ** 2 + (c[2] - g) ** 2 + (c[3] - b) ** 2)
+            out[y * w + x] = j
+            for k, d in enumerate((r - pr, g - pg, b - pb)):
+                cur[x + 1 + step][k] += d * 7 / 16
+                nxt[x + 1 - step][k] += d * 3 / 16
+                nxt[x + 1][k] += d * 5 / 16
+                nxt[x + 1 + step][k] += d / 16
+        cur = nxt
+    return out
+
+
 if __name__ == "__main__":
+    # a flat grey between two palette entries comes out as a mix with its mean
+    _px = [[50, 50, 50, 255]] * 4096
+    _ix = dither(_px, [[40, 40, 40, 255], [60, 60, 60, 255]], [0] * 4096, 64)
+    assert abs(sum(40 + 20 * i for i in _ix) / 4096 - 50) < 0.5
+    # a dark ramp with rare bright texels gets every palette entry
+    assert len(set(quantize([[i % 40, i % 40, i % 40, 255] for i in range(4000)] + [[250, 250, 250, 255]] * 3, 16)[1])) == 16
+
     # Build a 128x128 test image
     W = H = 128
     px = []

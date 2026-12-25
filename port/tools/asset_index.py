@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Index files the PSP DVD API can open in an installed asset tree."""
+"""Index files the PSP DVD API can open in an installed asset tree: a sorted line per file, path<TAB>size."""
 
 import argparse
 import re
@@ -33,10 +33,10 @@ def main():
         and path.suffix not in {".ge", ".pak", ".at3", ".vag"}
     )
     if not names or any(name != name.lower() or len(name) >= 255 or
-                        any(ch in name for ch in (":", "\\", "..", "\n"))
+                        any(ch in name for ch in (":", "\\", "..", "\n", "\t"))
                         for name in names):
         parser.error("empty asset tree or invalid asset path")
-    index = ("\n".join(names) + "\n").encode("ascii")
+    index = "".join(f"{name}\t{(args.disc / name).stat().st_size}\n" for name in names).encode("ascii")
     if len(index) > 256 * 1024:
         parser.error("asset index is too large")
     output.write_bytes(index)

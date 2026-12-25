@@ -888,3 +888,126 @@ void pieces(const int *idx, int n, const int *pid_, int nv, int npos, int *out)
     for (int v = 0; v < nv; v++) out[v] = uf_root(up, pid_[v]);
     free(up);
 }
+
+/* ---- layers: surfaces glued onto another one (dirt on a wall, a window frame on a house) ----
+ * n triangles, 9 world coordinates each. gap[i]: distance along the normal to the nearest other triangle that faces the same way,
+ * `reach` when none is nearer; front[i]: the same, only for triangles that lie behind i. Seven samples a triangle; the broad phase is a hash of 2 m cells. 0 = no memory. */
+#define LAYER_CELL 2000.0
+#define LAYER_HASH (1 << 18)
+static unsigned layer_hash(int x, int y, int z)
+{
+    return ((unsigned)x * 73856093u ^ (unsigned)y * 19349663u ^ (unsigned)z * 83492791u) % LAYER_HASH;
+}
+static double layer_dot(const double *a, const double *b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+static int layer_inside(const double *t, const double *n, const double *p)
+{
+    for (int e = 0; e < 3; e++) {
+        const double *a = t + 3 * e, *b = t + 3 * ((e + 1) % 3);
+        double u[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]}, v[3] = {p[0] - a[0], p[1] - a[1], p[2] - a[2]};
+        double c[3] = {u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]};
+        if (layer_dot(c, n) < 0.0) {
+            return 0;
+        }
+    }
+    return 1;
+}
+int layers(int n, const double *tri, double reach, double *gap, double *front)
+{
+    static const double at[7][3] = {{.34, .33, .33}, {.8, .1, .1}, {.1, .8, .1}, {.1, .1, .8}, {.45, .45, .1}, {.1, .45, .45}, {.45, .1, .45}};
+    double *nrm = calloc(n + 1, 3 * sizeof *nrm);
+    int *head = malloc(LAYER_HASH * sizeof *head), *cell = 0, used = 0, room = 0; /* cell: triangle, next */
+    if (!nrm || !head) {
+        free(nrm);
+        free(head);
+        return 0;
+    }
+    memset(head, -1, LAYER_HASH * sizeof *head);
+    for (int i = 0; i < n; i++) {
+        gap[i] = front[i] = reach;
+    }
+    for (int i = 0; i < n; i++) {
+        const double *t = tri + 9 * i;
+        double *m = nrm + 3 * i, u[3], v[3];
+        int lo[3], hi[3];
+        for (int k = 0; k < 3; k++) {
+            u[k] = t[3 + k] - t[k];
+            v[k] = t[6 + k] - t[k];
+            lo[k] = (int)floor((fmin(t[k], fmin(t[3 + k], t[6 + k])) - reach) / LAYER_CELL);
+            hi[k] = (int)floor((fmax(t[k], fmax(t[3 + k], t[6 + k])) + reach) / LAYER_CELL);
+        }
+        m[0] = u[1] * v[2] - u[2] * v[1];
+        m[1] = u[2] * v[0] - u[0] * v[2];
+        m[2] = u[0] * v[1] - u[1] * v[0];
+        double l = sqrt(layer_dot(m, m));
+        if (l < 1e-6 || hi[0] - lo[0] > 100 || hi[1] - lo[1] > 100 || hi[2] - lo[2] > 100) { /* no surface, or a sky */
+            m[0] = m[1] = m[2] = 0.0;
+            continue;
+        }
+        for (int k = 0; k < 3; k++) {
+            m[k] /= l;
+        }
+        for (int x = lo[0]; x <= hi[0]; x++) {
+            for (int y = lo[1]; y <= hi[1]; y++) {
+                for (int z = lo[2]; z <= hi[2]; z++) {
+                    double c[3] = {(x + .5) * LAYER_CELL - t[0], (y + .5) * LAYER_CELL - t[1], (z + .5) * LAYER_CELL - t[2]};
+                    if (fabs(layer_dot(c, m)) > 0.87 * LAYER_CELL + reach) {
+                        continue;
+                    }
+                    if (used == room) {
+                        room = room ? 2 * room : 1 << 18;
+                        int *more = realloc(cell, room * 2 * sizeof *cell);
+                        if (!more) {
+                            free(cell);
+                            free(nrm);
+                            free(head);
+                            return 0;
+                        }
+                        cell = more;
+                    }
+                    unsigned h = layer_hash(x, y, z);
+                    cell[2 * used] = i;
+                    cell[2 * used + 1] = head[h];
+                    head[h] = used++;
+                }
+            }
+        }
+    }
+    for (int i = 0; i < n; i++) {
+        const double *t = tri + 9 * i, *m = nrm + 3 * i;
+        for (int w = 0; w < 7 && layer_dot(m, m) > 0.5; w++) {
+            double p[3], r[3];
+            for (int k = 0; k < 3; k++) {
+                p[k] = at[w][0] * t[k] + at[w][1] * t[3 + k] + at[w][2] * t[6 + k];
+            }
+            int q = head[layer_hash((int)floor(p[0] / LAYER_CELL), (int)floor(p[1] / LAYER_CELL), (int)floor(p[2] / LAYER_CELL))];
+            for (; q >= 0; q = cell[2 * q + 1]) {
+                int j = cell[2 * q];
+                const double *u = tri + 9 * j, *o = nrm + 3 * j;
+                double c = layer_dot(m, o);
+                if (j == i || c < 0.97) {
+                    continue;
+                }
+                double s = ((u[0] - p[0]) * o[0] + (u[1] - p[1]) * o[1] + (u[2] - p[2]) * o[2]) / c;
+                double g = fabs(s);
+                double *f = s < 0.0 ? &front[i] : &front[j];
+                if (g >= gap[i] && g >= gap[j] && (s == 0.0 || g >= *f)) {
+                    continue;
+                }
+                for (int k = 0; k < 3; k++) {
+                    r[k] = p[k] + s * m[k];
+                }
+                if (layer_inside(u, o, r)) {
+                    gap[i] = g < gap[i] ? g : gap[i];
+                    gap[j] = g < gap[j] ? g : gap[j];
+                    if (s != 0.0 && g < *f) {
+                        *f = g;
+                    }
+                }
+            }
+        }
+    }
+    free(cell);
+    free(nrm);
+    free(head);
+    return 1;
+}

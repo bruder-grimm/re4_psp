@@ -12,6 +12,7 @@ Per entry:
 
 Ps2Disc gives conv.py GC paths (st1/r103.das) whose bytes are a stub 1 KB header + "PS2B" + the converted body;
 conv.room sees the marker and skips the yz2 decode."""
+import math
 import os
 import struct
 import sys
@@ -1027,6 +1028,14 @@ def room_file(name):
     return bytes(ps2snd.add_nest(bytearray(hdr) + MARK + bytes(0x1C) + body, name.split(".")[0]))
 
 
+# files that run another file's code module (decomp/config/G4BE08/config.yml, the pairs of FileTbl in read.cpp). Without the
+# module's header the game waits forever at the load ("BSS SIZE OVER"): the scoped and stocked weapons, Ashley's other
+# costume, Assignment Ada, the Mercenaries (2026-12-23)
+SHARED_MODULE = {"em16": "em46 em56 em66", "em1c": "em4c em5c em6c", "em1d": "em4d em5d em6d", "em1f": "em4f em5f em6f",
+                 "em20": "em50 em60 em70", "pl02": "pl0b pl0c", "pl11": "pl15", "wep02": "wep03 wep18", "wep11": "wep20",
+                 "wep09": "wep21 wep24", "wep14": "wep25", "wep10": "wep31 wep32", "wep13": "wep46"}
+
+
 def module_ids():
     """REL module name -> id of the modules linked into the program (build/manifest.json, build.py)"""
     import json
@@ -1034,7 +1043,9 @@ def module_ids():
         m = json.load(open(os.path.join(HERE, "..", "..", "build", "manifest.json")))["modules"]
     except OSError:
         return {}
-    return {k.lower(): v["id"] for k, v in m.items()}
+    ids = {k.lower(): v["id"] for k, v in m.items()}
+    ids.update({n: ids[k] for k, names in SHARED_MODULE.items() for n in names.split()})
+    return ids
 
 
 def drs_file(name):
@@ -1177,11 +1188,11 @@ class Ps2Disc:
                 return bytearray(body_be(raw))
             finally:
                 ps2swap.DEFAULT_CAP[0], ps2swap.KEEP_T8[0] = old, False
-        if path.startswith("em/pl"):             # Leon, Ashley: conv.PL_CAP
+        if path.startswith(("em/pl", "st")):     # Leon, Ashley: conv.PL_CAP; rooms: conv.ROOM_CAP
             import conv
-            old, ps2swap.DEFAULT_CAP[0] = ps2swap.DEFAULT_CAP[0], max(ps2swap.DEFAULT_CAP[0], conv.PL_CAP)
+            old, ps2swap.DEFAULT_CAP[0] = ps2swap.DEFAULT_CAP[0], max(ps2swap.DEFAULT_CAP[0], conv.PL_CAP if path.startswith("em") else conv.ROOM_CAP)
             try:
-                return drs_file(self.map[path])
+                return drs_file(self.map[path]) if path.endswith(".drs") else room_file(self.map[path])
             finally:
                 ps2swap.DEFAULT_CAP[0] = old
         return drs_file(self.map[path]) if path.endswith(".drs") else room_file(self.map[path])

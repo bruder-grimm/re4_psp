@@ -8,6 +8,7 @@ import fnmatch
 import functools
 import os
 import bisect
+import re
 import struct
 import sys
 
@@ -133,10 +134,16 @@ def tpl(d, base=0, fit=True):
     # TEX_CAP (2026-11-12, GE texture fetch is a frame limit on the PSP): mipmapped textures drop their top levels
     # until both sides fit; single-level ones are resampled like the 512 case
     fitted = {}
-    cap = TEX_CAP if fit and CUR_PATH.split("/")[0] in ("em", "st1", "st2", "st3", "st4") else texconv.GE_MAX   # 3D only; menus / HUD keep 512
+    cap = TEX_CAP if fit and CUR_PATH.split("/")[0] in ("em", "st1", "st2", "st3", "st4", "st5") else texconv.GE_MAX   # 3D only; menus / HUD keep 512
     if cap == TEX_CAP and CUR_PATH.startswith("em/pl"):
         cap = max(cap, PL_CAP)
+    if cap == TEX_CAP and CUR_PATH.startswith("st"):
+        cap = max(cap, ROOM_CAP)
     # half size (user 2026-11-20): every enemy texture, and the ground (rooms' colour + mask pairs, both halves)
+    def data14(th):
+        """the bytes of a CMPR texture's level 0, b"" for other formats"""
+        h, w, fmt, data = be16(d, base + th), be16(d, base + th + 2), be32(d, base + th + 4), be32(d, base + th + 8)
+        return bytes(d[base + data:base + data + texconv.level_size(w, h, fmt)]) if fmt == 14 and data else b""
     half, top = set(), CUR_PATH.split("/")[0]
     order0 = [be32(d, base + desc + 8 * i) for i in range(count)]
     for i, th in enumerate(order0):
@@ -145,7 +152,9 @@ def tpl(d, base=0, fit=True):
         if top == "em":
             # not the player and partner models (plNN): PL_CAP. Until 2026-12-22 they were halved here too, through DXT1:
             # Leon's jacket 128 x 128, blotchy, without the leather grain
-            if not CUR_PATH.split("/")[-1].startswith("pl"):
+            # nor effect and 2D pictures (ps2swap.T4_FX): halving also lost their soft alpha: the rifle scope's mask came out as
+            # steps, 2026-12-24
+            if not CUR_PATH.split("/")[-1].startswith("pl") and not (data14(th) and ps2_fx(data14(th))):
                 half.add(th)
         elif top.startswith("st") and i + 1 < count and order0[i + 1]:
             a, b = base + th, base + order0[i + 1]
@@ -341,6 +350,7 @@ def fnt(d):
 CUR_FILE = [""]         # the disc path being converted (SLOT_CONV)
 CUR_PATH = ""
 PL_CAP = 256    # em/pl* (Leon, Ashley): +49 KB for Leon (user, 2026-12-19)
+ROOM_CAP = 256  # st?/*: the PS2's size; 128 made near walls blurry. PSP 2026-12-24, r103 r31c r30c: GE +0..0.5 ms, up to 0.18 MB less free
 TEX_CAP = int(os.environ.get("TEX_CAP", "128"))   # largest texture side after conversion (see tpl)
 T4_MIPS = os.environ.get("T4_MIPS", "1") == "1"   # T4 mip levels (texconv.t4_mips; r103 plank moire, 2026-11-20)
 TEX_MIPS = os.environ.get("TEX_MIPS", "0") == "1"   # offline DXT1 mip levels for single-level 3D CMPR textures (sidecar; no gain, 2026-11-13)
@@ -686,6 +696,7 @@ def mdt(d, base, size):
         raise ValueError("MDT at %#x: %d languages" % (base, n))
     blocks = sorted(set(be32(d, base + 4 + 4 * i) for i in range(n)))
     ends = blocks[1:] + [size]
+    eng = be32(d, base + 8) if n > 1 else 0
     for b, e in zip(blocks, ends):
         o = base + b                            # MesTblBlock {u32 x0; u32 count; u32 ofs[count]}
         cnt = be32(d, o + 4)
@@ -698,6 +709,10 @@ def mdt(d, base, size):
     sw32(d, base, 1 + n)
     if O == "<":                                # little-endian now (the PSP's order): the port's text changes
         mes_replace(d, base, size)
+        if n == 6:                              # language 1 = English; 29 room tables have one empty block for all six
+            k = blocks.index(eng)
+            if ends[k] - eng >= 8:
+                mes_psp(d, base + eng, ends[k] - eng)
 
 
 def mes_codes(text):
@@ -721,6 +736,41 @@ def mes_replace(d, base, size):
         at = d.find(pat, base, base + size)
         if at >= 0:
             d[at:at + 2 * (len(n) + 2)] = struct.pack("<%dH" % (len(n) + 2), *n, 8, 1)
+
+
+def mes_psp(d, o, size):
+    """The memory card screens' English block (big boss, 2026-12-24): PlayStation 2 and memory card become PSP and Memory
+    Stick, the slot's number and the controller go. Messages change length: the block is packed again, same size."""
+    def t(text):
+        return "".join(map(chr, mes_codes(text)))
+    raw = bytes(d[o:o + size])
+    if struct.pack("<11H", *mes_codes("PlayStation")) not in raw:
+        return
+    cnt = struct.unpack_from("<I", raw, 4)[0]
+    ofs = struct.unpack_from("<%dI" % cnt, raw, 8)
+    cuts = sorted(set(ofs)) + [size]
+    sp, nl, comma = "[%s]" % t(" \n"), "\x03", "\x94"
+    ms, slot = t("Memory Stick"), re.escape(t("MEMORY CARD slot ")) + "\x84"
+    subs = [("\x02[\x32\x33]" + sp + "\x02[\x34\x35]", ms),                   # inserts: 50 / 51 the card, 52 / 53 its maker
+            (t("remove") + sp + ms + comma + "\x80?" + nl + t("controller") + comma + t(" or reset") + "\x92"
+             + t("switch off the console"), t("remove the Memory Stick\nor turn off the PSP system")),
+            (t("turn off the console or remove the") + sp + ms, t("turn off the PSP system\nor remove the Memory Stick")),
+            (nl + t("found in ") + slot, t(" found")),
+            (t("device in ") + slot, t("device in the Memory Stick slot")),
+            (sp + "(?:" + t("inserted ") + ")?" + t("in") + sp + slot, ""),
+            (t("memory card") + "|" + t("Memory Card"), ms),
+            ("^.*" + t("for PlayStation") + "\u012f\x85\x99", "\0")]
+    out, new = bytearray(), {}
+    for a, b in zip(cuts, cuts[1:]):
+        m = "".join(map(chr, struct.unpack_from("<%dH" % ((b - a) // 2), raw, a)))
+        m = m[:m.rindex("\x01") + 1]
+        for old, to in subs:
+            m = re.sub(old, lambda _, to=to: to, m)
+        assert not any(t(x) in m for x in ("MEMORY CARD", "PlayStation", "console", "controller")), m
+        new[a] = 8 + 4 * cnt + len(out)
+        out += struct.pack("<%dH" % len(m), *map(ord, m))
+    assert 8 + 4 * cnt + len(out) <= size
+    d[o + 8:o + size] = struct.pack("<%dI" % cnt, *(new[x] for x in ofs)) + out.ljust(size - 8 - 4 * cnt, b"\0")
 
 
 def smd(d, base, size):
@@ -752,6 +802,7 @@ def smd(d, base, size):
             if bo and to and bo < size - bt and to < size - tt:
                 snap = snap or bytes(d[base:base + size])
                 gemodel.WORKS.setdefault(base + bt + bo, (snap, tt + to))
+    places = []                                  # (model, position, angles, scale) of every work
     bscale = {}                                  # model -> the largest scale it is placed with (GE sidecar splitting)
     for k in range(n):
         e = w + 0x48 * k
@@ -759,6 +810,9 @@ def smd(d, base, size):
         sc = max(abs(v) for v in struct.unpack_from(E + "3f", d, e + 0x18))
         if bid != 0xFF and sc == sc and sc < 1e4:
             bscale[bid] = max(bscale.get(bid, 0), sc)
+            if wno != 0xFF:
+                v = struct.unpack_from(E + "9f", d, e)
+                places.append((bid, v[:3], v[3:6], v[6:]))
         fl = be32(d, e + 0x44)
         if wno != 0xFF and not fl & 0x10:
             if bid != 0xFF:
@@ -787,6 +841,8 @@ def smd(d, base, size):
                 if o and i in bscale:
                     k = (id(d), base + tbl + o)
                     gemodel.SCALE[k] = max(gemodel.SCALE.get(k, 0), bscale[i])
+            if CUR_PATH.startswith("st"):
+                gemodel.layers(d, [(base + tbl + offs[b], *p) for b, *p in places if b < len(offs) and offs[b]])
         for o in sorted(set(offs)):
             if conv and o and once(d, base + tbl + o):
                 nxt = min([x for x in offs if x > o] + [size - tbl])
@@ -813,6 +869,9 @@ def model_bin(d, base, size):
     nparts, ndl, pparts, flags = d[base + 0x19], be16(d, base + 0x1A), be32(d, base + 0x1C), be32(d, base + 0x20)
     wext, shape, vtx, nrm = be16(d, base + 0x2A), be32(d, base + 0x2C), be32(d, base + 0x30), be32(d, base + 0x34)
     nvtx, nnrm = be16(d, base + 0x38), be16(d, base + 0x3A)
+    if CUR_PATH.startswith("st") and (id(d), base) not in gemodel.LAYERED:
+        # doors and other objects (ETM) lie outside the room's scenery table: r118's emblem fought with its door (2026-12-25)
+        gemodel.layers(d, [(base, (0.0,) * 3, (0.0,) * 3, (1.0,) * 3)])
     blend = flip = 0
     if ver == MODEL_V_NEW:
         blend, flip = be32(d, base + 0x40), be32(d, base + 0x44)
@@ -1634,7 +1693,7 @@ def convert_path(disc, path, out):
     for pat, fn in CONVERTERS:
         if not fnmatch.fnmatch(path, pat):
             continue
-        DONE.clear(); KEY7.clear(); gemodel.begin_file(); gemodel.SCALE.clear(); SKIPPED.clear()
+        DONE.clear(); KEY7.clear(); gemodel.begin_file(); gemodel.SCALE.clear(); gemodel.LAYERED.clear(); SKIPPED.clear()
         CUTS.clear(); FIELDS.clear(); RAWTAG.clear(); STRIPPED.clear()
         CUR_FILE[0] = path; gemodel.FILE = path
         try:

@@ -450,6 +450,7 @@ def t4_mips(pal, t4, w, h, nmax=4):
     each texel the nearest palette colour. Levels stop where the swizzle no longer fits (w < 32, h < 8): the GE's swizzle
     flag holds for every level. Without them plank walls minified to moire and block noise at 480 x 272 (r103, 2026-11-20)."""
     import numpy as np
+    from quant import dither
     pal = np.array(pal, dtype=np.int64)
     b = np.frombuffer(bytes(t4), np.uint8)[:w * h // 2].reshape(h // 8, w // 32, 8, 16).transpose(0, 2, 1, 3).reshape(h, w // 2)   # unswizzled
     img = pal[np.stack([b & 15, b >> 4], -1).reshape(h, w)]
@@ -457,7 +458,10 @@ def t4_mips(pal, t4, w, h, nmax=4):
     while n < nmax and w // 2 >= 32 and h // 2 >= 8:
         w, h = w // 2, h // 2
         img = (img.reshape(h, 2, w, 2, 4).sum((1, 3)) + 2) >> 2
-        idx = ((img[:, :, None] - pal) ** 2).sum(-1).argmin(-1).astype(np.uint8)   # the first of the nearest
+        idx = ((img[:, :, None] - pal) ** 2).sum(-1).argmin(-1)   # the first of the nearest
+        if (pal[:, 3] % 255 == 0).all():                          # not for soft alpha
+            idx = np.array(dither(img.reshape(-1, 4).tolist(), pal.tolist(), idx.reshape(-1).tolist(), w)).reshape(h, w)
+        idx = idx.astype(np.uint8)
         out += _swizzle((idx[:, 0::2] | idx[:, 1::2] << 4).tobytes(), w // 2, h)
         n += 1
     return n, bytes(out)

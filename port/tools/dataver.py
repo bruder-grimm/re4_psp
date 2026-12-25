@@ -27,6 +27,14 @@ CHANGES = [
     ("*", "*", "release of 2026-12-22, 21:08"),
     ("conv", "ss/item/*,ss/cmn/itm*", "models of the items to examine"),
     ("conv", "st3/r333.das", "course of the jet-ski ride"),
+    ("conv", "st?/*", "far geometry no longer crosses the surface behind it; mip levels for the island rooms"),
+    ("conv", "em/em[456]6.*,em/em[456]c.*,em/em[456]d.*,em/em[456]f.*,em/em[567]0.*,em/pl0[bc].*,em/pl15.*,em/wep03.*,em/wep18.*,em/wep2[0145].*,"
+             "em/wep3[12].*,em/wep46.*", "the code module of the files that share one"),
+    ("conv", "etc/memcard.das", "save and load messages say PSP and Memory Stick"),
+    ("conv", "em/*", "soft edges of effect and scope pictures, hair without holes in the enemy, player and weapon files"),
+    ("conv", "st?/*", "room textures at the PS2's size (256); halved ones keep their grain instead of flat patches; hair without holes in the room files"),
+    ("conv", "st?/*", "thin layers of scenery and doors lie at least 12 mm in front of the surface behind them"),
+    ("conv", "st?/*,em/*", "the corners that cut big triangles cover the crack to the neighbour part (dots along seams, r308's ceiling)"),
 ]
 LIST = ".converted"                              # OUT/.converted: "version path" for every file conv.py finished, last line wins
 
@@ -126,7 +134,7 @@ def diff(old, new):
 def self_check():
     import tempfile
     with tempfile.TemporaryDirectory() as d:
-        paths = ["st1/r100.das", "st3/r333.das", "ss/item/idm00.bin"]
+        paths = ["none/unchanged.das", "st3/r333.das", "ss/item/idm00.bin"]
         assert outdated(d, paths) == paths                       # nothing yet: everything
         record(d, paths[:1])
         assert outdated(d, paths) == paths[1:]                   # stopped in the middle: the rest

@@ -64,6 +64,29 @@ def strips(idx):
     return out, single
 
 
+def strips_in_order(idx):
+    """as strips(), but the triangles are drawn in list order (all in strips, no singles)"""
+    out = []
+    for t in range(0, len(idx) - 2, 3):
+        tr = tuple(idx[t:t + 3])
+        if len(set(tr)) < 3:
+            continue
+        turns = (tr, tr[1:] + tr[:1], tr[2:] + tr[:2])
+        if out:
+            st = out[-1]
+            for q in ((st, st[1:] + st[:1], st[2:] + st[:2]) if len(st) == 3 else (st,)):   # a lone triangle may still turn
+                e = (q[-1], q[-2]) if len(q) & 1 else (q[-2], q[-1])
+                hit = next((x[2] for x in turns if x[:2] == e), None)
+                if hit is not None:
+                    out[-1] = q + [hit]
+                    break
+            else:
+                out.append(list(tr))
+        else:
+            out.append(list(tr))
+    return out, []
+
+
 def triangles(sts, single):
     """the triangles drawn, smallest index first (the check)"""
     rot = lambda t: min(t, t[1:] + t[:1], t[2:] + t[:2])
@@ -145,7 +168,7 @@ def skinned(b, stat):
         return None
     nf, nlod, un, pad = struct.unpack_from("<4I", b, o)
     nb = nf + nlod
-    if not nb or nb > 4096 or un != 1 or pad or o + 16 + 40 * nb > len(b):
+    if not nb or nb > 4096 or un != 1 or pad not in (0, 2) or o + 16 + 40 * nb > len(b):
         return None
     recs, blobs, off = [], [], o + al16(16 + 40 * nb)
     for i in range(nb):
@@ -157,7 +180,7 @@ def skinned(b, stat):
         ids, idx = {}, []                        # equal vertices are one corner
         for v in range(nvert):
             idx.append(ids.setdefault((b[vo + v * st:vo + v * st + st], pi[v]), len(ids)))
-        s, one = strips(idx)
+        s, one = (strips_in_order if pad == 2 else strips)(idx)   # 2: half-transparent layers (hair): another order left holes (2026-12-24)
         lost = [v for t in range(0, nidx, 3) if len(set(idx[t:t + 3])) == 3 for v in idx[t:t + 3]]
         assert triangles(s, one) == triangles([], lost), "skin strip check"
         order, keys = [v for x in s for v in x] + one, list(ids)
@@ -209,4 +232,8 @@ def report(stats):
 if __name__ == "__main__":                      # the check: a 2 x 1 quad strip and a lone triangle
     s, one = strips([0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5, 6, 7, 8])
     assert len(s) == 1 and len(s[0]) == 6 and len(one) == 3 and triangles(s, one) == [(0, 1, 2), (1, 3, 2), (2, 3, 4), (3, 5, 4), (6, 7, 8)], (s, one)
+    q = [6, 7, 8, 0, 1, 2, 2, 1, 3, 2, 3, 4, 9, 8, 7]
+    s, one = strips_in_order(q)
+    assert not one and [len(x) for x in s] == [3, 5, 3] and triangles(s, one) == triangles([], q), s
+    assert [min(x) for x in s] == [6, 0, 7], s
     print("strips: ok")

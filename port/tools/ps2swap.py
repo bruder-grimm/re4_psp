@@ -553,7 +553,7 @@ def gc_tpl(d, gc=None, masks=frozenset(), texs=None, soft_t4=False, cap=None, tr
     laser were not drawn (2026-12-05, cause not found)"""
     sys.path.insert(0, HERE)
     import texconv
-    from quant import quantize
+    from quant import dither, quantize
     texs = ps2_textures(d, transpose=transpose) if texs is None else texs
     n = len(texs)
     gcn = struct.unpack_from(">I", gc, 4)[0] if gc else 0
@@ -572,6 +572,7 @@ def gc_tpl(d, gc=None, masks=frozenset(), texs=None, soft_t4=False, cap=None, tr
     struct.pack_into(">III", hdr, 0, 0x0020AF30, n, 12)
     for i, (w, h, img, pal, idx) in enumerate(texs):
         ws = wt = 1
+        halved = False
         if i < gcn:
             th = struct.unpack_from(">I", gc, struct.unpack_from(">I", gc, 8)[0] + 8 * i)[0]
             ws, wt = struct.unpack_from(">II", gc, th + 0x10)
@@ -582,6 +583,7 @@ def gc_tpl(d, gc=None, masks=frozenset(), texs=None, soft_t4=False, cap=None, tr
             while nw > cap or nh > cap:
                 nw, nh = max(1, nw // 2), max(1, nh // 2)
             img, w, h, pal, idx = texconv._resize_rgba(img, w, h, nw, nh), nw, nh, None, None
+            halved = True
         fmt = 14
         soft = sum(1 for q in img if 16 < q[3] < 240) > SOFT_SHARE * w * h
         t4shape = not (w & (w - 1) or h & (h - 1) or w < 32 or h < 8)
@@ -590,8 +592,12 @@ def gc_tpl(d, gc=None, masks=frozenset(), texs=None, soft_t4=False, cap=None, tr
         if i in masks and i > 0 and texs[i - 1][:2] == texs[i][:2] and w % 8 == 0 and h % 4 == 0 and gcmask(i) and \
                 sum(max(q[:3]) - min(q[:3]) for q in img) < 0.5 * len(img):
             # an alpha_tex mask: GX I8 after its colour, so conv.tpl pairs them into one DXT3 (Leon's hair cards, 2026-11-20)
-            # the mask is its RGB: pl00 hair has the soft strand gradient in RGB, only a hard cut-out in alpha (2026-11-20)
-            lum = [(q[0] * 77 + q[1] * 150 + q[2] * 29) >> 8 for q in img]
+            # 2026-12-24: a real mask also carries the alpha the PS2 draws with (the same as its colour picture's). Its strands reach further
+            # than the RGB, which left a hole in Leon's nape. Solid alpha: no such mask, or a cloth picture under another model's mask number (em10)
+            own = [q[3] for q in img]
+            cut = min(own) > 200
+            lum = [(q[0] * 77 + q[1] * 150 + q[2] * 29) >> 8 for q in img] if cut else own
+            STATS["pair_alpha"] = STATS.get("pair_alpha", 0) + (not cut)
             blob = bytes(lum[(by + y) * w + bx + x] for by in range(0, h, 4) for bx in range(0, w, 8) for y in range(4) for x in range(8))
             fmt = 1
         elif i + 1 in masks and i + 1 < n and texs[i + 1][:2] == texs[i][:2] and gcmask(i + 1):
@@ -611,7 +617,13 @@ def gc_tpl(d, gc=None, masks=frozenset(), texs=None, soft_t4=False, cap=None, tr
             T8[blob] = (p8.tobytes(), bytes(texconv._swizzle(i8.tobytes(), w, h)))
         elif t4shape:
             if pal is None:
-                pal, idx = (quantize_rgba if soft else quantize)([list(p) for p in img], 16)
+                if halved and not soft:
+                    # 2026-12-23: 16 colours by relative brightness (square root), what the lights multiply, and the grain kept
+                    pal, idx = quantize([[round((c * 255) ** 0.5) for c in p[:3]] + [p[3]] for p in img], 16)
+                    pal = [[round(c * c / 255) for c in p[:3]] + [p[3]] for p in pal]
+                    idx = dither(img, pal, idx, w)
+                else:
+                    pal, idx = (quantize_rgba if soft else quantize)([list(p) for p in img], 16)
             lin = bytes(idx[k] | idx[k + 1] << 4 for k in range(0, w * h, 2))
             t4blob = bytes(texconv._swizzle(lin, w // 2, h))
             # Keep the container valid GX CMPR even if the optional T4 registry

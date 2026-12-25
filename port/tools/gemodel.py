@@ -52,6 +52,7 @@ NOSPLIT_GROW = float(__import__("os").environ.get("GEMODEL_NOSPLIT_GROW", "2")) 
 # 2026-12-16 (untested, off by default): a part that stays whole (nosplit) is split again with this coarser edge limit
 # (world units, e.g. 6000) instead of not at all. 0 = off, same output as before.
 NOSPLIT_SPLIT = float(__import__("os").environ.get("GEMODEL_NOSPLIT_SPLIT", "0"))
+SEAL_MM = float(__import__("os").environ.get("GEMODEL_SEAL", "3"))   # _seal; 0.25 pixel at 5 m
 SPLIT = float(__import__("os").environ.get("GEMODEL_SPLIT", "1800"))   # world units (~mm): the longest edge kept. 2026-11-07: 2500 (was off): the GE drops a triangle with a vertex outside its 4096-pixel window; on r101's path that left hill / ground holes (gxdbg 400000 1 pop detector; README 2026-11-07)
 SCALE = {}              # (id(data), model offset) -> the scale the room places it with (conv.py smd)
 
@@ -96,6 +97,11 @@ COMP_KEEP = 24          # connected pieces of up to this many triangles are neve
 FIXED = set()           # positions (model coordinates) used by two or more parts of the model being converted: _decimate keeps
                         # them, so neighbouring parts still meet (sliding them along open edges cracked r100 / r101 ground, 2026-11-13)
 _env = __import__("os").environ
+LAYERED = {}            # (id(data), model offset) -> {position: gap to the next surface of the room, in the model's units} (layers())
+LAYER = {}              # that of the model being converted: _decimate keeps the positions whose gap is smaller than two surfaces may move
+LAYER_MM = 400.0        # gaps looked for: a far2 list may move a surface by 170 mm (LOD_ERR_PX at LOD2_DIST). The wall came through the dirt glued
+                        # onto it (r106, 2026-12-23)
+
 
 
 def zone(path):
@@ -360,10 +366,17 @@ def _decim_lib():
         L.split_free.argtypes = [p]
         L.pieces.restype = None
         L.pieces.argtypes = [p, ctypes.c_int, p, ctypes.c_int, ctypes.c_int, p]
+        L.layers.restype = ctypes.c_int
+        L.layers.argtypes = [ctypes.c_int, p, ctypes.c_double, p, p]
         L.surf_ok.restype = ctypes.c_int
         L.surf_ok.argtypes = [p, ctypes.c_int, p, ctypes.c_int, p, ctypes.c_double, ctypes.c_double]
         _DECIM[0] = L
     return _DECIM[0]
+
+
+def _fixed(q, hmax):
+    """position q must stay in a list whose surfaces may move by hmax"""
+    return q in FIXED or hmax is not None and LAYER.get(q, 1e9) < 2 * hmax
 
 
 def _decimate_c(idx, pos, pid, bone, target, comp, hmax, uv, uvtol):
@@ -376,7 +389,7 @@ def _decimate_c(idx, pos, pid, bone, target, comp, hmax, uv, uvtol):
     PI = np.ascontiguousarray(pid, dtype=np.int32)
     B = np.ascontiguousarray(bone, dtype=np.int32)
     U = np.ascontiguousarray(uv, dtype=np.float64).reshape(-1) if uv is not None else None
-    Fx = np.ascontiguousarray([pos[v] in FIXED for v in range(len(pos))], dtype=np.uint8)
+    Fx = np.ascontiguousarray([_fixed(q, hmax) for q in pos], dtype=np.uint8)
     out = np.empty(nt * 3, dtype=np.int32)
     _decim_lib().decimate(nt, I.ctypes.data, len(pos), Pn.ctypes.data, PI.ctypes.data, int(PI.max()) + 1 if len(PI) else 0,
                           B.ctypes.data, U.ctypes.data if U is not None else None, float(uvtol), Fx.ctypes.data, int(target),
@@ -548,7 +561,7 @@ def _decimate_py(idx, tris, otris, pos, pid, bone, target, loose, tol, free, sym
     for a, b, c in tris:
         for e in ((pid[a], pid[b]), (pid[b], pid[c]), (pid[c], pid[a])):
             k = (min(e), max(e)); ecount[k] = ecount.get(k, 0) + 1
-    locked, bn = {pid[v] for v in vt if pos[v] in FIXED}, {}   # bn: position -> its neighbours along an open edge; FIXED: shared with another part
+    locked, bn = {pid[v] for v in vt if _fixed(pos[v], hmax)}, {}   # bn: position -> its neighbours along an open edge; FIXED: shared with another part
     for (a, b), n in ecount.items():
         if n == 1:
             bn.setdefault(a, set()).add(b); bn.setdefault(b, set()).add(a)
@@ -758,6 +771,40 @@ def _split(idx, verts, limit):
     return out
 
 
+def _seal(idx, verts, nv0, by):
+    """The split's new corners on a part's outer edge move `by` raw units outwards. The neighbour part may be whole, or split otherwise: the
+    corner, rounded to the grid, lay a hair beside its edge, and the background showed through as single flickering pixels (r308's ceiling,
+    2026-12-25; the PS2 splits nothing)"""
+    if len(verts) == nv0:
+        return
+    import math
+    edges = {}
+    for t in range(0, len(idx), 3):
+        for a in range(3):
+            i, j = idx[t + a], idx[t + (a + 1) % 3]
+            p, q = tuple(verts[i][:3]), tuple(verts[j][:3])
+            edges.setdefault((p, q) if p < q else (q, p), []).append((i, j, idx[t + (a + 2) % 3]))
+    out = {}                                     # place -> outward direction, summed over its outer edges
+    fresh = {tuple(w[:3]) for w in verts[nv0:]} - {tuple(w[:3]) for w in verts[:nv0]}
+    for (p, q), us in edges.items():
+        if len(us) != 1 or p == q or not (p in fresh or q in fresh):
+            continue
+        e, o = [q[k] - p[k] for k in range(3)], [verts[us[0][2]][k] - p[k] for k in range(3)]
+        f = sum(e[k] * o[k] for k in range(3)) / sum(c * c for c in e)
+        d = [f * e[k] - o[k] for k in range(3)]
+        n = math.sqrt(sum(c * c for c in d))
+        if n > 0:
+            for v in (p, q):
+                if v in fresh:
+                    out[v] = [x + y / n for x, y in zip(out.get(v, (0, 0, 0)), d)]
+    for w in verts[nv0:]:
+        d = out.get(tuple(w[:3]))
+        n = d and math.sqrt(sum(c * c for c in d))
+        if n:
+            w[:3] = [min(32767, max(-32768, round(x + c / n * by))) for x, c in zip(w[:3], d)]
+            STATS["sealed"] = STATS.get("sealed", 0) + 1
+
+
 def _n8(nrm, i, s8):
     """normal i of the model's array, as s8 scaled to length 127 (the GE divides by |N| itself)"""
     if (i + 1) * (4 if s8 else 8) > len(nrm):
@@ -825,7 +872,7 @@ def _skin_batches(idx, pal, nvtx, mode=SKIN_BATCH_MODE):
     return out
 
 
-def _skin_section(idx, lod, pal, verts, triples, nrm, base_off):
+def _skin_section(idx, lod, pal, verts, triples, nrm, base_off, layered=False):
     """the skin section of an entry (see the module doc): header + records + the per-batch data. base_off: the entry offset
     the section starts at (record offsets are from the entry start). Returns bytes."""
     lists = [_skin_batches(idx, pal, len(verts))] + ([_skin_batches(lod, pal, len(verts))] if lod else [])
@@ -874,11 +921,11 @@ def _skin_section(idx, lod, pal, verts, triples, nrm, base_off):
             recs.append(struct.pack("<6I8H", nw, len(order), nidx, off, off + len(_pad(bytes(vb))), off + len(_pad(bytes(vb))) + len(_pad(ib)), *ms))
             blobs += [_pad(bytes(vb)), _pad(ib), _pad(pb_)]
             off += len(blobs[-3]) + len(blobs[-2]) + len(blobs[-1])
-    head = struct.pack("<IIII", nb_full, nb_lod, 1 if UNINDEX_SKIN else 0, 0) + b"".join(recs)
+    head = struct.pack("<IIII", nb_full, nb_lod, 1 if UNINDEX_SKIN else 0, 2 if layered else 0) + b"".join(recs)   # word 3 = 2: strips.py keeps the draw order
     return head + bytes(hdr_size - len(head)) + b"".join(blobs)
 
 
-def build(dl, col, frac, vtx, tex, clr, tex_s16, limit, nrm=b"", nrm_s8=False, enemy=False, skin=0, keep=1.0, rigid=None):
+def build(dl, col, frac, vtx, tex, clr, tex_s16, limit, nrm=b"", nrm_s8=False, enemy=False, skin=0, keep=1.0, rigid=None, layered=False):
     """one display list (big-endian GX stream) -> entry bytes, or None when it is not a plain indexed list"""
     stride = 8 if col else 6                     # position, normal, [colour], texcoord: u16 indices
     p, end = 0, len(dl)
@@ -988,6 +1035,8 @@ def build(dl, col, frac, vtx, tex, clr, tex_s16, limit, nrm=b"", nrm_s8=False, e
         del verts[nv:]
         sidx = _split(idx, verts, limit * NOSPLIT_SPLIT / SPLIT)
         nosplit = len(verts) - nv > NOSPLIT_GROW * nv
+    if not nosplit and not skin:
+        _seal(sidx, verts, nv, max(1.0, SEAL_MM * unit))
     lod_flat = 0
     if not lod and not nosplit and len(sidx) > len(idx) * 5 // 4:
         lod, lod_flat = idx, 8   # header flag 0x08: the far list is the unsplit list (same shape; gx.c uses it from 8 m). no far list: the unsplit list (the split only matters close by; the split grew r101's parts up to 5x)
@@ -1031,7 +1080,7 @@ def build(dl, col, frac, vtx, tex, clr, tex_s16, limit, nrm=b"", nrm_s8=False, e
         STATS["strip_idx"] += len(st); STATS["list_idx"] += len(idx)
     if skin_ok:
         pal = [struct.unpack_from("<h", vtx, t[0] * 8 + 6)[0] for t in triples]
-        out += _skin_section(idx, lod, pal, verts, triples, nrm, len(out))
+        out += _skin_section(idx, lod, pal, verts, triples, nrm, len(out), layered)
         STATS["skin_lists"] += 1
     if rigid is None:
         rigid = not bool(skin)
@@ -1085,6 +1134,114 @@ def _hair_plan(d, base, size, pparts, ndl, col, shift, vtx, tex, clr, s16, limit
     return plan
 
 
+LIFT_MM = float(os.environ.get("LIFT_MM", "12"))   # a layer glued on a surface comes at least this far off it: the PSP's 16-bit depth
+                        # steps by 1.0 mm at 5 m and 6 mm at 12 m, r118's emblem lies 1.1 mm off its door and flickered (2026-12-25). 0: off
+
+
+def _layer_place(r, base, pos, ang, sc, tris, owner, turns):
+    import math
+    import numpy as np
+    V, I, unit = r
+    (sx, sy, sz), (cx, cy, cz) = [math.sin(a) for a in ang], [math.cos(a) for a in ang]
+    R = np.array([[cz * cy, cz * sx * sy - sz * cx, cz * cx * sy + sz * sx], [sz * cy, sz * sx * sy + cz * cx, sz * cx * sy - cz * sx],
+                  [-sy, cy * sx, cy * cx]]) * np.array(sc)      # math_sub.cpp rotMatrixReference
+    tris.append((V[I] * unit @ R.T + np.array(pos)).reshape(-1, 9))
+    owner += [(base, i, len(turns)) for i in range(len(I))]
+    turns.append(R)
+
+
+def _layer_lift(raw, still, T, front, owner, turns):
+    """layers closer than LIFT_MM to the surface behind them move out along their normal; every vertex at one place of a model moves alike"""
+    import numpy as np
+    move = {}
+    for k in np.nonzero((front > 1e-3) & (front < LIFT_MM * 0.9))[0]:
+        base, i, t = owner[k]
+        if base in still or abs(np.linalg.det(turns[t])) < 1e-9:
+            continue
+        a, b, c = T[k].reshape(3, 3)
+        n = np.cross(b - a, c - a)
+        V, I, unit = raw[base]
+        v = np.linalg.inv(turns[t]) @ (n / np.linalg.norm(n) * (LIFT_MM - front[k])) / unit
+        own = move.setdefault(base, {})
+        for j in I[i]:
+            q = tuple(int(x) for x in V[j])
+            if q not in own or v @ v > own[q] @ own[q]:
+                own[q] = v
+    for base, own in move.items():
+        V = raw[base][0]
+        for j in range(len(V)):
+            v = own.get(tuple(int(x) for x in V[j]))
+            if v is not None:
+                V[j] = np.clip(np.rint(V[j] + v), -32768, 32767)
+                STATS["lifted"] = STATS.get("lifted", 0) + 1
+    return bool(move)
+
+
+def layers(d, places):
+    """before a room's models are converted (big-endian data). places: [(model offset, position, angles, scale)] of its works.
+    -> LAYERED: these positions stay where a list could move further than the gap, so a reduced surface cannot cross the one it lies on"""
+    import numpy as np
+    raw, still = {}, set()
+    for base, pos, ang, sc in places:
+        if base not in raw:
+            rd = lambda o: struct.unpack_from(">I", d, base + o)[0]
+            ndl, p, flags, vtxo, nvtx = struct.unpack_from(">H", d, base + 0x1A)[0], rd(0x1C), rd(0x20), rd(0x30), struct.unpack_from(">H", d, base + 0x38)[0]
+            raw[base] = None
+            if not p or not vtxo or not nvtx:
+                continue
+            V = np.frombuffer(bytes(d[base + vtxo:base + vtxo + nvtx * 8]), ">i2").reshape(-1, 4)[:, :3].astype(np.int32)
+            stride, idx = 8 if flags & 0x80000000 and rd(0x0C) else 6, []
+            for _ in range(ndl):
+                n = struct.unpack_from(">I", d, base + p + 0x18)[0]
+                q, end = base + p + 0x20, base + p + 0x20 + n
+                while q + 3 <= end:
+                    op, cnt = d[q] & 0xF8, d[q + 1] << 8 | d[q + 2]
+                    if op not in (0x80, 0x90, 0x98, 0xA0) or q + 3 + cnt * stride > end:
+                        q += 1
+                        continue
+                    v = [d[q + 3 + stride * i] << 8 | d[q + 4 + stride * i] for i in range(cnt)]
+                    idx += ([v[i:i + 3] for i in range(0, cnt - 2, 3)] if op == 0x90
+                            else [[v[i + (i & 1)], v[i + 1 - (i & 1)], v[i + 2]] for i in range(cnt - 2)] if op == 0x98
+                            else [[v[0], v[i], v[i + 1]] for i in range(1, cnt - 1)] if op == 0xA0
+                            else [t for i in range(0, cnt - 3, 4) for t in (v[i:i + 3], [v[i], v[i + 2], v[i + 3]])])
+                    q += 3 + cnt * stride
+                p += 0x20 + ((n + 31) & ~31)
+            idx = [t for t in idx if max(t) < nvtx]
+            raw[base] = (V.copy(), np.array(idx), 1.0 / (1 << d[base + 0x28])) if idx else None
+            if rd(0x2C) or d[base + 0x18] > 1 or struct.unpack_from(">H", d, base + 0x2A)[0] > 0xFF:   # shapes, bones: as they are
+                still.add(base)
+            swap = lambda b: b"".join(b[i + 1:i + 2] + b[i:i + 1] for i in range(0, len(b), 2))
+            k2 = fnv(swap(bytes(d[base + rd(0x10):base + rd(0x10) + 4])), fnv(swap(bytes(d[base + vtxo:base + vtxo + 8 * min(4, nvtx)]))))
+            if any(os.path.isfile(os.path.join(BB_DIR, f % k2)) for f in ("%08x.bin", "crown_%08x.bin")):   # baked pictures go by this key (model())
+                still.add(base)
+    for turn in range(4):                        # a layer on a lifted layer needs another turn; the last one only measures
+        tris, owner, turns = [], [], []
+        for base, pos, ang, sc in places:
+            if raw[base]:
+                _layer_place(raw[base], base, pos, ang, sc, tris, owner, turns)
+        if not tris:
+            return
+        T = np.ascontiguousarray(np.concatenate(tris), dtype=np.float64)
+        gap, front = np.zeros(len(T)), np.zeros(len(T))
+        if not _decim_lib().layers(len(T), T.ctypes.data, LAYER_MM, gap.ctypes.data, front.ctypes.data):
+            raise MemoryError("layers")
+        if turn == 3 or not _layer_lift(raw, still, T, front, owner, turns):
+            break
+    for base, r in raw.items():
+        if r and base not in still:
+            vtxo = struct.unpack_from(">I", d, base + 0x30)[0]
+            a = np.frombuffer(bytes(d[base + vtxo:base + vtxo + 8 * len(r[0])]), ">i2").reshape(-1, 4).copy()
+            a[:, :3] = r[0]
+            d[base + vtxo:base + vtxo + 8 * len(r[0])] = a.tobytes()
+    for k in np.nonzero(gap < LAYER_MM)[0]:
+        base, i, _ = owner[k]
+        V, I, unit = raw[base]
+        own, g = LAYERED.setdefault((id(d), base), {}), gap[k] / (unit * SCALE.get((id(d), base), 1.0))
+        for v in I[i]:
+            c = tuple(int(x) for x in V[v])
+            own[c] = min(own.get(c, g), g)
+
+
 def model(d, base, size):
     """a converted (little-endian) model .bin at d[base:base+size]: every part's display list -> ENTRIES"""
     rd = lambda o: struct.unpack_from("<I", d, base + o)[0]
@@ -1115,6 +1272,8 @@ def model(d, base, size):
     hero = FILE.startswith("em/pl") and skinned and not rd(0x2C)
     scenery = FILE.startswith("st") and not skinned
     keep = 1.0
+    LAYER.clear()
+    LAYER.update(LAYERED.get((id(d), base), {}))
     if hero or enemy or scenery:                 # the budget: count this model's triangles first
         p, small, big = pparts, 0, 0
         FIXED.clear()
@@ -1167,7 +1326,8 @@ def model(d, base, size):
             continue
         if len(dl) == n and n >= 8:
             e = build(dl, col, shift, vtx, tex, clr, bool(flags & 0x80000000), limit, nrm, nrm_s8,
-                      enemy, palcount if ge_skin else 0, hair.get(pn, keep) if hair else keep, rigid=not skinned)
+                      enemy, palcount if ge_skin else 0, hair.get(pn, keep) if hair else keep, rigid=not skinned,
+                      layered=bool(d[base + p + 0x0B] & 4))      # colour + mask: half-transparent layers (hair)
             if e is None:
                 STATS["skipped"] += 1
                 nbuilt = -1000000
@@ -1381,8 +1541,6 @@ def _bake_model(m):
                         if t[2] * 4 + 4 <= len(tex) else [0.0, 0.0] for t in triples])
         OC = np.array([list(clr[t[1] * 4:t[1] * 4 + 3]) if clr and t[1] * 4 + 4 <= len(clr) else [255, 255, 255] for t in triples], float)
         side = bake.atlas_side(P, T, BAKE_TEXEL * sh, BAKE_MAX)
-        if __import__("os").environ.get("GEMODEL_BAKE_LOG2"):   # TEMP
-            import sys; print("bake src: model %x clr %d OC mean %s img %s clr0 %s tpl %s %s src %s" % (m["base"], len(clr or b""), OC.mean(0).round(0).tolist(), None if img is None else (img.shape, img[..., :3].mean().round(1)), clr[:16].hex() if clr else "-", len(tpl) if tpl else None, tpl[:24].hex() if tpl else "-", bool(src)), file=sys.stderr)
         while True:                              # many small charts: a bigger texture rather than the old path
             try:
                 bpos, buv, bidx, atlas = bake.bake(P, T, [(OP, OUV, OC, np.array(idx, int).reshape(-1, 3), img)], side)
@@ -1396,9 +1554,6 @@ def _bake_model(m):
         w2 = {}
         pid2 = [w2.setdefault(q, len(w2)) for q in vpos]
         far_idx = _decimate(list(bidx), vpos, pid2, [0] * len(vpos), 0, tol=(far if not leafy else BAKE_FOLIAGE * 2) * sh, sym=True)
-        if __import__("os").environ.get("GEMODEL_BAKE_LOG") and len(bidx) // 3 > 500:   # TEMP
-            import sys; print("bake big far: model %x dl %x tris %d near %d far %d leafy %s cards %s alpha %s" % (m["base"], fnv(dl), len(idx) // 3, len(bidx) // 3, len(far_idx or []) // 3, leafy, _cards(pid, idx),
-                  None if img is None else round(float((img[..., 3] < 128).mean()), 2) if img.shape[2] == 4 else "rgb"), file=sys.stderr)
         if leafy and far_idx:
             far_idx = _thin_cards(far_idx, pid2, vpos, BAKE_LEAF_FAR)
         tb = bake.dxt1(atlas)
@@ -1428,6 +1583,8 @@ def _entry_baked(vpos, uv, idx, lod, frac, limit, side, tex):
         del verts[nv:]
         sidx = _split(idx, verts, limit * NOSPLIT_SPLIT / SPLIT)
         nosplit = len(verts) - nv > NOSPLIT_GROW * nv
+    if not nosplit:
+        _seal(sidx, verts, nv, max(1.0, SEAL_MM * limit / SPLIT))
     if not lod and not nosplit and len(sidx) > ni_in * 5 // 4:
         lod = idx              # no far list: the unsplit list (r101: a 369-triangle house part split to 1421, drawn 7 times)
     if nosplit:
@@ -1435,8 +1592,6 @@ def _entry_baked(vpos, uv, idx, lod, frac, limit, side, tex):
     else:
         idx = sidx
     nv0, nv = nv, len(verts)
-    if __import__("os").environ.get("GEMODEL_BAKE_LOG") and len(idx) // 3 > 900:   # TEMP
-        import sys; print("bake big split: in %d nv %d -> %d tris %d far %d nosplit %s" % (ni_in // 3, nv0, nv, len(idx) // 3, len(lod) // 3, nosplit), file=sys.stderr)
     if nv > 65535:
         raise ValueError("too many vertices")
     pos = [w[:3] for w in verts]
