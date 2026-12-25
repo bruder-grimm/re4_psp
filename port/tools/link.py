@@ -37,6 +37,10 @@ endif
 LIBS = -lpspsascore -lpspdmac -lpspmpeg -lpspatrac3 -lpspaudio -lpspgum -lpspgu -lpsppower -lme-mist -lme-core -lme-core-lib -lme-core-mapper -lpspkubridge -lstdc++ -lz -lm
 EXTRA_TARGETS = EBOOT.PBP
 PSP_EBOOT_TITLE = Resident Evil 4 (PSP port)
+PSP_EBOOT_ICON = $(or $(wildcard ../../port/assets/ICON0.png),NULL)
+PSP_EBOOT_PIC0 = $(or $(wildcard ../../port/assets/PIC0.png),NULL)
+PSP_EBOOT_PIC1 = $(or $(wildcard ../../port/assets/PIC1.png),NULL)
+PSP_EBOOT_SND0 = $(or $(wildcard ../../port/assets/SND0.at3),NULL)
 PSPSDK = $(shell psp-config --pspsdk-path)
 include $(PSPSDK)/lib/build.mak
 # unreferenced functions and data dropped; linkfile_gc.prx = the SDK script with KEEP on the import / export tables
@@ -53,6 +57,10 @@ CFLAGS = -O2 -G0 -Wall -fno-asynchronous-unwind-tables
 LIBS = -lpsppower
 EXTRA_TARGETS = EBOOT.PBP
 PSP_EBOOT_TITLE = Resident Evil 4 (PSP port)
+PSP_EBOOT_ICON = $(or $(wildcard ../../../port/assets/ICON0.png),NULL)
+PSP_EBOOT_PIC0 = $(or $(wildcard ../../../port/assets/PIC0.png),NULL)
+PSP_EBOOT_PIC1 = $(or $(wildcard ../../../port/assets/PIC1.png),NULL)
+PSP_EBOOT_SND0 = $(or $(wildcard ../../../port/assets/SND0.at3),NULL)
 PSPSDK = $(shell psp-config --pspsdk-path)
 include $(PSPSDK)/lib/build.mak
 """
@@ -185,7 +193,7 @@ def main():
     profile_objects = []
     if profiling:
         for obj in ["psp_main.o", "stubs.o", *portglue]:
-            if obj in ("me_task.o", "me_worker.o"):  # The Media Engine must not enter the main CPU's profiler.
+            if obj in ("me.o", "me_task.o", "me_worker.o"):  # The Media Engine must not enter the main CPU's profiler.
                 continue
             source = obj[:-2] + ".c"
             if obj == "fnprof.o" or not patterns or any(fnmatchcase(source, p) for p in patterns):

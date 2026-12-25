@@ -15,3 +15,5 @@ LOD_handover/
 port/devtest/**/*.o
 port/devtest/**/*.elf
 port/devtest/**/*.prx
+# the PSP menu pictures and sound (link.py puts them into the EBOOT): the game's own, everybody adds their own files
+/port/assets/

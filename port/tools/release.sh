@@ -9,6 +9,15 @@ N=re4-psp-$1; R=build/release/$N
 [ ! -e "$R" ] || { echo "$R exists: use another version or delete it"; exit 1; }
 mkdir -p $R/prebuilt/link/stub $R/prebuilt/gen $R/port/tools $R/decomp/tools/motion $R/decomp/src/game
 cp build/link/stub/{EBOOT.PBP,re4.prx} $R/prebuilt/link/stub/
+python3 - $R/prebuilt/link/stub/EBOOT.PBP <<'PY'
+# the pictures and the sound of the PSP's menu (port/assets) are the game's: out of the download
+import struct, sys
+b = open(sys.argv[1], "rb").read()
+o = struct.unpack("<8I", b[8:40])
+sfo = b[o[0]:o[1]]
+at = 40 + len(sfo)
+open(sys.argv[1], "wb").write(b[:8] + struct.pack("<8I", 40, *[at] * 6, at + o[7] - o[6]) + sfo + b[o[6]:])
+PY
 cp build/{edram4,mefw}.prx build/manifest.json $R/prebuilt/
 cp build/gen/rel_table.c $R/prebuilt/gen/                    # module ids for asset_index.py
 cp port/tools/{sndconv,pvsrast,decim}.c port/tools/{ps2build,package}.sh $R/port/tools/

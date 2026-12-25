@@ -35,6 +35,7 @@ SHARED_UNITS = {"em10/em10.cpp"}
 
 COMMON = ["-c", "-O2", "-G0", "-fno-asynchronous-unwind-tables", "-fno-exceptions", "-fno-math-errno", "-ffunction-sections", "-fdata-sections",   # sections: link.py --gc-sections
           # the game has loops that run past their arrays; GCC took that as "never happens" and dropped the exit test
+          "-mno-check-zero-division",   # the GameCube does not trap on x / 0, its code relies on it (r50e crashed, 2026-12-25)
           "-fno-aggressive-loop-optimizations",
            "-nostdinc", "-include", "psp_prelude.h", "-I", "include", "-I", "src", "-I", "include/libc",
           "-DVERSION_G4BE08", "-DBUILD_VERSION=0", "-DNDEBUG=1", "-DRE4_PSP=1", "-w"]
@@ -77,7 +78,7 @@ def compile_one(job):
     if os.environ.get("RE4_FNPROF"):
         fnp = ["-DRE4_FNPROF=1"]
         patterns = [p.strip() for p in os.environ.get("RE4_FNPROF_FILES", "").split(",") if p.strip()]
-        if not patterns or any(fnmatchcase(src, p) for p in patterns):
+        if "-DRE4_ME_POSE=1" not in extra and (not patterns or any(fnmatchcase(src, p) for p in patterns)):   # the ME copy calls nothing outside itself
             fnp.append("-finstrument-functions")
     cmd = [cc] + COMMON + fnp + (C if src.endswith(".c") else CXX) + extra + ["-MMD", "-MF", out[:-2] + ".d", os.path.join("src", src), "-o", out]
     # the command beside the object: a flag change (RE4_MOD_O2 / RE4_MOD_OPT / RE4_FNPROF) rebuilds it even when no file is newer
