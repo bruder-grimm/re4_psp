@@ -36,7 +36,7 @@ void store();
 void render();
 ITEM_EXAMINE_INFO* examInfo(int id, int ext);
 
-f32 cap_dist_min = 8000.0f;
+f32 cap_dist_min = 5000.0f;   // PSP port: the PS2 value (GameCube 8000)
 f32 cap_dist_max = 10000.0f;
 static f32 g_rad_x = 0.0f;
 f32 cap_xrad_max = 0.3926991f;
@@ -530,7 +530,7 @@ void ItemExamine::idSet()
 // the exam light set (CORE_EXAMINE_LIGHT_0..4 by ITEM_EXAMINE_INFO::light) and starts the item's est (owner 0xD1).
 void ItemExamine::init(u16 id, cModel* p_model, u8 scrn_flag)
 {
-    static f32 c0 = -0.5f;
+    static f32 c0 = -0.8f;   // PSP port: the PS2 value (GameCube -0.5)
     ModelDataHead* h;
     cParts* parts;
     cLit* lit;

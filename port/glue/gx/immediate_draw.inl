@@ -277,6 +277,83 @@ static void ge_cap(GeVtx *v, int n, const GeMode *m)
         }
     }
 }
+static u32 sheet_color(u32 a, u32 b, f32 t)
+{
+    u32 r = 0;
+    for (int s = 0; s < 32; s += 8) {
+        s32 x = a >> s & 255, y = b >> s & 255;
+        r |= (u32)(x + (s32)((f32)(y - x) * t)) << s;
+    }
+    return r;
+}
+/* polygon p (n corners) cut by plane a.xyz + a.w >= 0 into o; corners out */
+#define SHEET_VERTS 12 /* 4 corners + 1 for each of the 7 planes at most */
+static int sheet_cut(const GeVtx *p, int n, const f32 a[4], GeVtx *o)
+{
+    int k = 0;
+    for (int i = 0; i < n; i++) {
+        const GeVtx *b = p + i, *c = p + (i + 1) % n;
+        f32 db = a[0] * b->x + a[1] * b->y + a[2] * b->z + a[3], dc = a[0] * c->x + a[1] * c->y + a[2] * c->z + a[3];
+        if (db >= 0.0f) {
+            o[k++] = *b;
+        }
+        if ((db >= 0.0f) != (dc >= 0.0f)) {
+            f32 t = db / (db - dc);
+            GeVtx *v = o + k++;
+            v->u = b->u + (c->u - b->u) * t;
+            v->v = b->v + (c->v - b->v) * t;
+            v->c = b->c == c->c ? b->c : sheet_color(b->c, c->c, t);
+            v->x = b->x + (c->x - b->x) * t;
+            v->y = b->y + (c->y - b->y) * t;
+            v->z = b->z + (c->z - b->z) * t;
+        }
+    }
+    return k;
+}
+#define SHEET_NEAR 50.0f /* in front of every near plane in use */
+/* p (4 corners) cut to the screen's sides (2 % margin) and the near plane, into o; corners out */
+static int screen_cut(GeVtx p[SHEET_VERTS], int n, GeVtx o[SHEET_VERTS])
+{
+    for (int s = 0; s < 4 && n; s++) {
+        int axis = s / 2;
+        f32 sign = s & 1 ? -1.0f : 1.0f, a[4] = {0.0f, 0.0f, sign * proj[axis][2] - 1.02f, 0.0f};
+        a[axis] = sign * proj[axis][axis];
+        n = sheet_cut(p, n, a, o);
+        memcpy(p, o, (u32)n * sizeof *p);
+    }
+    return sheet_cut(p, n, (const f32[4]){0.0f, 0.0f, -1.0f, -SHEET_NEAR}, o);
+}
+/* The GE drops a whole triangle with a corner outside its 4096-pixel window (PPSSPP draws it): a light shaft's quad
+ * beside the camera came and went while walking (r310, 2026-12-25). */
+#define IMM_GUARD 8.0f /* half screens: 8 x 240 pixels of the 2048 */
+static u32 imm_cut_count;
+static int imm_outside(const GeVtx *v)
+{
+    f32 w = -v->z, g = w * IMM_GUARD;
+    return w < SHEET_NEAR || fabsf(proj[0][0] * v->x + proj[0][2] * v->z) > g ||
+           fabsf(proj[1][1] * v->y + proj[1][2] * v->z) > g;
+}
+/* c: n corners (3 or 4) of a polygon that leaves the window: only what the screen shows of it */
+static void imm_draw_cut(const GeVtx *c, int n, int vt)
+{
+    GeVtx p[SHEET_VERTS], o[SHEET_VERTS];
+    memcpy(p, c, (u32)n * sizeof *p);
+    imm_cut_count++;
+    n = screen_cut(p, n, o);
+    if (n < 3 || vpool_used + sizeof o + 64 > VP_CAP) {
+        return;
+    }
+    GeVtx *v = ge_vmem((u32)n * sizeof *v);
+    memcpy(v, o, (u32)n * sizeof *v);
+    sceGuDrawArray(GU_TRIANGLE_FAN, vt, n, 0, v);
+}
+static void imm_draw_quads(const GeVtx *v, int quads, int vt)
+{
+    for (int i = 0; i < quads; i += GE_QMAX) { /* the index table covers GE_QMAX quads */
+        sceGuDrawArray(GU_TRIANGLES, vt | GU_INDEX_16BIT, (quads - i < GE_QMAX ? quads - i : GE_QMAX) * 6,
+                       ge_quad_indices, v + i * 4);
+    }
+}
 static void imm_batch_flush(void)
 {
     if (!imm_batch.n) {
@@ -304,13 +381,33 @@ static void imm_batch_flush(void)
     }
     ge_mark_kind(4);
     const int vt = GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D;
+    static int cut_on = -1;
+    if (cut_on < 0) {
+        cut_on = !glue_switch_present("noquadcut.txt"); /* test: as before 2026-12-25 */
+    }
+    int cut = cut_on && projection_type == 0, done = 0;
     if (imm_batch.prim == GE_QUADS) {
-        for (int i = 0; i < n / 4; i += GE_QMAX) { /* the index table covers GE_QMAX quads */
-            sceGuDrawArray(GU_TRIANGLES, vt | GU_INDEX_16BIT, (n / 4 - i < GE_QMAX ? n / 4 - i : GE_QMAX) * 6,
-                           ge_quad_indices, imm_batch.v + i * 4);
+        for (int i = 0; cut && i + 3 < n; i += 4) { /* in order: blended quads must stay behind each other */
+            const GeVtx *q = imm_batch.v + i;
+            if (imm_outside(q) || imm_outside(q + 1) || imm_outside(q + 2) || imm_outside(q + 3)) {
+                imm_draw_quads(imm_batch.v + done, (i - done) / 4, vt);
+                imm_draw_cut(q, 4, vt);
+                done = i + 4;
+            }
         }
+        imm_draw_quads(imm_batch.v + done, (n - done) / 4, vt);
     } else {
-        sceGuDrawArray(imm_batch.prim, vt, n, 0, imm_batch.v);
+        int out = 0;
+        for (int i = 0; cut && imm_batch.prim == GE_STRIP && i < n && !out; i++) {
+            out = imm_outside(imm_batch.v + i);
+        }
+        if (out) {
+            for (int i = 0; i + 2 < n; i++) {
+                imm_draw_cut(imm_batch.v + i, 3, vt);
+            }
+        } else {
+            sceGuDrawArray(imm_batch.prim, vt, n, 0, imm_batch.v);
+        }
     }
     imm_draws++;
     imm_verts += n;
@@ -426,31 +523,6 @@ void ge_imm_line_strip(const GeMode *m, int n, const GeVtx *p, int width)
         v[i].y += side * oy[k];
     }
 }
-/* polygon p (n corners) cut by plane a.xyz + a.w >= 0 into o; corners out */
-#define SHEET_VERTS 12 /* 4 corners + 1 for each of the 7 planes at most */
-static int sheet_cut(const GeVtx *p, int n, const f32 a[4], GeVtx *o)
-{
-    int k = 0;
-    for (int i = 0; i < n; i++) {
-        const GeVtx *b = p + i, *c = p + (i + 1) % n;
-        f32 db = a[0] * b->x + a[1] * b->y + a[2] * b->z + a[3], dc = a[0] * c->x + a[1] * c->y + a[2] * c->z + a[3];
-        if (db >= 0.0f) {
-            o[k++] = *b;
-        }
-        if ((db >= 0.0f) != (dc >= 0.0f)) {
-            f32 t = db / (db - dc);
-            GeVtx *v = o + k++;
-            v->u = b->u + (c->u - b->u) * t;
-            v->v = b->v + (c->v - b->v) * t;
-            v->c = b->c;
-            v->x = b->x + (c->x - b->x) * t;
-            v->y = b->y + (c->y - b->y) * t;
-            v->z = b->z + (c->z - b->z) * t;
-        }
-    }
-    return k;
-}
-#define SHEET_NEAR 50.0f /* in front of every near plane in use */
 #define SHEET_STEP \
     1.5f /* depth of a step's far end / near end: fog and texture are not perspective-exact across a triangle */
 int ge_imm_sheet(const GeMode *m, const GeVtx *q, const void *tex)
@@ -461,17 +533,9 @@ int ge_imm_sheet(const GeMode *m, const GeVtx *q, const void *tex)
     }
     rep.ws = rep.wt = 1; /* GX_REPEAT */
     GeVtx p[SHEET_VERTS], o[SHEET_VERTS];
-    int n = 4;
     memcpy(p, q, 4 * sizeof *p);
-    for (int s = 0; s < 4 && n; s++) { /* the screen's sides, 2 % margin */
-        int axis = s / 2;
-        f32 sign = s & 1 ? -1.0f : 1.0f, a[4] = {0.0f, 0.0f, sign * proj[axis][2] - 1.02f, 0.0f};
-        a[axis] = sign * proj[axis][axis];
-        n = sheet_cut(p, n, a, o);
-        memcpy(p, o, (u32)n * sizeof *p);
-    }
     f32 near = SHEET_NEAR;
-    n = sheet_cut(p, n, (const f32[4]){0.0f, 0.0f, -1.0f, -near}, o);
+    int n = screen_cut(p, 4, o);
     while (n >= 3) {
         f32 far = near * SHEET_STEP;
         int k = sheet_cut(o, n, (const f32[4]){0.0f, 0.0f, 1.0f, far}, p); /* this step */
@@ -559,14 +623,15 @@ static void imm_report(void)
     }
     if (imm_draws || imm_texture_misses) {
         glue_log("imm: per frame %u draws %u verts, fill 3D %u px 2D %u px, %u over 1/4 screen, %u skipped (EFB "
-                 "copy, sky fill), %u folded into the clear, %u particles capped, EFB copies %u | no GE texture %u "
+                 "copy, sky fill), %u folded into the clear, %u particles capped, %u quads cut, EFB copies %u | no GE texture %u "
                  "(120 frames)\n",
                  imm_draws / 120, imm_verts / 120, imm_fill[0] / 120, imm_fill[1] / 120, imm_fill[2] / 120,
-                 imm_copies_skipped / 120, imm_draws_folded / 120, imm_draws_capped / 120, efb_copies_made,
+                 imm_copies_skipped / 120, imm_draws_folded / 120, imm_draws_capped / 120, imm_cut_count / 120,
+                 efb_copies_made,
                  imm_texture_misses);
     }
     efb_copies_made = 0;
-    imm_draws_folded = imm_draws_capped = 0;
+    imm_draws_folded = imm_draws_capped = imm_cut_count = 0;
     imm_draws = imm_verts = imm_copies_skipped = imm_fill[0] = imm_fill[1] = imm_fill[2] = 0;
 }
 /* GX-shaped draws are gone: every live site emits GE vertices (ge_imm.h). The dead / debug users left

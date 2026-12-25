@@ -518,6 +518,10 @@ void SsShopMain::init(SUB_SCREEN* wk)
     u->be_flag &= ~8;
     u = IdSub.unitPtr(0x57, IDC_SSCRN_CKPT_2);
     u->be_flag &= ~8;
+#ifdef RE4_PSP   // the PS2's plate over the tune-up button: only Separate Ways shows it (sscrn.rel 288E8)
+    u = IdSub.unitPtr(1, IDC_SSCRN_CKPT_2);
+    u->be_flag &= ~8;
+#endif
     shop_pos_save = IdSub.unitPtr(0, IDC_SSCRN_PESETA)->pos0;
     levelItemDisp(wk, 0);
     IdSub.unitPtr(0, IDC_SSCRN_CKPT_3)->be_flag &= ~8;

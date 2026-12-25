@@ -6,6 +6,7 @@
  * the game showed "Save Successful". */
 #include <pspiofilemgr.h>
 #include <pspsysmem.h>
+#include <pspthreadman.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -112,7 +113,7 @@ static int file_read_open(int i, void *to, u32 off, u32 len)
 }
 
 /* save.tmp first, then in place of save.bin: a full stick or a pulled battery leaves the old save. 0 = written */
-static int card_flush(void)
+static int card_write(void)
 {
     if (!rename_tmp()) {
         return IOERROR;
@@ -147,7 +148,7 @@ static int card_flush(void)
         ok = 0;
     }
     if (!ok) { /* the card stays dirty and the changed files in RAM: the next change tries again */
-        glue_log("card: %s: %u bytes NOT SAVED\n", bin, (unsigned)n);
+        glue_log("card: %s: %u bytes NOT SAVED (save.tmp %08x)\n", bin, (unsigned)n, (unsigned)f);
         return IOERROR;
     }
     for (int i = 0; i < NFILES; i++) {
@@ -162,6 +163,18 @@ static int card_flush(void)
     ok = rename_tmp();
     glue_log("card: %s: %u bytes %s\n", bin, (unsigned)n, ok ? "saved" : "NOT RENAMED");
     return ok ? OK : IOERROR;
+}
+
+/* The game saves in three writes in a row. On a PSP the second one failed at its start and the next one worked, but the
+ * game had already shown "save failed": try again before saying so. */
+static int card_flush(void)
+{
+    int r = card_write();
+    for (int i = 0; r != OK && i < 5; i++) {
+        sceKernelDelayThread(200 * 1000);
+        r = card_write();
+    }
+    return r;
 }
 
 /* the directory from one file; 0 = not there or cut short (then nothing is kept) */

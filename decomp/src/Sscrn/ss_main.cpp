@@ -587,9 +587,10 @@ void SsItemExamine::move(SUB_SCREEN* wk)
         _itemExam.trans();
         pos = IdSub.unitPtr(0xFE, IDC_DATA);
         cMes.setLayout(7, LAYOUT_SUBSCRN);
-        cMes.MesSet(exam_id, (int) ((pos->pos0.x + 320.0f) * 0.8f), (int) ((240.0f - pos->pos0.y) * 0.8f), 0x20084, 7, 0, 4);
+        ssItemInfo(exam_id, &info);
+        cMes.MesSet(exam_id, (int) ((pos->pos0.x + 320.0f) * 0.8f), (int) ((240.0f - pos->pos0.y) * 0.8f),
+                    info.type == 0xD ? 0x84 : 0x20084, 7, 0, 4);   // PSP port: a bottle cap's name is centred, as on the PS2
         if (Key.trg & 0x20000) {
-            ssItemInfo(exam_id, &info);
             if (info.type == 0xD) {
                 SndStrReq(1, exam_id - 0x14, 0x80000003, 0, 0, 0.0f);
             }
