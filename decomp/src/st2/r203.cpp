@@ -14,6 +14,8 @@
 #include "sce_at.h"
 #include "em.h"
 #include "em_wrap.h"
+#include "emdoor.h"
+#include "etc_model.h"
 #include "player.h"
 #include "pl_npc.h"
 #include "pl_sub.h"
@@ -63,16 +65,31 @@ void Evt_R203S00_Func(Event* e, u32);
 // reunion event with Ashley.
 void R203Init()
 {
-    int tbl[9][2] = {
-        {0, 0x44}, {1, 0x45}, {2, 0x46}, {3, 0x47}, {4, 0x48},
+    int tbl[7][2] = {   // PS2: 0 and 1 only come with the key item
+        {2, 0x46}, {3, 0x47}, {4, 0x48},
         {5, 0x37}, {6, 0x39}, {7, 0x3A}, {8, 0x3B},
     };
 
 #line 69 "D:/Bio4/Prog/r203.cpp"
     r203_work = (R203Work*) MEM_CALLOC(sizeof(R203Work), 1, 0xd);
+    // PS2: on Easy the way back to r201 is open, the other door shut, and only two enemies are here.
+    if (pG->game_country == 0) {
+        cEmDoor* door;
+
+        KyfFlagOn(pG, KYF_R203_TO_R201_DOOR);
+        if (getRoomEtcDoor(5, &door, 1)) {
+            door->setCloseLock();
+        }
+    } else {
+        SceAtSetEnable(6, 0);
+    }
+    EmReadSearch(0x11, 0, 0);
     if (ScfFlagChk(pG, SCF_R201_EVENT00)) {
         setEm(0x27, -1, 0, 1, 0);
         setEm(0x29, -1, 0, 1, 0);
+    }
+    if (pG->game_country == 0) {
+    } else if (ScfFlagChk(pG, SCF_R201_EVENT00)) {
         if (r203_work->em[0].setEm(0x34, 2, 0, 1, 0) == 1) {
             SceExec(0x12, (TaskFunc) r203_GanadoWandering, 0, 0, SCE_PRIO_DEF_2, 0);
         }
@@ -85,7 +102,7 @@ void R203Init()
     } else {
         u32 i;
 
-        for (i = 0; i < 9; i++) {
+        for (i = 0; i < 7; i++) {
             r203_work->em[tbl[i][0]].setEm(tbl[i][1], 2, 0, 1, 0);
         }
         SceAtDataSet_exec(0x8A, SCE_LEVEL10, 0, (TaskFunc) r203_GetKeyItem, 0, 1);
@@ -158,40 +175,57 @@ static void r203_GanadoEscape()
     r203_work->em[6].setGoto(&pos[1], 1);
     SceSleep(150);
     if (!(pG->Room_flg[2] & 0x80000000)) {
-        r203_work->em[0].setGoto(&pPL->pos, 0xD);
-        r203_work->em[1].setGoto(&pPL->pos, 0xD);
         r203_work->em[2].setGoto(&pPL->pos, 0xD);
     }
 }
 
-// Area 0x8A: up to five more Ganados appear, depending on how many are already in the area.
+// Area 0x8A (PS2): up to four more Ganados appear, depending on how many are already in the area, then two more,
+// and four of the first ones come too.
 static void r203_GetKeyItem()
 {
-    int tbl[5][2] = {
-        {9, 0x4B}, {10, 0x4C}, {11, 0x4D}, {12, 0x4E}, {13, 0x4F},
+    int tbl[4][2] = {
+        {9, 0x4B}, {10, 0x4C}, {11, 0x4D}, {12, 0x4E},
     };
-    int idx[9] = {0, 1, 2, 3, 4, 5, 6, 7, 8};
+    int tbl2[2][2] = {
+        {0, 0x44}, {1, 0x45},
+    };
+    int idx[7] = {2, 3, 4, 5, 6, 7, 8};
+    int idx2[4] = {2, 3, 4, 6};
     Vec pos[2] = {
         {-61082.0f, 4189.0f, 1275.0f},
         {-65049.0f, 3156.0f, 8665.0f},
     };
+    Vec pos2 = {-58190.0f, 3156.0f, 9560.0f};
+    Vec pos3[2] = {
+        {-52300.0f, 3166.0f, 8840.0f},
+        {-58190.0f, 3156.0f, 9560.0f},
+    };
     u32 cnt = 0;
-    u32 n = 5;
+    u32 n = 4;
     u32 i;
 
     SceAtDataReset(0x8A);
     SceAtExecute(0x8A);
-    for (i = 0; i < 9; i++) {
+    for (i = 0; i < 7; i++) {
         if (SceAtCheckHitModel(2, r203_work->em[idx[i]].getPtr()) == 1) {
             cnt++;
         }
     }
-    if (cnt <= 5) {
-        n = 5 - cnt;
+    if (cnt <= 4) {
+        n = 4 - cnt;
     }
     for (i = 0; i < n; i++) {
         r203_work->em[tbl[i][0]].setEm(tbl[i][1], 2, 0, 1, 0);
         r203_work->em[tbl[i][0]].setGoto(&pos[i & 1], 0xD);
+    }
+    for (i = 0; i < 2; i++) {
+        r203_work->em[tbl2[i][0]].setEm(tbl2[i][1], 2, 0, 1, 0);
+        r203_work->em[tbl2[i][0]].setGoto(&pos2, 0xD);
+    }
+    for (i = 0; i < 4; i++) {
+        if (r203_work->em[idx2[i]].isAlive() == 1) {
+            r203_work->em[idx2[i]].setGoto(&pos3[i & 1], 0xD);
+        }
     }
 }
 

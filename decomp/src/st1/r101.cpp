@@ -270,6 +270,9 @@ void R101Init()
         SceExec(0x12, (TaskFunc) r101_checkDoor102KeyUse, 0, 0, SCE_PRIO_DEF_2, 0);
     }
     SceAtSetEnable(0xA3, 1);
+    if (pG->game_mode < 4) {   // PS2
+        SceAtSetEnable(0x8A, 0);
+    }
 #if !RE4_PSP   // not in the PS2's room file: its lights are made for the item group (0x20); in group 8 the poster was black
     {
         cModel* m = SceAtItemModelPtr(0xA3);

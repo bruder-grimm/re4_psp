@@ -148,12 +148,12 @@ void R205Init()
     if (r205_work->ems[6].em.setEm(0x6C, -1, 0, 1, 1) == 0) {
         r205_work->ems[6].dead = 1;
     }
-    if (r205_work->ems[7].em.setEm(0x6D, -1, 0, 1, 1) == 0) {
-        r205_work->ems[7].dead = 1;
+    if (pG->game_country != 0) {   // PS2: not on Easy (st2_1.rel 6B40)
+        if (r205_work->ems[7].em.setEm(0x6D, -1, 0, 1, 1) == 0) {
+            r205_work->ems[7].dead = 1;
+        }
+        setEm(87, -1, 0, 1, 1);
     }
-#ifdef RE4_PSP   // one more on the PS2 (st2_1.rel 6B9C)
-    setEm(87, -1, 0, 1, 1);
-#endif
     for (i = 0; i < 6; i++) {
         if (RsfCheck(G_ROOM_ID, r205_rsfTbl[i])) {
             if (r205_work->ems[r205_emIdxTbl[i]].em.setEm(r205_emNoTbl[i], -1, 0, 1, 1) == 0) {
@@ -215,10 +215,12 @@ void R205Main()
         pG->Room_flg[2] |= 0x80000000;
     }
     r205_Em105AppearCheck();
-    r205_Em106AppearCheck();
     r205_Em107AppearCheck();
     r205_Em110AppearCheck();
-    r205_Em111AppearCheck();
+    if (pG->game_country != 0) {   // PS2: not on Easy
+        r205_Em106AppearCheck();
+        r205_Em111AppearCheck();
+    }
     if (SceAtHitCheck(0x17) != 0) {
         if (r205_work->ems[6].dead == 0) {
             r205_work->ems[6].em.setFlag(1);

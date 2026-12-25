@@ -2264,6 +2264,10 @@ int em22SetDmVal(cEm22* em)
     if (em->dmg.m_Wep <= 0x2D) {
         dm = GetWepDmVal(em, em->dmg.m_Wep, near);
     }
+    // PS2: a flash grenade kills the dog once its parasite is out
+    if ((EM22_WK(em)->flags & 0x10) && (em->dmg.m_Wep == 0x17 || em->dmg.m_Wep == 0x2A)) {
+        em->hp = 0;
+    }
     return dm;
 }
 

@@ -12,6 +12,7 @@
 #include "em.h"
 #include "em10.h"
 #include "emdoor.h"
+#include "em_set.h"
 #include "em_wrap.h"
 #include "etc_model.h"
 #include "read.h"
@@ -90,7 +91,12 @@ void R218Init()
             o29->be_flag &= ~2;
         }
     }
-    if (RsfCheck(G_ROOM_ID, 3) == 0) {
+    if (pG->game_country == 0) {   // PS2: on Easy only the second one, in the middle of the cage
+        EmListSetAlive(0, 0);
+        pG->Em_list[1].pos[0] = -405;
+        pG->Em_list[1].pos[1] = 1;
+        pG->Em_list[1].pos[2] = 0;
+    } else if (RsfCheck(G_ROOM_ID, 3) == 0) {
         SceExec(0x12, (TaskFunc) r218_checkEmSet, 0, 0, SCE_PRIO_DEF_2, 0);
     }
     if (RsfCheck(G_ROOM_ID, 1) == 0) {
@@ -205,7 +211,9 @@ static void r218_checkClawManDead()
     cObj* o29;
     u32 snd;
 
-    em0.setPtr(0, -1, 1);
+    if (pG->game_country != 0) {   // PS2: one of the two on Easy
+        em0.setPtr(0, -1, 1);
+    }
     em1.setPtr(1, -1, 1);
     o29 = SmdGetObjPtr(0x29);
     while (em0.isActive() == 1 || em1.isActive() == 1) {
@@ -277,7 +285,9 @@ static void r218_appearClawMan()
     cObj* o29;
     f32 spd;
 
-    em0.setEm(0, -1, 1, 1, 1);
+    if (pG->game_country != 0) {   // PS2: one of the two on Easy
+        em0.setEm(0, -1, 1, 1, 1);
+    }
     em1.setEm(1, -1, 1, 1, 1);
     o28 = SmdGetObjPtr(0x28);
     o29 = SmdGetObjPtr(0x29);

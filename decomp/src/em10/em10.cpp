@@ -868,23 +868,24 @@ void em10DmCk(cEm10* em)
                 }
                 w->Eff_timer = 120;
                 EstSet(em, -1, 0, 0, EFF_EM10, 0x1E, 0, ESP_CORE_KIND_NONE, em, 0);
+                // PS2: fire takes 1200 (GameCube 500)
                 if (w->Be_flg & 0x4000) {
-                    LifeDownSet(em, 500, 0);
+                    LifeDownSet(em, 1200, 0);
                     em->setRno(2, 0xC, 0, 0);
                 } else if (w->Be_flg & 0x20000) {
-                    LifeDownSet(em, 500, 0);
+                    LifeDownSet(em, 1200, 0);
                     em->setRno(2, 5, 0, 0);
                 } else if (w->Be_flg & 0x10000) {
-                    LifeDownSet(em, 500, 0);
+                    LifeDownSet(em, 1200, 0);
                     em->setRno(2, 6, 0, 0);
                 } else if (w->Be_flg & 0x10000000) {
-                    LifeDownSet(em, 500, 0);
+                    LifeDownSet(em, 1200, 0);
                     if (em->hp > 0) {
                         return;
                     }
                     em->setRno(2, 4, 0, 0);
                 } else if (w->Be_flg & 0x100000) {
-                    LifeDownSet(em, 500, 0);
+                    LifeDownSet(em, 1200, 0);
                     em->setRno(2, 4, 0, 0);
                 } else if (em->type == 0xA || em->type == 0xD) {
                     LifeDownSet(em, 200, 0);
@@ -902,7 +903,7 @@ void em10DmCk(cEm10* em)
                         em->setRno(2, 0x11, 0, 0);
                     }
                 } else if (w->Be_flg & 0x10) {
-                    LifeDownSet(em, 500, 0);
+                    LifeDownSet(em, 1200, 0);
                     if (em->hp <= 0) {
                         em->setRno(3, 1, 0, 0);
                     } else {
@@ -26039,8 +26040,8 @@ int em10SetDmVal(cEm10* em)
         }
         }
         if (pG->weapon_no == 2 && pG->weapon_lv_power > 5) {
-            u8 r = Rnd() % 10;
-            if (r > 4) {
+            u8 r = Rnd() % 9;   // PS2: 3 in 9 (GameCube 5 in 10)
+            if (r > 5) {
                 rate = 10.0f;
             }
         }
@@ -26072,8 +26073,16 @@ int em10SetDmVal(cEm10* em)
     if (em->type == 6) {
         dmg = 0;
     }
-    if (w->Wep_type == 4 && em->dmg.m_Wep != 0xD && em->dmg.m_Wep != 0x12 && dmg > 1000) {
-        dmg = 1000;
+    // PS2: the TMP (0xB) halved on shields and on type 2, the Handcannon (0xF) not limited by a shield
+    if (w->Wep_type == 4) {
+        if (em->dmg.m_Wep == 0xB) {
+            dmg /= 2;
+        } else if (em->dmg.m_Wep != 0xD && em->dmg.m_Wep != 0xF && em->dmg.m_Wep != 0x12 && dmg > 1000) {
+            dmg = 1000;
+        }
+    }
+    if (em->type == 2 && em->dmg.m_Wep == 0xB) {
+        dmg /= 2;
     }
     if (dmg > 9999) {
         dmg = 9999;

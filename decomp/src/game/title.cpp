@@ -141,12 +141,23 @@ void titleInit(TITLE_WORK* w)
     IdAllocBuffer();
 }
 
+// PSP port: the menu of a finished game (difficulty select, extras) from the start. Only the menu: EXT_HARD_MODE itself stays
+// what the save says, r333 needs it to tell the first ending.
+static int titleAllModes()
+{
+#ifdef RE4_PSP
+    return 1;
+#else
+    return ExtFlagChk(pSys, EXT_HARD_MODE) != 0;
+#endif
+}
+
 // Shows the title logo / background id layout (the alternate one once everything is unlocked,
 // unlock_flg 0x40000000) at animation time `time`.
 void titleSet(TITLE_WORK* w, int counter)
 {
     IdSys.kill(0xFF, IDC_TITLE);
-    if (!ExtFlagChk(pSys, EXT_HARD_MODE)) {
+    if (!titleAllModes()) {
         IdSys.set((ID_FILE_HEADER*) TITLE_ARC_PTR(w->pIdDat, 6), 0xFF, IDC_TITLE, 0x13, 6, 0);
     } else {
         IdSys.set((ID_FILE_HEADER*) TITLE_ARC_PTR(w->pIdDat, 7), 0xFF, IDC_TITLE, 0x13, 6, 0);
@@ -421,7 +432,7 @@ static void titleExtraInit(TITLE_WORK* w)
 void titleMenuInit(TITLE_WORK* w)
 {
     IdSys.kill(0xFF, IDC_TITLE_MENU);
-    if (ExtFlagChk(pSys, EXT_HARD_MODE)) {
+    if (titleAllModes()) {
         IdSys.set((ID_FILE_HEADER*) TITLE_ARC_PTR(w->pIdDat, 9), 0xFF, IDC_TITLE_MENU, 0x13, 5, 0);
 #ifdef RE4_PSP   // the PS2's: new game, load, options, extras (279924); 11, 12 language select, 253, 254 "new" marks
         w->menu_num = 4;
@@ -501,7 +512,7 @@ int titleMenuSelect(TITLE_WORK* w)
     int ret = 0;
 
     if (Key.trg & KEY_A) {
-        if (ExtFlagChk(pSys, EXT_HARD_MODE)) {
+        if (titleAllModes()) {
 #ifdef RE4_PSP   // the PS2's order (279D38); 7 = its "Extras" page
             static const u8 no[] = {6, 4, 5, 7};
             return no[w->cursor & 3];
@@ -550,7 +561,11 @@ void titleLevelInit(TITLE_WORK* w)
     w->p_menu[0] = IdSys.unitPtr(1, IDC_TITLE_MENU);
     w->p_menu[1] = IdSys.unitPtr(3, IDC_TITLE_MENU);
     w->p_menu[2] = IdSys.unitPtr(5, IDC_TITLE_MENU);
+#ifdef RE4_PSP   // the USA disc hides EASY; here every difficulty can be chosen
+    if (0) {
+#else
     if (pSys->language == 1) {
+#endif
         IdSys.unitPtr(5, IDC_TITLE_MENU)->be_flag &= ~8;
         IdSys.unitPtr(6, IDC_TITLE_MENU)->be_flag &= ~8;
         w->menu_num = 2;
@@ -577,12 +592,14 @@ int titleLevelSelect(TITLE_WORK* w)
                 pG->game_mode = 3;
                 break;
             }
+#ifndef RE4_PSP
         } else if (pSys->language == 1) {
             if (w->cursor == 0) {
                 pG->game_mode = 6;
             } else {
                 pG->game_mode = 5;
             }
+#endif
         } else {
             switch (w->cursor) {
             case 0:
@@ -612,7 +629,7 @@ void titleMain(TITLE_WORK* w)
     FadeColor c1;
 
     pRK->logo_skip_enable = 1;
-    if (!SysFlagChk(pG, SYS_LOAD_GAME) && (ExtFlagChk(pSys, EXT_HARD_MODE))) {
+    if (!SysFlagChk(pG, SYS_LOAD_GAME) && titleAllModes()) {
         titleLoop(w);
     }
     switch (w->Rno1) {

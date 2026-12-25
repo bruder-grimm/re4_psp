@@ -329,6 +329,17 @@ static void SceBgmCheck()
 static void R20fEmSetMain()
 {
     SceSleep(1);
+    if (pG->game_country == 0) {   // PS2: these are gone on Easy
+        static const u8 gone[7][2] = {{2, 220}, {3, 223}, {4, 224}, {5, 225}, {6, 226}, {11, 235}, {12, 236}};
+        int i;
+
+        for (i = 0; i < 7; i++) {
+            r20f_work->em[gone[i][0]].setEm(gone[i][1], -1, 0, 1, 1);
+        }
+        for (i = 0; i < 7; i++) {
+            r20f_work->em[gone[i][0]].destroy();
+        }
+    }
     R20fEmWanderingSet();
     for (;;) {
         if (RsfCheck(G_ROOM_ID, 1)) {

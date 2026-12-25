@@ -184,6 +184,7 @@ static void r21b_HalfWayGanadoSet()
     R21bEmSet tbl[7] = {{0x16, 0x36, 0}, {0x17, 0x37, 0}, {0x18, 0x38, 0}, {0x19, 0x39, 0}, {0x1A, 0x3A, 0}, {0x1B, 0x3B, 0}, {-1, -1, 0}};
     Vec pos = {0.0f, 0.0f, 0.0f};
     u32 cnt = 0;
+    u32 max = pG->game_country == 0 ? 6 : 12;   // PS2: half as many on Easy
     R21bEmSet* p;
 
     while (r21b_work->trolley->ckStop() == 0) {
@@ -193,7 +194,7 @@ static void r21b_HalfWayGanadoSet()
     r21b_work->hit[1]->setParent(SmdGetObjPtr(0xC9), 0, 0);
     YarareInit(r21b_work->hit[1], 0.0f, 0.0f, 0.0f, 400.0f, 0.0f, 0, YAT_FLAG_ON);
     while (r21b_work->trolley->ckStop() == 1) {
-        if (cnt <= 12 && (u32) SceCountEmAlive(0x10, 0x20) <= 5) {
+        if (cnt <= max && (u32) SceCountEmAlive(0x10, 0x20) <= 5) {
             for (p = tbl; p->slot != -1; p++) {
                 if (p->frame == 0) {
                     if (Rnd() & 1) {

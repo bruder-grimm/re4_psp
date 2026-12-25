@@ -51,6 +51,15 @@ void R211Init()
 {
 #line 42 "D:/Bio4/Prog/r211.cpp"
     r211_work = (R211Work*) MEM_CALLOC(sizeof(R211Work), 1, 0xd);
+    if (pG->game_country == 0) {   // PS2: on Easy the first statue has its cup and the way behind it is shut
+        Vec zero = {0.0f, 0.0f, 0.0f};
+
+        RsfSet(G_ROOM_ID, 0);
+        SmdSetTrans(0x20, 1);
+        SatMgr.create(ROOM_ARC_PTR(pG->pRoom, 5), 0, &zero, &zero, 1);
+    } else {
+        SmdSetTrans(0x20, 0);
+    }
     if (RsfCheck(G_ROOM_ID, 0)) {
         cObj* obj;
 

@@ -17,7 +17,9 @@
 #include "emdoor.h"
 #include "emhit.h"
 #include "emwindow.h"
+#include "em_set.h"
 #include "em_wrap.h"
+#include "read.h"
 #include "etc_model.h"
 #include "cam_ctrl.h"
 #include "mes.h"
@@ -100,6 +102,10 @@ void R21aInit()
     R21aWork*& wp = r21a_work;
 #line 50 "D:/Bio4/Prog/r21a.cpp"
     wp = (R21aWork*) MEM_CALLOC(sizeof(R21aWork), 1, 0xd);
+    if (pG->game_country == 0) {   // PS2: the roof trap has run on Easy
+        RsfSet(G_ROOM_ID, 1);
+    }
+    EmReadSearch((u8) GetEmIdFromList(100), 0, 0);
     SceSetItemEvent(0xA, 0x84, 5, 1, r21a_moveShelf, r21a_movedShelf, (void*) 0x84, 0);
     SceSetItemEvent(9, 0x85, 4, 2, r21a_moveShelf, r21a_movedShelf, (void*) 0x85, 0);
     SceSetItemEvent(9, 0x88, 4, 2, r21a_moveShelf, r21a_movedShelf, (void*) 0x88, 0);
@@ -138,6 +144,11 @@ void R21aInit()
         SceAtSetEnable(6, 0);
         SceAtSetEnable(4, 0);
         SmdSetTrans(0x40, 0);
+        if (pG->game_country == 0 && !ScfFlagChk(pG, SCF_R21A_R21B_IN)) {   // PS2: the fallen roof stays away until r21b was seen
+            SceAtSetEnable(8, 0);
+            SmdSetTrans(0x41, 0);
+            goto roof_end;
+        }
         getRoomEtcDoor(5, &door, 1);
         if (door) {
             door->setCloseLock();
@@ -150,6 +161,7 @@ void R21aInit()
         r21a_work->em[14].destroy();
         r21a_work->em[15].destroy();
         r21a_work->em[16].destroy();
+    roof_end:;
     }
     SceExec(0x12, (TaskFunc) R21aEmSetMain, 0, 0, SCE_PRIO_DEF_2, 0);
     SceExec(0x12, (TaskFunc) SceBgmCheck, 0, 0, SCE_PRIO_DEF_2, 0);
@@ -214,6 +226,16 @@ static void R21aEmSetMain()
     static const u8 more[9] = {119, 117, 115, 116, 118, 111, 112, 113, 114};   // Rsf 7..15, em[23..31]; the last three once 105..107 are down
 
     SceSleep(1);
+    if (pG->game_country == 0) {   // PS2: these are gone on Easy
+        static const u8 gone[5][2] = {{1, 84}, {2, 85}, {5, 89}, {19, 107}, {22, 110}};
+
+        for (int i = 0; i < 5; i++) {
+            r21a_work->em[gone[i][0]].setEm(gone[i][1], -1, 0, 1, 1);
+        }
+        for (int i = 0; i < 5; i++) {
+            r21a_work->em[gone[i][0]].destroy();
+        }
+    }
     for (int i = 0; i < 8; i++) {
         r21a_work->em[i].setPtr(start[i], -1, 0);
     }
@@ -241,6 +263,11 @@ static void R21aEmSetMain()
                     }
                 }
             }
+        }
+        if (pG->game_country == 0 && (pG->Room_flg[2] & 0x80000000) && !RsfCheck(G_ROOM_ID, 6)) {   // PS2: Easy only
+            RsfSet(G_ROOM_ID, 6);
+            r21a_work->em[13].setEm(100, -1, 0, 1, 1);
+            r21a_work->em[14].setEm(101, -1, 0, 1, 1);
         }
         if (!RsfCheck(G_ROOM_ID, 17) && !(pG->Room_flg[2] & 0x20000000) && SceCountEmAlive(0x10, 0x20) < 8) {
             RsfSet(G_ROOM_ID, 17);

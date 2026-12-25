@@ -1233,7 +1233,7 @@ static void r31c_CountDownEnd()
         SceSleep(1);
     }
     RsfSet(G_ROOM_ID, 0x1B);
-    if (pSys->eff_country == 0) {
+    if (pG->game_country == 0) {
         r31c_work->countDown.setDisp(0);
     }
 }
@@ -1332,7 +1332,7 @@ static void r31c_TowerExplodeEndProc()
         EffectDelete(1, ESP_CORE_KIND_ROOM00);
         SndStop(r31c_work->hSnd, 0);
     }
-    if (pSys->eff_country == 0) {
+    if (pG->game_country == 0) {
         if (RsfCheck(G_ROOM_ID, 0x1B)) {
             CamCtrl.Comeback(0);
         } else {

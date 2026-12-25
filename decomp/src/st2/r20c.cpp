@@ -261,6 +261,9 @@ static void R20cExecCageMain()
     if (RsfCheck(G_ROOM_ID, 3) == 0) {
         RsfSet(G_ROOM_ID, 3);
         SceAtSetEnable(3, 0);
+        if (pG->Game_level < 4 || pG->game_country == 0) {   // PS2: one enemy in the cage, no more after it
+            RsfSet(G_ROOM_ID, 6);
+        }
         r20c_work->em[0].setEm(0xCB, -1, 0, 1, 1);
         r20c_work->em[1].setEm(0xCC, -1, 0, 1, 1);
         r20c_work->em[2].setEm(0xD2, -1, 0, 1, 1);
@@ -322,7 +325,7 @@ static void R20cExecCageMain()
         SceSleep(50);
         CamCtrl.CutCall(9);
         r20c_work->resetCnt = 0;
-        for (k = 0; k < 2; k++) {
+        for (k = 0; k < (RsfCheck(G_ROOM_ID, 6) ? 1 : 2); k++) {
             R20cExecCageEmResetSub(k)->setNoSuspend(1);
         }
         while (CamCtrl.IsMotionEnd() == 0) {
@@ -360,24 +363,22 @@ static void R20cExecCageEnd()
     r20c_work->em[2].setGoto(&r20c_emGoto2, 1);
     r20c_work->em[3].setGoto(&r20c_emGoto3, 1);
     r20c_work->resetCnt = 0;
-    for (i = 0; i < 2; i++) {
+    for (i = 0; i < (RsfCheck(G_ROOM_ID, 6) ? 1 : 2); i++) {
         R20cExecCageEmResetSub(i);
     }
-    SceExec(0x12, (TaskFunc) R20cExecCageEmReset, 0, 0, SCE_PRIO_DEF_2, 0);
+    if (RsfCheck(G_ROOM_ID, 6) == 0) {
+        SceExec(0x12, (TaskFunc) R20cExecCageEmReset, 0, 0, SCE_PRIO_DEF_2, 0);
+    }
     SceEventEnd(0);
     SceExit();
 }
 
-// Takes the next enemy of r20c_resetTbl for watch slot `slot` (the 5th entry is replaced by the
-// 11th enemy on the low difficulty ranks) and releases it.
+// Takes the next enemy of r20c_resetTbl for watch slot `slot` and releases it.
 cEmWrap* R20cExecCageEmResetSub(int slot)
 {
     int no = r20c_resetTbl[r20c_work->resetCnt];
     cEmWrap* em;
 
-    if (no == 4 && pG->Game_level <= 2) {
-        no = 10;
-    }
     em = &r20c_work->em[no];
     if (em) {
         em->setFlag(1);

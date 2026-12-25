@@ -2598,415 +2598,254 @@ int EmRackCk(cEm* pEm, Vec* pPos, f32 dir)
 int GetBulletPoint()
 {
     u32 n;
-    int pt;
+    int pt = 0;
 
+    // PS2 (0x1C45F0)
     n = ItemMgr.bulletNumTotal(4);
-    if (pG->stage_no <= 1) {
-        pt = n;
-    } else {
+    if (n != 0) {
         pt = n / 2 + 1;
     }
-    pt += ItemMgr.bulletNumTotal(0x18) * 2;
+    pt += ItemMgr.bulletNumTotal(0x18) * 4;
     n = ItemMgr.bulletNumTotal(0x20);
-    pt += n / 5 + 1;
-    n = ItemMgr.bulletNumTotal(0x6A);
-    pt += n / 5 + 1;
-    ItemMgr.bulletNumTotal(0x72);
-    return pt + 5;
+    if (n != 0) {
+        pt += n / 3 + 1;
+    }
+    if (ItemMgr.bulletNumTotal(0x72) != 0) {
+        pt += 5;
+    }
+    return pt;
 }
 
-// Random ammunition drop by the weapons carried (item id / count), for the current character.
-void GetDropBullet(int* ret_id, int* ret_num)
+// Random ammunition drop by the weapons carried (item id / count), for the current character: the PS2
+// version (0x1C4D60; 0x1C46A0 for room 11C). Without its weapon ids 0x10 / 0x47 / 0x53, which this game
+// does not have. 1 = something drops.
+static inline int DropRnd(u32 n)
 {
-    int i = 4;
-    int n = 0;  // also holds the handgun ammo total in the third branch (its register: r31 there)
-    u8 r;
-    u32 f;
+    return Rnd() % n;
+}
 
-    // The bit test as a variable: the `andis.` result stays (cse later reuses it as the zero stored
-    // for `*num = 0` on the other path); a plain `flags & 0x80000000` folds to a signed compare.
-    f = SysFlagChk(pG, SYS_OMAKE_ADA_GAME);
-    if (f) {
-        r = Rnd() % 100;
-        if (r <= 0x27) {
-            *ret_id = i;
-            if (Rnd() % 10 > 6) {
-                *ret_num = 15;
-            } else {
-                *ret_num = 10;
-            }
-            return;
+static int DropSet(int* ret_id, int* ret_num, int id, int num)
+{
+    *ret_id = id;
+    *ret_num = num;
+    return 1;
+}
+
+static bool DropHasShotgun()
+{
+    return ItemMgr.num(0x2C) || ItemMgr.num(0x2D) || ItemMgr.num(0x94);
+}
+
+static bool DropHasTmp()
+{
+    return ItemMgr.num(0x30) || ItemMgr.num(0x32) || ItemMgr.num(0x3E);
+}
+
+static bool DropHasMagnum()
+{
+    return ItemMgr.num(0x29) || ItemMgr.num(0x2A);
+}
+
+static bool DropHasMine()
+{
+    return ItemMgr.num(0x2E) || ItemMgr.num(0x2F);
+}
+
+// Shells: 2, 3 or (with few left) 5; fewer in the later stages, not on Easy.
+static int DropShellNum(u32 have)
+{
+    static const u8 two[3] = {13, 8, 4};
+    static const u8 three[3] = {31, 26, 22};
+    int lv = 0;
+    u32 r = Rnd() & 0x1F;
+
+    if (pG->game_mode != 3) {
+        if (pG->stage_no == 2) {
+            lv = 1;
+        } else if (pG->stage_no == 3 || pG->stage_no >= 5) {
+            lv = 2;
         }
-        if (r <= 0x59) {
-            i = 0x20;
-            n = 25;
-            if (Rnd() % 10 > 5) {
-                n = 0;
-            }
-            *ret_id = i;
-            *ret_num = n;
-            return;
-        } else if (r <= 0x5E) {
-            i = 7;
-            n = 3;
-            if (Rnd() % 10 > 7) {
-                n = 0;
-            }
-            *ret_id = i;
-            *ret_num = n;
-            return;
-        } else {
-            i = 1;
-            *ret_id = i;
-            *ret_num = n;
-            return;
+    }
+    if (r >= three[lv] && have <= 9) {
+        return 5;
+    }
+    return r < two[lv] ? 2 : 3;
+}
+
+static int DropHandgunNum(bool only)
+{
+    if (pG->stage_no < 2) {
+        return 10;
+    }
+    int n = DropRnd(10) > 4 ? 10 : 15;
+    if (only && DropRnd(10) > 4) {
+        n = 20;
+    }
+    return n;
+}
+
+static int DropTmpNum(u32 have)
+{
+    return DropRnd(10) <= 4 || have > 149 ? 30 : 50;
+}
+
+int GetDropBullet(int* ret_id, int* ret_num)
+{
+    u32 r;
+
+    if (SysFlagChk(pG, SYS_OMAKE_ADA_GAME)) {
+        r = DropRnd(100);
+        if (r < 50) {
+            return DropSet(ret_id, ret_num, 4, DropRnd(10) > 6 ? 15 : 10);
         }
-    } else if (SysFlagChk(pG, SYS_OMAKE_ETC_GAME)) {
-        r = Rnd() % 100;
+        if (r < 90) {
+            return DropSet(ret_id, ret_num, 0x20, DropRnd(10) > 4 ? 50 : 30);
+        }
+        if (r < 95) {
+            return DropSet(ret_id, ret_num, 7, DropRnd(10) > 7 ? 3 : 2);
+        }
+        return DropSet(ret_id, ret_num, 1, 0);
+    }
+    if (SysFlagChk(pG, SYS_OMAKE_ETC_GAME)) {
+        r = DropRnd(100);
         switch (pG->pl_type) {
         case 0:
         default:
-            if (r <= 0x36) {
-                *ret_id = 4;
-                *ret_num = 0;
-                return;
+            if (r < 55) {
+                return DropSet(ret_id, ret_num, 4, 0);
             }
-            if (r <= 0x59) {
-            // One copy of the handgun-ammo body: the third branch's `r <= 0x13` arm jumps here (the
-            // original's three `bne` land on this block; a duplicated body is cross-jumped arm by arm
-            // and its head survives).
-            ammo18:
-                i = 0x18;
+            if (r < 90) {
+                int n = 0;
                 if ((Rnd() & 0xF) != 5) {
-                    n = 5;
-                    if (Rnd() % 10 > 4) {
-                        n = 3;
-                    }
-                } else {
-                    n = 0;
+                    n = DropRnd(10) > 4 ? 3 : 5;
                 }
-                *ret_id = i;
-                *ret_num = n;
-                return;
-            } else {
-                i = 1;
-                *ret_id = i;
-                *ret_num = 0;
-                return;
+                return DropSet(ret_id, ret_num, 0x18, n);
             }
+            return DropSet(ret_id, ret_num, 1, 0);
         case 2:
-            if (r <= 0x1D) {
-                *ret_id = i;
-                *ret_num = n;
-                return;
-            } else if (r <= 0x40) {
-                i = 0x20;
-                n = 25;
-                if (Rnd() % 10 > 5) {
-                    n = 0;
-                }
-                *ret_id = i;
-                *ret_num = n;
-                return;
-            } else if (r <= 0x54) {
-                i = 2;
-                n = 0;
-                *ret_id = i;
-                *ret_num = n;
-                return;
-            } else {
-                i = 7;
-                n = 3;
-                if (Rnd() % 10 > 7) {
-                    n = 0;
-                }
-                *ret_id = i;
-                *ret_num = n;
-                return;
+            if (r < 30) {
+                return DropSet(ret_id, ret_num, 4, 0);
             }
+            if (r < 65) {
+                return DropSet(ret_id, ret_num, 0x20, DropRnd(10) > 4 ? 50 : 30);
+            }
+            if (r < 85) {
+                return DropSet(ret_id, ret_num, 2, 0);
+            }
+            return DropSet(ret_id, ret_num, 7, DropRnd(10) > 7 ? 3 : 2);
         case 3:
-            if (r <= 0x4A) {
-                i = 0x20;
-                n = 25;
-                if (Rnd() % 10 > 5) {
-                    n = 0;
-                }
-                *ret_id = i;
-                *ret_num = n;
-                return;
-            } else {
-                i = 1;
-                *ret_id = i;
-                *ret_num = n;
-                return;
+            if (r < 75) {
+                return DropSet(ret_id, ret_num, 0x20, DropRnd(10) > 4 ? 50 : 30);
             }
+            return DropSet(ret_id, ret_num, 1, 0);
         case 4:
-            if (r <= 0x4A) {
-                i = 0x72;
-                n = 5;
-                if (Rnd() % 10 > 5) {
-                    n = 10;
-                }
-                *ret_id = i;
-                *ret_num = n;
-                return;
-            } else {
-                i = 0xE;
-                *ret_id = i;
-                *ret_num = n;
-                return;
+            if (r < 75) {
+                return DropSet(ret_id, ret_num, 0x72, DropRnd(10) > 5 ? 10 : 5);
             }
+            return DropSet(ret_id, ret_num, 0xE, 0);
         case 5:
-            if (r <= 0x18) {
-                *ret_id = i;
-                *ret_num = n;
-                return;
+            if (r < 25) {
+                return DropSet(ret_id, ret_num, 4, 0);
             }
-            if (r <= 0x45) {
-                i = 0;
-                n = (Rnd() % 10 <= 7) ? 2 : 0;
-                *ret_id = i;
-                *ret_num = n;
+            // The original also picks magnum rounds below 70, but always overwrites them with these.
+            if (r < 80) {
+                return DropSet(ret_id, ret_num, 7, DropRnd(10) > 7 ? 3 : 2);
             }
-            if (r <= 0x4F) {
-                i = 7;
-                n = 3;
-                if (Rnd() % 10 > 7) {
-                    n = 0;
-                }
-                *ret_id = i;
-                *ret_num = n;
-                return;
-            } else if (r <= 0x59) {
-                i = 1;
-                *ret_id = i;
-                *ret_num = 0;
-                return;
-            } else if (r <= 0x5E) {
-                i = 0xE;
-                *ret_id = i;
-                *ret_num = 0;
-                return;
-            } else {
-                i = 2;
-                *ret_id = i;
-                *ret_num = 0;
-                return;
+            if (r < 90) {
+                return DropSet(ret_id, ret_num, 1, 0);
             }
-        }
-    } else {
-        n = ItemMgr.bulletNumTotal(4);
-        r = Rnd() % 100;
-        if (r > 0x28) {
-            if (pG->game_mode == 1) {
-                if (ItemMgr.num(0x2C) || ItemMgr.num(0x2D) || ItemMgr.num(0x94)) {
-                    if (Rnd() % 10 > 4) {
-                        i = 0x18;
-                        if ((Rnd() & 0xF) != 5) {
-                            n = 5;
-                            if (Rnd() % 10 > 4) {
-                                n = 3;
-                            }
-                        } else {
-                            n = 0;
-                        }
-                        *ret_id = i;
-                        *ret_num = n;
-                        return;
-                    }
-                }
-            }
-            if ((u32) n <= 0x3B) {
-                goto fallback;
-            }
-        }
-        r = Rnd() % 100;
-        if (r <= 0x13) {
-            if (ItemMgr.num(0x2C) || ItemMgr.num(0x2D) || ItemMgr.num(0x94)) {
-                goto ammo18;
-            }
-        }
-
-        if ((u32) (r - 0x14) <= 0x13) {
-            if (ItemMgr.num(0x2E) || ItemMgr.num(0x2F)) {
-                i = 7;
-                n = 3;
-                if (Rnd() % 10 > 7) {
-                    n = 0;
-                }
-                *ret_id = i;
-                *ret_num = n;
-                return;
-            }
-        }
-        if ((u32) (r - 0x28) <= 0x13) {
-            if (ItemMgr.num(0x30) || ItemMgr.num(0x31) || ItemMgr.num(0x32) || ItemMgr.num(0x32) || ItemMgr.num(0x33) ||
-                ItemMgr.num(0x3E)) {
-                i = 0x20;
-                n = 25;
-                if (Rnd() % 10 > 5) {
-                    n = 0;
-                }
-                *ret_id = i;
-                *ret_num = n;
-                return;
-            }
-        }
-        if ((u32) (r - 0x3C) <= 0x13) {
-            if (ItemMgr.num(0x37)) {
-                if (Rnd() % 10 > 1) {
-                    i = 0x1A;
-                    n = (Rnd() % 10 <= 7) ? 2 : 0;
-                    *ret_id = i;
-                    *ret_num = n;
-                    return;
-                }
-            }
-            if (ItemMgr.num(0x29) || ItemMgr.num(0x2A) || ItemMgr.num(0x2B)) {
-                i = 0;
-                n = (Rnd() % 10 <= 7) ? 2 : 0;
-                *ret_id = i;
-                *ret_num = n;
-                return;
-            }
-        }
-        if ((u32) (r - 0x50) <= 9) {
-            if (ItemMgr.num(0x36) || ItemMgr.num(0xAB)) {
-                i = 0x46;
-                n = (Rnd() % 10 <= 7) ? 2 : 0;
-                *ret_id = i;
-                *ret_num = n;
-                return;
-            }
-        }
-        if ((u32) (r - 0x5A) <= 9) {
-            switch (Rnd() % 3) {
-            default:
-                i = 1;
-                break;
-            case 1:
-                i = 2;
-                break;
-            case 2:
-                i = 0xE;
-                break;
-            }
-            *ret_id = i;
-            // Codeless launder: keeps the zero and its store from being cross-jumped two insns deep
-            // into the fallback's else arm (see `fallback:`); the `*num` input is an anti-dependence
-            // on the store, so sched2 still issues the `*id` store first.
-            int z = 0;
-            asm("" : "+r"(z) : "m"(*ret_num));
-            *ret_num = z;
-            return;
-        }
-        if (ItemMgr.num(0x2C) || ItemMgr.num(0x2D) || ItemMgr.num(0x94)) {
-            if (Rnd() % 10 > 2) {
-                i = 0x18;
-                if ((Rnd() & 0xF) != 5) {
-                    n = 5;
-                    if (Rnd() % 10 > 4) {
-                        n = 3;
-                    }
-                } else {
-                    n = 0;
-                }
-                *ret_id = i;
-                *ret_num = n;
-                return;
-            }
-        }
-        if (ItemMgr.num(0x30) || ItemMgr.num(0x31) || ItemMgr.num(0x32) || ItemMgr.num(0x32) || ItemMgr.num(0x33) ||
-            ItemMgr.num(0x3E)) {
-            if (Rnd() % 10 > 4) {
-                i = 0x20;
-                n = 25;
-                if (Rnd() % 10 > 5) {
-                    n = 0;
-                }
-                *ret_id = i;
-                *ret_num = n;
-                return;
-            }
-        }
-        if (ItemMgr.num(0x2E) || ItemMgr.num(0x2F)) {
-            if (Rnd() % 10 > 4) {
-                i = 7;
-                n = 3;
-                if (Rnd() % 10 > 7) {
-                    n = 0;
-                }
-                *ret_id = i;
-                *ret_num = n;
-                return;
-            }
-        }
-        if (ItemMgr.num(0x36)) {
-            if (Rnd() % 10 > 4) {
-                i = 0x46;
-                n = (Rnd() % 10 <= 7) ? 4 : 0;
-                *ret_id = i;
-                *ret_num = n;
-                return;
-            }
-        }
-        if (ItemMgr.num(0x29) || ItemMgr.num(0x2A) || ItemMgr.num(0x2B) || ItemMgr.num(0x37)) {
-            if (ItemMgr.num(0x37)) {
-                if (Rnd() % 10 > 4) {
-                    i = 0x1A;
-                    n = (Rnd() % 10 <= 7) ? 2 : 0;
-                    *ret_id = i;
-                    *ret_num = n;
-                    return;
-                }
-            }
-            if (ItemMgr.num(0x29) || ItemMgr.num(0x2A) || ItemMgr.num(0x2B)) {
-                if (Rnd() % 10 > 4) {
-                    i = 0;
-                    n = (Rnd() % 10 <= 7) ? 2 : 0;
-                    *ret_id = i;
-                    *ret_num = n;
-                    return;
-                }
-            }
-        }
-        if (Rnd() % 10 > 7) {
-            switch (Rnd() % 3) {
-            default:
-                i = 1;
-                break;
-            case 1:
-                i = 2;
-                break;
-            case 2:
-                i = 0xE;
-                break;
-            }
-            *ret_id = i;
-            // Codeless launder: keeps the zero and its store from being cross-jumped two insns deep
-            // into the fallback's else arm (see `fallback:`); the `*num` input is an anti-dependence
-            // on the store, so sched2 still issues the `*id` store first.
-            int z = 0;
-            asm("" : "+r"(z) : "m"(*ret_num));
-            *ret_num = z;
-            return;
-        }
-    fallback:
-        // `li r0,0; ble; li r0,0x14; stw`: jump.c's post-reload "if (..) x = a; else x = b" hoist, after
-        // the then-arm's store cross-jumped into the else arm's store (a fresh label, so the two
-        // `Rnd() % 3` sites above keep their own `li r0,0`). A plain `*num = 0` there is matched two
-        // insns deep by those sites first (their `li r0,0; stw` tails), which pins their jumps on the
-        // else label and blocks the hoist; the codeless launder between each site's zero and its
-        // store (see `z` above) is the insn find_cross_jump compares against this `li`, so the sites
-        // match one insn (the store) only. COMPILER-DIFF: candidate (jump2 cross-jump order vs the
-        // x = a / x = b hoist)
-        *ret_id = 4;
-        if (pG->stage_no > 1) {
-            *ret_num = 20;
-        } else {
-            *ret_num = 0;
+            return DropSet(ret_id, ret_num, r < 95 ? 0xE : 2, 0);
         }
     }
+
+    bool easy = pG->game_mode == 3;
+    bool r11c = pG->room_id == 0x11C;
+    u32 handgun = ItemMgr.bulletNumTotal(4);
+    u32 shell = ItemMgr.bulletNumTotal(0x18);
+    u32 tmp = ItemMgr.bulletNumTotal(0x20);
+    u32 rifle = ItemMgr.bulletNumTotal(0x46);
+    u32 magnum = ItemMgr.bulletNumTotal(0);
+    u32 lim = easy ? 100 : 70;
+    bool shotOk = shell < (easy ? 30u : 25u) && DropHasShotgun();
+    bool tmpOk = tmp < 200 && DropHasTmp();
+    bool hasRifle = ItemMgr.num(0x36) || ItemMgr.num(0xAB);
+    bool only = false;   // no other gun than handguns
+
+    if (!DropHasShotgun() && !DropHasTmp() && !DropHasMagnum() && !DropHasMine() && !hasRifle && !ItemMgr.num(0x37) &&
+        !ItemMgr.num(0x34)) {
+        only = true;
+        lim = 999;
+    }
+    if (r11c || DropRnd(100) > 60) {
+        if (easy && shotOk && (Rnd() & 0xF) > 11) {
+            return DropSet(ret_id, ret_num, 0x18, DropShellNum(shell));
+        }
+        if (handgun < lim / 2 || (handgun < lim && DropRnd(10) > 4)) {
+            return DropSet(ret_id, ret_num, 4, DropHandgunNum(only));
+        }
+    }
+    if (r11c) {
+        r = DropRnd(100);
+        if (r < 40 && shotOk) {
+            return DropSet(ret_id, ret_num, 0x18, DropShellNum(shell));
+        }
+        if (r - 25 < 8 && DropHasMine()) {
+            return DropSet(ret_id, ret_num, 7, DropRnd(10) > 8 ? 3 : 2);
+        }
+        if (r - 35 < 40 && tmpOk) {
+            return DropSet(ret_id, ret_num, 0x20, DropTmpNum(tmp));
+        }
+        return 0;
+    }
+    if (ItemMgr.num(0x37) && DropRnd(100) > 79) {
+        return DropSet(ret_id, ret_num, 0x1A, DropRnd(10) > 7 ? 0 : 5);
+    }
+    r = DropRnd(100);
+    if (r < 20 && shotOk) {
+        return DropSet(ret_id, ret_num, 0x18, DropShellNum(shell));
+    }
+    if (r - 25 < 8 && DropHasMine()) {
+        return DropSet(ret_id, ret_num, 7, DropRnd(10) > 8 ? 3 : 2);
+    }
+    if (r - 35 < 20 && tmpOk) {
+        return DropSet(ret_id, ret_num, 0x20, DropTmpNum(tmp));
+    }
+    if (r - 67 < 3 && (magnum < 15 || (Rnd() & 0x3F) == 5) && DropHasMagnum()) {
+        return DropSet(ret_id, ret_num, 0, DropRnd(10) > 8 ? 5 : 3);
+    }
+    if (r - 70 < 10 && rifle < 10 && hasRifle) {
+        return DropSet(ret_id, ret_num, 0x46, DropRnd(10) > 6 ? 5 : 3);
+    }
+    if (r - 90 < 3) {
+        static const u8 grenade[5] = {1, 1, 2, 2, 0xE};
+        return DropSet(ret_id, ret_num, grenade[DropRnd(5)], 0);
+    }
+    int rate = easy ? 5 : 9;
+    if (shotOk && DropRnd(10) >= rate) {
+        return DropSet(ret_id, ret_num, 0x18, DropShellNum(shell));
+    }
+    if (tmpOk && DropRnd(10) >= rate) {
+        return DropSet(ret_id, ret_num, 0x20, DropTmpNum(tmp));
+    }
+    if (rifle < 10 && ItemMgr.num(0x36) && DropRnd(10) > 7) {
+        return DropSet(ret_id, ret_num, 0x46, DropRnd(10) > 7 ? 5 : 3);
+    }
+    if (DropHasMine() && DropRnd(100) > 91) {
+        return DropSet(ret_id, ret_num, 7, DropRnd(10) > 8 ? 3 : 2);
+    }
+    if (DropHasMagnum() && DropRnd(100) > 96) {
+        return DropSet(ret_id, ret_num, 0, DropRnd(10) > 8 ? 5 : 3);
+    }
+    if (DropRnd(100) < 61) {
+        return 0;
+    }
+    if (easy && shotOk && (Rnd() & 0xF) > 11) {
+        return DropSet(ret_id, ret_num, 0x18, DropShellNum(shell));
+    }
+    if (handgun < lim) {
+        return DropSet(ret_id, ret_num, 4, DropHandgunNum(only));
+    }
+    return 0;
 }
 
 // Healing score of the inventory: herbs and sprays, the first aid spray counting double.
@@ -3126,8 +2965,33 @@ static inline void RandomHandgunAmmo(u32& num, int base, int big)
     }
 }
 
+// Money dropped by a Ganado (the bosses' kin carry more); 0 in the bonus games.
+static int RandomMoney(int em_id, int* ret_id, int* ret_num)
+{
+    u32 num;
+
+    if (SysFlagChk(pG, SYS_OMAKE_ADA_GAME) || SysFlagChk(pG, SYS_OMAKE_ETC_GAME)) {
+        return 0;
+    }
+    switch (em_id) {
+    case 0x11:
+    case 0x14:
+    case 0x19: case 0x1A: case 0x1B: case 0x1C: case 0x1D: case 0x1E: case 0x1F: case 0x20:
+    case 0x22:
+    case 0x36:
+        RandomHandgunAmmo(num, 20, 1980);
+        break;
+    default:
+        RandomHandgunAmmo(num, 10, 990);
+        break;
+    }
+    *ret_id = 0x78;
+    *ret_num = num;
+    return 1;
+}
+
 // Random enemy drop table by enemy id: rolls whether enemy `id` drops anything (ganados ~20%
-// handgun ammo, then a ~60% chance of a table item with a "no drop" streak breaker No_drop_cnt;
+// money, then a chance by ammunition score of a table item with a "no drop" streak breaker No_drop_cnt;
 // flag bit0 forces a drop) and picks the item id / count from the ammo (GetBulletPoint) and
 // recovery (GetRecoveryPoint) point budgets. 1 and *outId / *outNum when something drops.
 int RandomItemCk(int em_id, int* ret_id, int* ret_num, int ctrl_flag)
@@ -3149,35 +3013,26 @@ int RandomItemCk(int em_id, int* ret_id, int* ret_num, int ctrl_flag)
     case 0x20:
     case 0x22:
     case 0x36:
-        if (r <= 0x13) {
-            if (SysFlagChk(pG, SYS_OMAKE_ADA_GAME)) {
-                return 0;
-            }
-            if (SysFlagChk(pG, SYS_OMAKE_ETC_GAME)) {
-                return 0;
-            }
-            switch (em_id) {
-            case 0x11:
-            case 0x14:
-            case 0x19: case 0x1A: case 0x1B: case 0x1C: case 0x1D: case 0x1E: case 0x1F: case 0x20:
-            case 0x22:
-            case 0x36:
-                itemId = 0x78;
-                RandomHandgunAmmo(num, 20, 1980);
-                *ret_id = itemId;
-                *ret_num = num;
-                return 1;
-            default:
-                itemId = 0x78;
-                RandomHandgunAmmo(num, 10, 990);
-                *ret_id = itemId;
-                *ret_num = num;
-                return 1;
-            }
+        // PS2 rates from here on (0x1C61C0)
+        if (r < (pG->game_mode == 3 || pG->stage_no < 2 ? 17 : 20)) {
+            return RandomMoney(em_id, ret_id, ret_num);
         }
         /* fallthrough */
     case 0x25:
-        if (r <= 0x3B || (No_drop_cnt > 2 && Rnd() % 10 > 4) || No_drop_cnt > 5 || (ctrl_flag & 1)) {
+        // The less ammunition the player has, the more drops; always more on Easy.
+        if (SysFlagChk(pG, SYS_OMAKE_ADA_GAME) || pG->game_mode == 3) {
+            lim = 47;
+        } else if ((u32) bullet >= 176) {
+            lim = pG->stage_no > 1 ? 35 : 30;
+        } else if ((u32) bullet >= 125) {
+            lim = pG->stage_no > 1 ? 50 : 40;
+        } else {
+            lim = pG->stage_no > 1 ? 65 : 40;
+        }
+        if (!SysFlagChk(pG, SYS_OMAKE_ADA_GAME) && em_id == 0x25 && (u32) bullet < 100 && lim < 75) {
+            lim = 75;
+        }
+        if (r < lim || (No_drop_cnt > 2 && Rnd() % 10 > 4) || No_drop_cnt > ((u32) bullet < 80 ? 3 : 5) || (ctrl_flag & 1)) {
             No_drop_cnt = 0;
         } else {
             No_drop_cnt++;
@@ -3226,15 +3081,18 @@ int RandomItemCk(int em_id, int* ret_id, int* ret_num, int ctrl_flag)
     // The bullet thresholds go through the `lim` variable: a literal `< 30` is folded to `<= 29`
     // (`cmplwi 0x1d; bgt`), the variable keeps `cmplwi 0x1e; bge`.
     lim = 30;
-    if (pG->pl_type != 1 && (u32) bullet < lim && Rnd() % 10 > 4) {
-        GetDropBullet(ret_id, ret_num);
+    if (pG->pl_type != 1 && (u32) bullet < lim && Rnd() % 10 > 4 && GetDropBullet(ret_id, ret_num)) {
+        return 1;
+    }
+    if (pG->room_id == 0x11C && GetDropBullet(ret_id, ret_num)) {
         return 1;
     }
     lim = 1;
-    if (pG->Game_level <= 2) {
+    if (pG->Game_level <= 1) {
+        lim = 5;
+    } else if (pG->Game_level <= 3) {
         lim = 3;
-    }
-    if (pG->Game_level > 7) {
+    } else if (pG->Game_level > 6) {
         lim = 0;
     }
     if ((u32) recov <= lim) {
@@ -3263,10 +3121,11 @@ int RandomItemCk(int em_id, int* ret_id, int* ret_num, int ctrl_flag)
     if (pG->pl_type == 1) {
         return 0;
     }
-    lim = 0x96;
-    if ((u32) bullet < lim) {
-        GetDropBullet(ret_id, ret_num);
+    if (GetDropBullet(ret_id, ret_num)) {
         return 1;
+    }
+    if (SysFlagChk(pG, SYS_OMAKE_ADA_GAME) || SysFlagChk(pG, SYS_OMAKE_ETC_GAME)) {
+        return 0;
     }
     if (em_id == 0x2D) {
         // The else arm starts with the Rnd() call: with a plain `itemId = 0xBB` first, jump.c hoists
@@ -3284,11 +3143,22 @@ int RandomItemCk(int em_id, int* ret_id, int* ret_num, int ctrl_flag)
         return 1;
     }
     if (ctrl_flag & 1) {
+        if (RandomItemCk(em_id, ret_id, ret_num, 0) == 1) {
+            return 1;
+        }
         itemId = 0x78;
         RandomHandgunAmmo(num, 20, 990);
         *ret_id = itemId;
         *ret_num = num;
         return 1;
+    }
+    switch (em_id) {
+    case 0x10: case 0x11: case 0x12: case 0x13: case 0x14: case 0x15: case 0x16: case 0x17:
+    case 0x18: case 0x19: case 0x1A: case 0x1B: case 0x1C: case 0x1D: case 0x1E: case 0x1F:
+    case 0x20:
+    case 0x22:
+    case 0x36:
+        return RandomMoney(em_id, ret_id, ret_num);
     }
     return 0;
 }

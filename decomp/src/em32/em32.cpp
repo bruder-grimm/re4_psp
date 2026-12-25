@@ -4558,6 +4558,9 @@ int em32SetDmVal(cEm32* em)
     dmg = 20;
     if (em->dmg.m_Wep <= 0x2D) {
         dmg = GetWepDmVal(em, em->dmg.m_Wep, near);
+        if (em->dmg.m_Wep == 5 || em->dmg.m_Wep == 6) {   // PS2: magnums do half
+            dmg /= 2;
+        }
     }
     return dmg;
 }

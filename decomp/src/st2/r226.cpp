@@ -130,11 +130,16 @@ void playerPillarDownCk__FP8cObjRoboiUlif(cObjRobo* robo, int smdNo, u32 flagNo,
 static void playerPillarDownTask(int smdNo);
 
 // Sets the room's 13 statue-chase enemies from the list (the ones not active yet) and wakes them.
-static inline void r226_setEmAll(int noSuspend)
+// PS2: 0xB7 stays away on Easy, 0xB6 (`event`: in the statue event) on the other levels.
+static inline void r226_setEmAll(int noSuspend, int event)
 {
     u32 i;
+    int skip = pG->game_country == 0 ? 0xB7 : event ? 0xB6 : -1;
 
     for (i = 0; i < 13; i++) {
+        if (R226EmNo[i] == skip) {
+            continue;
+        }
         if (r226_work->em[R226EmIdx[i]].isActive() == 0) {
             r226_work->em[R226EmIdx[i]].setEm(R226EmNo[i], -1, 0, 1, 1);
         }
@@ -362,7 +367,7 @@ void R226Main()
 static void R226EmSetMain()
 {
     SceSleep(1);
-    r226_setEmAll(0);
+    r226_setEmAll(0, 0);
 }
 
 // Task: the statue turns to watch the player (event cut 12).
@@ -476,7 +481,7 @@ static void R226EventRoboStartMain()
     while (CamCtrl.IsMotionEnd() == 0) {
         SceSleep(1);
     }
-    r226_setEmAll(1);
+    r226_setEmAll(1, 1);
     MotionSetCore(robo, &robo->Motion, ROOM_ARC_PTR(pG->pRoom, 0x43), 0, 0, 1, 0);
     CamCtrl.CutCall(0xA);
     while (MotionGetState(robo) == 0) {
@@ -536,7 +541,7 @@ static void R226EventRoboStartEnd()
     if (o) {
         o->setAng(o->ang.x, o->ang.y, 0.0f);
     }
-    r226_setEmAll(0);
+    r226_setEmAll(0, 1);
     SceExec(0x12, (TaskFunc) R226EmSetMain, 0, 0, SCE_PRIO_DEF_2, 0);
     rw->r_no_0 = 1;
     rw->r_no_1 = 0;

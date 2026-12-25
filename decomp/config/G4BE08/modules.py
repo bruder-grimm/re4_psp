@@ -264,6 +264,7 @@ UNITS = {
     ],
     "st2_2": [
         ("st2_2/em_wrap.cpp", None, "st/em_wrap.cpp", {".rodata": 0x0}),
+        ("st2_2/cSceObj.cpp", "cSceObj::move", "st/cSceObj.cpp", {}),   # PSP port: the lever of r214 on Easy (PS2)
         ("st2_2/r211.cpp", "R211Init", "st2/r211.cpp", {".rodata": 0xae8}),
         ("st2_2/r212.cpp", "R212Init", "st2/r212.cpp", {".rodata": 0xc80}),
         ("st2_2/r213.cpp", "R213Init", "st2/r213.cpp", {".rodata": 0xfb8}),

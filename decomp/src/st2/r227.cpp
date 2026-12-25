@@ -410,7 +410,9 @@ static void r227_setEmOnElv1()
     cEmWrap e2;
     cEmWrap e3;
     e0.setEm(0x85, -1, 1, 1, 1);
-    e1.setEm(0x86, -1, 1, 1, 1);
+    if (pG->game_country != 0) {   // PS2: one of the two on Easy
+        e1.setEm(0x86, -1, 1, 1, 1);
+    }
     SceExec(0x12, (TaskFunc) r227_checkEmFall, 0, 0, SCE_PRIO_DEF_2, 0);
     SceSleep(360);
     SceExec(0x12, (TaskFunc) r227_setEmOnElv2, 0, 0, SCE_PRIO_DEF_2, 0);

@@ -137,10 +137,12 @@ void R223Init()
     r223_work->em[0].setEm(0xD4, 5, 0, 1, 1);
     r223_work->em[2].setEm(0xD9, 5, 1, 1, 1);
     r223_work->em[3].setEm(0xDB, 5, 1, 1, 1);
-    r223_work->em[4].setEm(0xD7, 5, 1, 1, 1);
     r223_work->em[5].setEm(0xDA, 5, 1, 1, 1);
-    r223_work->em[7].setEm(0xD2, 5, 1, 1, 1);
-    r223_work->em[8].setEm(0xD3, 5, 1, 1, 1);
+    if (pG->game_mode >= 4) {   // PS2: not on Easy
+        r223_work->em[7].setEm(0xD2, 5, 1, 1, 1);
+        r223_work->em[8].setEm(0xD3, 5, 1, 1, 1);
+        r223_work->em[4].setEm(0xD7, 5, 1, 1, 1);
+    }
     if (setChange(1, 4, 3, 0x10, 0xCF) == 1) {
         AreaGetCenterPos(&pos, &SceAtPtr(0xB)->area);
         r223_work->em[16].setGoto(&pos, 7);
@@ -194,7 +196,9 @@ void R223Init()
         EstSet(0, -1, 0, 0, EFF_ROOM, 0x18, 1, ESP_CORE_KIND_ROOM01, 0, 0);
     }
     r223_work->em[21].setEm(0xE0, -1, 1, 1, 1);
-    r223_work->em[22].setEm(0xE1, -1, 1, 1, 1);
+    if (pG->game_mode >= 4) {
+        r223_work->em[22].setEm(0xE1, -1, 1, 1, 1);
+    }
     PlRegistMotion(0, 0, 0, 0, 0, 0, 0, 0, ROOM_ARC_PTR(pG->pRoom, 0x22), ROOM_ARC_PTR(pG->pRoom, 0x23),
                    ROOM_ARC_PTR(pG->pRoom, 0x24), ROOM_ARC_PTR(pG->pRoom, 0x25));
 }
@@ -622,7 +626,9 @@ static void r223_EmCheck()
         }
         if (RsfCheck(G_ROOM_ID, 1) == 0 && (pG->Room_flg[2] & 0x80000000) && isZouenGo2() == 1) {
             RsfSet(G_ROOM_ID, 1);
-            SceExec(0x12, (TaskFunc) r223_EmApper, 0, 0, SCE_PRIO_DEF_2, 0);
+            if (pG->game_mode >= 4) {   // PS2: not on Easy
+                SceExec(0x12, (TaskFunc) r223_EmApper, 0, 0, SCE_PRIO_DEF_2, 0);
+            }
         }
         timer++;
         if (timer > 100) {

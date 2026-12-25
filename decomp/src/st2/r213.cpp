@@ -87,7 +87,7 @@ static void R213SuMove();
 void R213SuBreakModel();
 static void R213EventSuBreakMain();
 static void R213EventSuBreakEnd();
-void R213EmSet();
+static void R213EmSet();
 void R213BridgeInit();
 void R213ChainInit(int no, u32 objId, int hitNo, int flagNo);
 void R213StatusSetSwitch(int on);
@@ -141,7 +141,7 @@ void R213Init()
         EvtMgr.EvtReadAram("event/evd/r213s00.evd", 0x2D, 0, 0, 0);
     } else {
         SceAtSetEnable(2, 0);
-        R213EmSet();
+        SceExec(0x12, (TaskFunc) R213EmSet, 0, 0, SCE_PRIO_DEF_2, 0);
     }
     R213SuInit();
     SceSetItemEvent(0xA, 0x81, 9, 9, OpenBoxTreasure, OpenedBoxTreasure, (void*) 0x81, 0);
@@ -337,8 +337,10 @@ void R213SuBreakModel()
     if (r213_work->eat[0]) {
         r213_work->eat[0]->setDisable();
     }
-    r213_work->em[0].setFlag(0x20000000);
-    r213_work->em[1].setFlag(0x20000000);
+    if (pG->game_country != 0) {
+        r213_work->em[0].setFlag(0x20000000);
+        r213_work->em[1].setFlag(0x20000000);
+    }
     r213_work->em[2].setFlag(0x20000000);
     r213_work->em[4].setFlag(0x20000000);
     r213_work->em[5].setFlag(0x20000000);
@@ -396,27 +398,39 @@ static void R213EventSuBreakEnd()
     SceExit();
 }
 
-// The enemies of the s00 event; the two behind the statue only while it stands.
-void R213EmSet()
+// Task (PS2 st2_2.rel B5C0): the enemies of the s00 event. Two come later: em[1] once em[0] is down (not on Easy),
+// em[8] once one of the others is. The GameCube has all of them, and two more behind the statue, from the start.
+static void R213EmSet()
 {
-    r213_work->em[0].setPtr(0xC2, -1, 0);
-    r213_work->em[1].setPtr(0xC3, -1, 0);
-    r213_work->em[2].setPtr(0xC4, -1, 0);
-    r213_work->em[4].setPtr(0xC6, -1, 0);
-    r213_work->em[5].setPtr(0xC7, -1, 0);
-    r213_work->em[7].setPtr(0xC9, -1, 0);
-    r213_work->em[8].setPtr(0xCA, -1, 0);
+    R213Work* w = r213_work;
+
+    if (pG->game_country != 0) {
+        w->em[0].setPtr(0xC2, -1, 0);
+    }
+    w->em[2].setPtr(0xC4, -1, 0);
+    w->em[4].setPtr(0xC6, -1, 0);
+    w->em[5].setPtr(0xC7, -1, 0);
+    w->em[7].setPtr(0xC9, -1, 0);
     if (RsfCheck(G_ROOM_ID, 2)) {
-        r213_work->em[0].setFlag(0x20000000);
-        r213_work->em[1].setFlag(0x20000000);
-        r213_work->em[2].setFlag(0x20000000);
-        r213_work->em[4].setFlag(0x20000000);
-        r213_work->em[5].setFlag(0x20000000);
-        r213_work->em[7].setFlag(0x20000000);
-        r213_work->em[8].setFlag(0x20000000);
-    } else {
-        r213_work->em[3].setPtr(0xC5, -1, 0);
-        r213_work->em[6].setPtr(0xC8, -1, 0);
+        if (pG->game_country != 0) {
+            w->em[0].setFlag(0x20000000);
+            w->em[1].setFlag(0x20000000);
+        }
+        w->em[2].setFlag(0x20000000);
+        w->em[4].setFlag(0x20000000);
+        w->em[5].setFlag(0x20000000);
+        w->em[7].setFlag(0x20000000);
+        w->em[8].setFlag(0x20000000);
+    }
+    for (;; SceSleep(1)) {
+        if (!RsfCheck(G_ROOM_ID, 12) && pG->game_country != 0 && !w->em[0].isActive()) {
+            w->em[1].setPtr(0xC3, -1, 0);
+            RsfSet(G_ROOM_ID, 12);
+        }
+        if (!RsfCheck(G_ROOM_ID, 13) && !(w->em[2].isActive() && w->em[4].isActive() && w->em[5].isActive() && w->em[7].isActive())) {
+            w->em[8].setPtr(0xCA, -1, 0);
+            RsfSet(G_ROOM_ID, 13);
+        }
     }
 }
 
@@ -1030,7 +1044,7 @@ static void R213Event()
         SubCharCtrl(SCC_KILL, 0);
         StaFlagOff(pG, STA_SUB_ASHLEY);
         EvtMgr.EvtReadExec("event/evd/r213s00.evd", 0x2D, EvtReadFlagNone);
-        R213EmSet();
+        SceExec(0x12, (TaskFunc) R213EmSet, 0, 0, SCE_PRIO_DEF_2, 0);
     }
 }
 

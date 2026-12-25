@@ -407,11 +407,11 @@ void R208Main()
     alive = SceCountEmAlive(0x10, 0x20);
     if (RsfCheck(G_ROOM_ID, 4) && RsfCheck(G_ROOM_ID, 6) == 0) {
         if (W->emSetWait == 0) {
-            if ((RsfCheck(G_ROOM_ID, 5) == 0 && getResetNum() <= 1) || (RsfCheck(G_ROOM_ID, 5) && getResetNum() <= 5)) {
+            if ((RsfCheck(G_ROOM_ID, 5) == 0 && getResetNum() <= 1) || (pG->game_mode >= 4 && RsfCheck(G_ROOM_ID, 5) && getResetNum() <= 8)) {
                 if (RsfCheck(G_ROOM_ID, 5)) {
-                    W->emSetWait = 590;
+                    W->emSetWait = 300;   // PS2 (GameCube: 590)
                 } else {
-                    W->emSetWait = 320;
+                    W->emSetWait = 190;   // PS2 (GameCube: 320)
                 }
                 if (alive <= 5) {
                     int no;
@@ -1403,20 +1403,10 @@ static void under_set_task()
             break;
         }
         if (i < (u32) W->underCnt) {
-            u32 max = 1;
-
-            if (pG->Game_level > 7) {
-                max = 4;
-            } else if (pG->Game_level > 5) {
-                max = 4;
-            } else if (pG->Game_level > 3) {
-                max = 3;
-            } else if (pG->Game_level > 1) {
-                max = 2;
-            }
-            if (getUnderEmNum() < max) {
-                if (pG->Game_level <= 6 && (i == 3 || i == 7)) {
-                } else if (pG->Game_level <= 3 && (i == 3 || i == 5 || i == 7)) {
+            if (getUnderEmNum() < 2) {   // PS2: two at a time on every level, the Easy list is shorter
+                if (pG->game_mode < 4 && (i >= 3 && (i & 1))) {
+                } else if (pG->Game_level < 7 && (i == 3 || i == 7)) {
+                } else if (pG->Game_level < 4 && (i == 3 || i == 5 || i == 7)) {
                 } else if (r208_underEmTbl[i] != -1) {
                     cEm* em = R208_EmSetEvent(&pG->Em_list[r208_underEmTbl[i]]);
 
@@ -1430,9 +1420,6 @@ static void under_set_task()
                     }
                 }
                 i++;
-                if (pG->Game_level <= 6) {
-                    SceSleep(0x2D);
-                }
             }
         }
         SceSleep(1);

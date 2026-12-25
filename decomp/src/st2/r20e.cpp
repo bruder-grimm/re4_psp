@@ -701,10 +701,16 @@ void r20e_startArmor()
     em4.setPtr(0xC1, 3, 0);
     em5.setPtr(0xC2, 3, 0);
     em6.setPtr(0xB2, 3, 0);
-    em0.setFlag(1);
     em1.setFlag(1);
-    em2.setFlag(1);
-    em3.setFlag(1);
+    SceAtSetEnable(19, 0);
+    if (pG->game_mode >= 5) {   // PS2: one armour instead of four on Easy
+        em0.setFlag(1);
+        em2.setFlag(1);
+        em3.setFlag(1);
+        SceAtSetEnable(20, 0);
+        SceAtSetEnable(21, 0);
+        SceAtSetEnable(22, 0);
+    }
     em0.setBeFlag(0x10000, 1);
     em1.setBeFlag(0x10000, 1);
     em2.setBeFlag(0x10000, 1);

@@ -3356,6 +3356,11 @@ skip:
         }
     } else if (pSys->language == 1) {
         switch (p_info->game_mode_disp) {
+#ifdef RE4_PSP   // EASY can be chosen on the USA disc too (title.cpp titleLevelInit)
+        case 3:
+            id->unitPtr(0x22, (ID_CLASS) type)->be_flag |= 8;
+            break;
+#endif
         case 5:
         default:
             id->unitPtr(0x17, (ID_CLASS) type)->be_flag |= 8;

@@ -387,6 +387,28 @@ void em35DmCkUpper(cEm35* em)
     cParts* p;
     f32 d;
 
+    // PS2: fire burns the upper body for 300
+    if (em->hp > 0 && em->dmg.isDamage() == 0) {
+        switch (DmgMgr.hitCheck(&em->pos, 0)) {
+        case DMG_TYPE_FIRE:
+        case DMG_TYPE_FLAME:
+        case DMG_TYPE_LAMP:
+        case DMG_TYPE_ENV_FIRE:
+            if (w->dieTimer == 0) {
+                w->dieTimer = 120;
+                LifeDownSet2(em, 300, 0, 0);
+                if (em->hp <= 0) {
+                    EmSetDie(em);
+                    EmSetDieCnt(em);
+                    em->setRno(2, 4, 0, 0);
+                } else {
+                    em->setRno(2, 5, 0, 0);
+                }
+                return;
+            }
+            break;
+        }
+    }
     if (em->dmg.m_Flag == 0) {
         return;
     }
@@ -718,7 +740,7 @@ static ATK_INFO em35_atk_tbl[13] = {
     { 500.0f, PL_DM_AUTO, 800, 0, 0xA, 0 },
     { 500.0f, PL_DM_AUTO, 800, 0, 0xA, 0 },
     { 500.0f, PL_DM_AUTO, 800, 0, 0xA, 0 },
-    { 700.0f, PL_DM_AUTO, 800, 0, 0xA, 0 },
+    { 750.0f, PL_DM_AUTO, 800, 0, 0xA, 0 },   // PS2 750 (GameCube 700)
 };
 
 // Cloth chains (em35ClothSet*): the type 1 tail and the hanging skin of both types.

@@ -3,6 +3,8 @@
 #include "types.h"
 #include "event.h"
 #include "em.h"
+#include "em_set.h"
+#include "sce.h"
 #include <math.h>
 extern "C" void glue_log(const char *fmt, ...);
 
@@ -137,6 +139,9 @@ extern "C" void re4_test_unlock()
 extern "C" void re4_test_omake(signed char *stage)
 {
     char t[8];
+    if (glue_switch_text("mode.txt", t, sizeof t)) {  // mode.txt "3" / "5" / "6" (test): Easy, Normal, Professional
+        pG->game_mode = t[0] - '0';
+    }
     if (!glue_switch_text("omake.txt", t, sizeof t)) {
         return;
     }
@@ -233,6 +238,12 @@ extern "C" void re4_test_pose(unsigned read_no)
     glue_log("pad: shot %u r%03x pose %.3f %.3f %.3f %.3f %.3f %.3f %.3f %.3f %.3f %.3f\n", read_no, pG->room_id,
              pPL->pos.x, pPL->pos.y, pPL->pos.z, c->Campos.x, c->Campos.y, c->Campos.z, c->Target.x, c->Target.y,
              c->Target.z, pPL->ang.y);
+    int n = 0;
+    for (EM_LIST *e = pG->Em_list; e < pG->Em_list + 256; e++) {
+        n += (e->be_flag & 2) != 0;
+    }
+    glue_log("pad: shot %u mode %d country %d level %d point %d life %d money %d, %d alive, %d set\n", read_no, pG->game_mode,
+             pG->game_country, pG->Game_level, (int)pG->point, pG->pl_life, (int)pG->peseta, SceCountEmAlive(0x10, 0x20), n);
 }
 extern "C" void re4_test_room(unsigned room, float x, float y, float z, float ry, unsigned rsf)
 {

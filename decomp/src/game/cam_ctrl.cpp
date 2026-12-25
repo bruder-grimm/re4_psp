@@ -914,7 +914,7 @@ void CameraControl::areaHitCheck()
         case 0:
             break;
         case 1:
-            if (pG->game_country == 0) {
+            if (pG->game_country == 0 && pSys->language == 0) {   // PS2: Easy also has country 0
                 attr = 4;
             }
             break;

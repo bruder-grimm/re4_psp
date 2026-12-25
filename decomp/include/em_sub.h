@@ -53,7 +53,7 @@ void EmCatchPLSet(cEm* em, f32 pl_dir, u32 mode, f32 x, f32 y, f32 z, void (*ft)
 int EmCatchMotionMove(cEm* pEm, f32 rot_rate, f32 pos_rate);
 int EmRackCk(cEm* pEm, Vec* pPos, f32 dir);
 int GetBulletPoint();
-void GetDropBullet(int* ret_id, int* ret_num);
+int GetDropBullet(int* ret_id, int* ret_num);
 int GetRecoveryPoint();
 void EmSetDropItem(cEm* pEm);
 void EmReserveDropItem(cEm* pEm);

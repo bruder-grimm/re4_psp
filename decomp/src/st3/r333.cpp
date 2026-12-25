@@ -674,7 +674,9 @@ static void gameResult()
         pG->game_cnt = 99;
     }
     ExtFlagOn(pSys, EXT_COSTUME);
-    ExtFlagOn(pSys, EXT_HARD_MODE);
+    if (pG->game_mode >= 5) {   // PS2: Easy does not unlock Professional
+        ExtFlagOn(pSys, EXT_HARD_MODE);
+    }
     ExtFlagOn(pSys, EXT_GET_OMAKE_ADA_GAME);
     if (ExtFlagChk(pSys, EXT_GET_OMAKE_ETC_GAME) == 0) {
         MercSysSaveWork save;

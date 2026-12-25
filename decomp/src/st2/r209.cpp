@@ -1095,7 +1095,7 @@ static void r209_2ndBattleEmSet()
             }
             break;
         case 1:
-            if ((u32) r209_work->snipeCnt <= 2) {
+            if ((u32) r209_work->snipeCnt <= (pG->game_country == 0 ? 0u : 2u)) {   // PS2: Easy waits for the last one
                 SceExec(0x12, (TaskFunc) r209_RotateDoor, (void*) 4, 0, SCE_PRIO_DEF_2, 0);
                 step = 2;
                 SceExec(0x12, (TaskFunc) r209_RotateDoor, (void*) 5, 0, SCE_PRIO_DEF_2, 0);
@@ -1120,7 +1120,7 @@ static void r209_2ndBattleEmSet()
             break;
         }
         open = 0;
-        if (FlagChkVar(r209_work->atOn, 64) && (pG->Room_flg[0] & 0x04000000) == 0) {
+        if (pG->game_country != 0 && FlagChkVar(r209_work->atOn, 64) && (pG->Room_flg[0] & 0x04000000) == 0) {   // PS2: not on Easy
             if ((done ^ 1) & 1) {
                 cnt = r209_work->em[0].w.isActive() == 0;
                 if (r209_work->em[1].w.isActive() == 0) {
@@ -1164,9 +1164,11 @@ static void r209_2ndBattleBowgunAppear()
     wp->task[1] = 0;
     wp->task[0] = 0;
     SceEventStart(1);
-    r209_work->task[0] = SceExec(0x12, (TaskFunc) r209_RotateDoor, 0, 0, SCE_PRIO_DEF_2, 0);
     r209_work->task[1] = SceExec(0x12, (TaskFunc) r209_RotateDoor, (void*) 1, 0, SCE_PRIO_DEF_2, 0);
-    r209_work->task[2] = SceExec(0x12, (TaskFunc) r209_RotateDoor, (void*) 2, 0, SCE_PRIO_DEF_2, 0);
+    if (pG->game_country != 0) {   // PS2: two of the four on Easy
+        r209_work->task[0] = SceExec(0x12, (TaskFunc) r209_RotateDoor, 0, 0, SCE_PRIO_DEF_2, 0);
+        r209_work->task[2] = SceExec(0x12, (TaskFunc) r209_RotateDoor, (void*) 2, 0, SCE_PRIO_DEF_2, 0);
+    }
     pG->Room_flg[0] &= ~0x00100000;
     SceSetEventCancel(1, (TaskFunc) r209_2ndBattleBowgunAppearEndProc, 0, 0xB, 1);
     CamCtrl.CutCall(0x12);
@@ -1190,6 +1192,9 @@ static void r209_2ndBattleBowgunAppearEndProc()
 
     if (pG->Room_flg[0] & 0x00100000) {
         for (i = 0; i < 4; i++) {
+            if (pG->game_country == 0 && (i == 0 || i == 2)) {
+                continue;
+            }
             r209_work->door[i].setClosed();
             if (r209_work->task[i] != NULL) {
                 SceKill(r209_work->task[i]);
@@ -1394,6 +1399,9 @@ static void r209_BridgeAppearCheckEnd()
     r209_work->sat1 = SatMgr.create(ROOM_ARC_PTR(pG->pRoom, 5), 0, &r209_zeroVec, &r209_zeroVec, 1);
     r209_work->eat1 = EatMgr.create(ROOM_ARC_PTR(pG->pRoom, 0x12), 0, &r209_zeroVec, &r209_zeroVec, 2);
     SatMgr.destroy(r209_work->sat2);
+    if (pG->game_country == 0) {   // PS2: nobody comes over the bridge on Easy
+        return;
+    }
     r209_work->em[21].w.setEm(0xA1, 3, 1, 0, 0);
     r209_work->em[22].w.setEm(0xA2, 3, 1, 0, 0);
     // the rest of the function inside the hit arm: the sleep body is laid out after it (`beq SLEEP; ..; b END`)

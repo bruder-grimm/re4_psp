@@ -518,7 +518,7 @@ static void r11c_EventBesiegedStart()
                 ladder->setOn();
             }
         }
-        if (kill > 39 || t > 8999 || DebugTrg(0) == 1) {
+        if (kill >= (pG->game_mode < 4 ? 30 : 40) || t >= (pG->game_mode < 4 ? 7200 : 9000) || DebugTrg(0) == 1) {   // PS2: shorter on Easy
             break;
         }
         SceDebugDisp("T[%d]", 9000 - t);

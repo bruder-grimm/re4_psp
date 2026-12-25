@@ -263,6 +263,21 @@ void GameTask()
     }
 }
 
+// PS2: what follows from the chosen difficulty. Easy also takes the "country 0" (easier) branches of the
+// rooms and room triggers. Called again after a load, so older Easy saves get them too.
+static void GameModeApply()
+{
+    if (pG->game_mode == 6) {
+        SysFlagOn(pG, SYS_HARD_MODE);
+    } else {
+        SysFlagOff(pG, SYS_HARD_MODE);
+    }
+    if (pG->game_mode == 0) {
+        pG->game_mode = pG->game_country == 0 ? 3 : 5;
+    }
+    pG->game_country = pG->game_mode < 4 ? 0 : 1;
+}
+
 // Rno0 == 0: game start. Inits cloth, messages, sub screen, cockpit, lights, scenario, player, items
 // (System_flg 0x2000 = new game), merchant and play time; System_flg 0x100 (continue/load) loads
 // the save; sets the difficulty points and door flags, then Rno0 = 1.
@@ -274,15 +289,10 @@ void gameInit()
         c.w = 0;
         GXSetCopyClear(c.c, 0xFFFFFF);
     }
-    if (pG->game_mode == 6) {
-        SysFlagOn(pG, SYS_HARD_MODE);
-    }
+    GameModeApply();
     if (SysFlagChk(pG, SYS_OMAKE_ETC_GAME) || pG->pl_type == 4) {
 #line 232 "D:/Bio4/Prog/game.cpp"
         Game.omake_wep_addr = MEM_ALLOC(0x70000, 1, 13);
-    }
-    if (pG->game_mode == 0) {
-        pG->game_mode = 5;
     }
     cMes.gameInit();
     SubScreenGameInit();
@@ -306,6 +316,7 @@ void gameInit()
     }
     if (FlagChkSignW(pG->System_flg, SYS_OMAKE_ADA_GAME) || (SysFlagChk(pG, SYS_OMAKE_ETC_GAME))) {
         pG->game_mode = 5;
+        GameModeApply();
     }
     if (SysFlagChk(pG, SYS_NEW_GAME) || pG->SaveKind == 3) {
         GamePointInit(0);
@@ -872,6 +883,7 @@ bool cGameSave::load(SAVE_DATA_HEAD* head)
 
         memcpy(save, head->pGlobal, sizeof(GameSaveBlock));
     }
+    GameModeApply();
     if (pG->SaveKind == 3) {
         clearGlobalSaveData();
         RoomData.clear(head->pRm);
@@ -1356,7 +1368,7 @@ void gameRoomMemInit()
 }
 
 // Sets the starting difficulty points by game mode (normal 5500, professional 11000, easy 4500,
-// Separate Ways 4000 / room specific, Assignment Ada 9999) and applies them (GameAddPoint(0)).
+// Mercenaries room specific, Assignment Ada 6500; PS2 values) and applies them (GameAddPoint(0)).
 void GamePointInit(u32 type)
 {
     switch (type) {
@@ -1380,7 +1392,7 @@ void GamePointInit(u32 type)
         }
         break;
     case 1:
-        pG->point = 0x270F;
+        pG->point = 6500;   // PS2
         break;
     case 2:
         switch (pG->room_id) {
@@ -1388,12 +1400,9 @@ void GamePointInit(u32 type)
         default:
             pG->point = 0x157C;
             break;
-        case 0x402:
-            pG->point = 0x1388;
-            break;
-        case 0x403:
+        case 0x403:   // PS2
         case 0x404:
-            pG->point = 0xFA0;
+            pG->point = 4500;
             break;
         }
         break;
@@ -1403,8 +1412,8 @@ void GamePointInit(u32 type)
 
 // Dynamic difficulty: adds the LVADD_* delta for the event (death -800, damage -400/-500, misses
 // -1..-50, critical hit / kill / recovery +1..+75), scaled by the current rank (upTbl/dnTbl), clamps
-// to 0..11000 (fixed 9999 for Ada, max in professional/shooting range, min 1000 outside Japan) and
-// recomputes pG->Game_level (points/1000; /1833 easy, /2750 Separate Ways, fixed 10 professional).
+// to 0..11000 (fixed 6500 for Ada, max in professional/shooting range, min 1000 except on Easy) and
+// recomputes pG->Game_level (points/1000; /1834 easy, /2750 very easy, fixed 10 professional).
 void GameAddPoint(int type)
 {
     int add;
@@ -1417,7 +1426,7 @@ void GameAddPoint(int type)
         add = 0;
         break;
     case 1:
-        add = -800;
+        add = -1200;   // PS2
         break;
     case 2:
         add = -400;
@@ -1460,8 +1469,8 @@ void GameAddPoint(int type)
         break;
     }
     {
-        f32 upTbl[11] = {2.0f, 1.5f, 1.3f, 1.2f, 1.1f, 1.0f, 0.9f, 0.8f, 0.7f, 0.6f, 0.5f};
-        f32 dnTbl[11] = {0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1.0f, 1.1f, 1.2f, 1.3f, 1.5f, 2.0f};
+        f32 upTbl[11] = {1.5f, 1.4f, 1.3f, 1.2f, 1.1f, 1.0f, 0.9f, 0.8f, 0.7f, 0.6f, 0.5f};
+        f32 dnTbl[11] = {0.75f, 0.8f, 0.85f, 0.9f, 0.95f, 1.0f, 1.1f, 1.2f, 1.3f, 1.5f, 2.0f};
 
         if (type != 0) {
             if (type != 14) {
@@ -1475,6 +1484,9 @@ void GameAddPoint(int type)
                     rate = upTbl[rank];
                 } else {
                     rate = dnTbl[rank];
+                }
+                if (pG->game_mode == 3) {   // PS2: Easy moves faster both ways
+                    rate *= add > 0 ? 2.5f : 1.5f;
                 }
                 if (add > 0) {
                     add = (int) (((f32) add + 0.5f) * rate);
@@ -1492,7 +1504,7 @@ void GameAddPoint(int type)
         pG->point = 0;
     }
     if (SysFlagChk(pG, SYS_OMAKE_ADA_GAME)) {
-        pG->point = 0x270F;
+        pG->point = 6500;   // PS2
     }
     if (SysFlagChk(pG, SYS_HARD_MODE)) {
         pG->point = 0x2AF7;
@@ -1500,7 +1512,7 @@ void GameAddPoint(int type)
     if (pG->shooting_mode != 0) {
         pG->point = 0x2AF7;
     }
-    if (pG->game_country != 0) {
+    if (pG->game_mode != 3) {   // PS2: no floor on Easy
         if (pG->point < 1000) {
             pG->point = 1000;
         }
@@ -1509,12 +1521,12 @@ void GameAddPoint(int type)
         switch (pG->room_id) {
         case 0x401:
             break;
-        case 0x402:
-            pG->point = 0x1388;
+        case 0x402:   // PS2 values
+            pG->point = 5500;
             break;
         case 0x403:
         case 0x404:
-            pG->point = 0xFA0;
+            pG->point = 4500;
             break;
         }
         pG->Game_level = pG->point / 1000;
@@ -1529,15 +1541,12 @@ void GameAddPoint(int type)
             pG->Game_level = 10;
             break;
         case 3:
-            pG->Game_level = pG->point / 1833;
+            pG->Game_level = pG->point / 1834;
             break;
         case 1:
             pG->Game_level = pG->point / 2750;
             break;
         }
-    }
-    if (SysFlagChk(pG, SYS_OMAKE_ADA_GAME)) {
-        pG->Game_level = 6;
     }
 }
 
@@ -1552,6 +1561,9 @@ void GamePointBossReset()
         return;
     }
     if (SysFlagChk(pG, SYS_CONTINUE_AFTER)) {
+        return;
+    }
+    if (pG->game_mode == 3) {   // PS2: Easy stays easy
         return;
     }
     if (pG->point < 0x157C) {

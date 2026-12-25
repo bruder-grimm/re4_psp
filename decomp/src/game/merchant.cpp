@@ -17,13 +17,13 @@
 MERCHANT_INFO merchant_info_A = {0, -10, -10, -10, -10, 10000, 5, 10, 10, 10, 20, 30, 70, 30, 10};
 
 LEVEL_PRICE level_price[] = {
-    {0x23, {700, 1000, 1500, 2000, 3000, 4000, 0}, {500, 1200, 0}, {400, 1000, 0}, {400, 600, 1000, 1500, 2000, 0, 0}},
+    {0x23, {700, 1000, 1500, 1800, 2000, 5700, 0}, {500, 1200, 0}, {400, 1000, 0}, {400, 600, 800, 1000, 1200, 0, 0}},
     {0x25, {1500, 2000, 2400, 2800, 4500, 8000, 0}, {1000, 1500, 0}, {600, 1000, 0}, {600, 800, 1200, 1600, 2200, 0, 0}},
     {0x03, {1500, 1700, 2000, 2500, 3500, 0, 0}, {0, 0, 0}, {600, 1500, 0}, {700, 1000, 1200, 1600, 2000, 3500, 0}},
     {0x21, {1000, 1500, 2000, 2500, 3500, 4000, 0}, {1000, 2000, 0}, {800, 1800, 0}, {800, 1000, 1500, 1800, 2400, 0, 0}},
     {0x27, {1500, 1800, 2400, 3000, 4000, 8000, 0}, {1000, 2000, 0}, {800, 1500, 0}, {800, 1000, 1500, 2000, 2500, 0, 0}},
     {0x29, {2500, 3000, 3500, 5000, 7000, 15000, 0}, {0, 0, 0}, {1500, 2000, 0}, {1500, 2000, 2500, 0, 0, 0, 0}},
-    {0x2C, {1500, 2000, 2500, 3000, 4500, 9000, 0}, {0, 0, 0}, {700, 1500, 0}, {800, 1000, 1200, 1500, 2000, 0, 0}},
+    {0x2C, {1500, 2000, 2500, 3000, 4000, 4000, 0}, {0, 0, 0}, {700, 1500, 0}, {800, 1000, 1200, 1500, 2000, 0, 0}},
     {0x2D, {2500, 2800, 3200, 4000, 6000, 0, 0}, {0, 0, 0}, {800, 1500, 0}, {1000, 1200, 1600, 1800, 2500, 6000, 0}},
     {0x94, {2000, 2400, 2800, 3200, 5000, 12000, 0}, {0, 0, 0}, {700, 2000, 0}, {1000, 1200, 1500, 2000, 2500, 0, 0}},
     {0x2E, {1000, 1200, 2000, 2500, 3500, 8000, 0}, {0, 0, 0}, {800, 1800, 0}, {600, 800, 1200, 1800, 2500, 0, 0}},
@@ -31,7 +31,7 @@ LEVEL_PRICE level_price[] = {
     {0x30, {700, 1400, 1800, 2400, 3500, 10000, 0}, {0, 0, 0}, {500, 1500, 0}, {700, 1500, 2000, 2500, 3500, 0, 0}},
     {0x36, {2500, 4500, 3000, 0, 0, 0, 0}, {0, 0, 0}, {1800, 0, 0}, {2500, 4000, 0, 0, 0, 0, 0}},
     {0x34, {2500, 2500, 3000, 3000, 3500, 5000, 0}, {0, 0, 0}, {1500, 2000, 0}, {1500, 1800, 2000, 2500, 3000, 0, 0}},
-    {0x2A, {6000, 8000, 0, 0, 0, 0, 0}, {0, 0, 0}, {2000, 3000, 0}, {3000, 4000, 0, 0, 0, 0, 0}},
+    {0x2A, {6200, 7800, 0, 0, 0, 0, 0}, {0, 0, 0}, {2000, 3000, 0}, {3000, 4000, 0, 0, 0, 0, 0}},
     {0x37, {4000, 5000, 7000, 9000, 12000, 20000, 0}, {0, 0, 0}, {2500, 5000, 0}, {1500, 2000, 2500, 3500, 5000, 0, 0}},
 };
 
@@ -210,7 +210,7 @@ LevelEntry level_ext_normal[] = {
 };
 
 static LevelEntry level_ext_sw500[] = {
-    {0x37, {7, 1, 3, 6}},
+    {0x37, {7, 1, 3, 7}},
     {0xFFFF},
 };
 
@@ -427,11 +427,13 @@ StockEntry stock_2st_general[] = {
 
 StockEntry stock_r20f[] = {
     {0x7F, 1},
+    {0x05, 1},
     {0xFFFF},
 };
 
 static StockEntry stock_r229[] = {
     {0x2D, 1},
+    {0x05, 1},
     {0xFFFF},
 };
 
@@ -587,22 +589,23 @@ StockEntry stock_ext_tompson[] = {
     {0xFFFF},
 };
 
+// The prices are the PS2 version's (SLUS-21134, table at 0x2F0D08).
 PRICE_INFO g_item_price_tbl[] = {
-    {0x7F, 6000, 1}, {0x7E, 4000, 1}, {0x7D, 3000, 1}, {0xFE, 6000, 1},
-    {0xA9, 1000, 1}, {0x54, 1000, 1}, {0x55, 1000, 1}, {0x04, 10, 1},
-    {0x18, 30, 1}, {0x00, 100, 1}, {0x07, 30, 1}, {0x20, 6, 1},
+    {0x7F, 7300, 1}, {0x7E, 4000, 1}, {0x7D, 2400, 1}, {0xFE, 6000, 1},
+    {0xA9, 300, 1}, {0x54, 600, 1}, {0x55, 900, 1}, {0x04, 10, 1},
+    {0x18, 24, 1}, {0x00, 100, 1}, {0x07, 30, 1}, {0x20, 4, 1},
     {0x46, 100, 1}, {0x6A, 10, 1}, {0x1A, 120, 1}, {0x0E, 100, 1},
     {0x02, 200, 1}, {0x01, 400, 1}, {0x23, 700, 1}, {0x25, 1320, 1},
     {0x40, 0, 1}, {0x21, 1900, 1}, {0x27, 2250, 1}, {0x29, 3200, 1},
-    {0x2A, 6300, 1}, {0x03, 6850, 1}, {0x37, 0, 1}, {0x2C, 1820, 1},
-    {0x94, 2990, 1}, {0x2D, 3240, 1}, {0x2E, 1050, 1}, {0x2F, 3200, 1},
-    {0x30, 1320, 1}, {0x36, 2300, 1}, {0x34, 65535, 1}, {0x35, 3000, 1},
+    {0x2A, 7070, 1}, {0x03, 6850, 1}, {0x37, 0, 1}, {0x2C, 1856, 1},
+    {0x94, 3032, 1}, {0x2D, 4012, 1}, {0x2E, 1050, 1}, {0x2F, 3200, 1},
+    {0x30, 880, 1}, {0x36, 480, 1}, {0x34, 65535, 1}, {0x35, 3000, 1},
     {0x17, 6000, 1}, {0x6D, 65535, 1}, {0x42, 400, 1}, {0x43, 400, 1},
     {0x44, 700, 1}, {0x45, 1000, 1}, {0xAA, 800, 1}, {0xC5, 2000, 1},
     {0x08, 60, 1}, {0x09, 120, 1}, {0x0A, 600, 1}, {0x95, 150, 1},
     {0x97, 460, 1}, {0x06, 100, 1}, {0x19, 200, 1}, {0x1C, 600, 1},
     {0x12, 240, 1}, {0x13, 400, 1}, {0x14, 400, 1}, {0x16, 900, 1},
-    {0xA8, 1000, 1}, {0x15, 2000, 1}, {0x05, 1000, 1}, {0x57, 200, 1},
+    {0xA8, 1000, 1}, {0x15, 2000, 1}, {0x05, 500, 1}, {0x57, 200, 1},
     {0x77, 1000, 1}, {0x58, 1000, 1}, {0x89, 100, 1}, {0x59, 1000, 1},
     {0x8A, 100, 1}, {0x5A, 1000, 1}, {0x5B, 1000, 1}, {0x5C, 1000, 1},
     {0x5D, 1000, 1}, {0x5F, 300, 1}, {0x60, 300, 1}, {0x61, 300, 1},
@@ -838,7 +841,7 @@ void MerchantRoomInit()
         break;
     case 0x229:
         if (!RoomData.checkPassed(0x229, 0)) {
-            levelDataAdd(merchantData, level_null);
+            levelDataAdd(merchantData, level_r229);
             stockDataAdd(merchantData, stock_r229);
         }
         break;
@@ -1022,6 +1025,9 @@ void stockDataAdd(MERCHANT_DATA* d, StockEntry* tbl)
                 found = 1;
                 break;
             }
+        }
+        if (tbl->id == 0xFE && pG->game_mode >= 6) {   // PS2: not on Professional
+            found = 1;
         }
         if (!found) {
             int added;
@@ -1211,15 +1217,19 @@ int Merchant::stockNum(u16 id)
     if (itemType(id) == 9) {
         return ItemMgr.search(id) == 0;
     }
-    if (id == 0x38 || id == 0x35) {
+    if (id == 0x38 || id == 0x35 || id == 0x6D) {
         return ItemMgr.search(id) == 0;
     }
     switch (id) {
-    case 0xFE:
-        if (ItemMgr.num(0xFE) != 0) {
-            return 0;
-        }
-        return pG->pl_costume != 2 && pG->pl_costume != 3;
+    case 0xFE:   // PS2: not on Professional, no costume check
+        return pG->game_mode < 6 && ItemMgr.num(0xFE) == 0;
+    case 0x05: {
+        // PS2: the first aid spray is offered while the player carries few remedies (a plain green herb counts half)
+        int n = 2 * (ItemMgr.num(0x12) + ItemMgr.num(0x14) + ItemMgr.num(0x16) + ItemMgr.num(0x13) + ItemMgr.num(0x15) +
+                     ItemMgr.num(0x05)) + ItemMgr.num(0x06);
+
+        return n >= 4 ? 0 : (n > 2 ? 1 : 2);
+    }
     case 0x7D:
         if (ItemMgr.num(0x7F) != 0 || ItemMgr.num(0x7E) != 0 || ItemMgr.num(0x7D) != 0) {
             return 0;
@@ -1407,6 +1417,16 @@ int checkSellingItem(ITEM_ID id)
     case 0xC5:
         ret = 0;
         break;
+    // PS2: each treasure map is sold in its own stage only
+    case 0xA9:
+        ret = pG->stage_no == 1;
+        break;
+    case 0x54:
+        ret = pG->stage_no == 2;
+        break;
+    case 0x55:
+        ret = pG->stage_no == 3;
+        break;
     }
     return ret;
 }
@@ -1574,7 +1594,7 @@ int Merchant::buyupPrice(u16 id, int num)
     if (type == 5 || type == 0xC) {
         return (int) ((f32) price * 1.0f);
     }
-    if (type == 1 || type == 2) {
+    if (type == 1 || type == 2 || type == 9) {   // 9: PS2
         return (int) ((f32) price * half);
     }
     if (type == 3 || type == 6) {
@@ -1591,12 +1611,17 @@ int Merchant::buyupPrice(u16 id, int num)
 int Merchant::buyupPrice(cItem* item, int num)
 {
     int price = buyupPrice(item->id, num);
+    if (item->id == 0x6D || item->id == 0x34) {   // PS2: a fixed price
+        return 500000;
+    }
     const f32 rate = 0.5f; // pool entry before the 0x4330 magic; the literal is folded at every use
     int type;
     int lv;
 
     if (itemType(item->id) == 1 && num == 1) {
-        price += buyupPrice(WeaponId2BulletId(item->id, item->getBulletType()), item->bullet & 0x1FFF);
+        if (item->id != 0x37) {
+            price += buyupPrice(WeaponId2BulletId(item->id, item->getBulletType()), item->bullet & 0x1FFF);
+        }
         for (type = 0; type <= 3; type++) {
             int lvMax = 0;
 
@@ -1666,6 +1691,9 @@ int Merchant::sellPrice(u16 id, int num)
     } else if (id == 0x6D || id == 0x34) {
         price = 1000000;
     } else {
+        if (id == 0x7D && pG->game_mode < 5) {   // PS2: half price on Easy
+            price = 12000;
+        }
         if (itemType(id) == 1 && num == 1) {
             u16 bid = WeaponId2BulletId(id, 0);
             int m = WeaponId2ChargeNum(id, 1);

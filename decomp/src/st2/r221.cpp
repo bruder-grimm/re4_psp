@@ -164,9 +164,11 @@ void r221_checkShutterOpen()
 
     em.setPtr(0x8C, -1, 1);
     if (!((pG->Room_flg[0] & 0x00800000) && em.checkStatus(EM_STATUS_ACTIVE) == 0)) {
+        u32 time = pG->game_country == 0 ? 900 : 1800;   // PS2: shorter on Easy
+
         i = 0;
         do {
-            SceDebugDisp("SHT[%d]", 1800 - i);
+            SceDebugDisp("SHT[%d]", time - i);
             em.setPtr(0x8C, -1, 1);
             if ((pG->Room_flg[0] & 0x00800000) && em.checkStatus(EM_STATUS_ACTIVE) == 0) {
                 SceSleep(30);
@@ -174,7 +176,7 @@ void r221_checkShutterOpen()
             }
             SceSleep(1);
             i++;
-        } while (i < 1800);
+        } while (i < time);
         while (SceCheckEventStart() != 1) {
             SceSleep(1);
         }
@@ -631,13 +633,14 @@ static void r221_checkElevatorArrive()
 {
     u32 i;
     u32 k = 1;
-    u32 thr = 7200 * k / 7;
+    u32 time = pG->game_country == 0 ? 5400 : 7200;   // PS2: shorter on Easy
+    u32 thr = time * k / 7;
 
-    for (i = 0; i < 7200; i++) {
-        SceDebugDisp("ELV[%d]", 7200 - i);
+    for (i = 0; i < time; i++) {
+        SceDebugDisp("ELV[%d]", time - i);
         if (i >= thr) {
             k++;
-            thr = 7200 * k / 7;
+            thr = time * k / 7;
             r221_setElevatorEff(k);
         }
         cEmWrap em;
@@ -808,8 +811,9 @@ static void r221_checkBossAppear()
     em0.setFlag(2);
     em1.setPtr(0x8C, -1, 1);
     em1.setFlag(2);
-    for (i = 0; i < 900; i++) {
-        SceDebugDisp("BOS[%d]", 900 - i);
+    u32 time = pG->game_country == 0 ? 600 : 900;   // PS2: shorter on Easy
+    for (i = 0; i < time; i++) {
+        SceDebugDisp("BOS[%d]", time - i);
         if (RsfCheck(G_ROOM_ID, 8)) {
             break;
         }
@@ -953,7 +957,7 @@ static void r221_checkSwitchboard()
     SceSleep(15);
     r221_setElevatorEff(1);
     pG->Room_flg[0] |= 0x04000000;
-    SceMesSet(4, 0x30, 1, 0x64, R221_MES_Y);
+    SceMesSet(pG->game_country == 0 ? 10 : 4, 0x30, 1, 0x64, R221_MES_Y);   // PS2: the text names the shorter time
     SceMesWait();
     while (CamCtrl.IsMotionEnd() == 0) {
         SceSleep(1);

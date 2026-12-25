@@ -1123,6 +1123,7 @@ static void em39_R1_Failure(cEm39* em)
         em->pos.z = -9417.92f;
         em->ang.y = -0.8901179f;
         MotionSetCore(em, &em->Motion, ARC(EM39_MOT_FAILURE), ARC(EM39_SEQ_FAILURE), 0, 1, 0);
+        LifeDownSet2(pPL, 1000, 0, 1);   // PS2: the lost knife exchange costs the player 1000
         SetPlDamage(em, plem39_Failure);
         EstSet(em, -1, 0, 0, EFF_EM39, 0x44, 0, w->EffKindId, em, 0);
         w->Arm_rno = 6;
@@ -3419,6 +3420,7 @@ static void em39_R1_Knife4Atk(cEm39* em)
         }
         EM39_K4_EFF_DELETE(em, w);
         EstSet(em, -1, 0, 0, EFF_EM39, 0x26, 0, ESP_CORE_KIND_NONE, em, 0);
+        LifeDownSet2(em, 100, 0, 1);   // PS2: the won knife exchange costs him 100
         w->Timer = 10;
         em->r_no_2++;
     case 0xB:

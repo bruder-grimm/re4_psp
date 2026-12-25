@@ -880,7 +880,8 @@ static void incResetNum()
 // Places the next enemy of the reset list every 210 frames while few are alive.
 void em_reset()
 {
-    if ((u32) getResetNum() <= 7 && (u32) SceCountEmAlive(0x10, 0x20) <= 3) {
+    if (getResetNum() < (pG->game_mode < 4 ? 2 : 8) &&   // PS2: two on Easy
+         (u32) SceCountEmAlive(0x10, 0x20) <= 3) {
         if (r222_work->resetTimer > 0) {
             r222_work->resetTimer--;
         } else {

@@ -22,7 +22,10 @@
 #include "emrock.h"
 #include "em_set.h"
 #include "em_wrap.h"
+#include "cSceObj.h"
+#include "sofdec.h"
 #include "etc_model.h"
+#include "mes.h"
 #include "player.h"
 #include "cam_ctrl.h"
 #include "cam_extra.h"
@@ -93,6 +96,8 @@ struct R214Work {
     cEmWrap em5[5];          // 0x650
     cEmWrap em3b[3];         // 0x68C
     cEmWrap em2[2];          // 0x6B0
+    cSat* bridgeAt;          // PS2: the effect collision of the bridge
+    cSceObj lever;           // PS2, Easy: the lever that turns the bridge
 };
 
 
@@ -137,6 +142,97 @@ static const R214CatapultData r214_catTbl[3] = {
 };
 static const Vec r214_rockOfs = {0.0f, 800.0f, -2400.0f};
 
+// PS2: the collision and the areas of the bridge, before (0) and after (1) it turned.
+static void r214_setBridge(int turned)
+{
+    Vec zero = {0.0f, 0.0f, 0.0f};
+    int i;
+
+    if (r214_work->bridgeAt) {
+        EatMgr.destroy(r214_work->bridgeAt);
+    }
+    if (turned) {
+        for (i = 0x15; i <= 0x16; i++) {
+            SmdGetObjPtr(i)->ang.y = 1.5707964f;
+            SmdGetObjPtr(i)->matUpdate();
+        }
+    }
+    SceAtSetEnable(5, turned);
+    SceAtSetEnable(6, !turned);
+    r214_work->bridgeAt = EatMgr.create(ROOM_ARC_PTR(pG->pRoom, 0x12), 0, &zero, &zero, turned ? 2 : 1);
+}
+
+static void r214_closedDoor()
+{
+    SceUpCut(1, -1, 0, 0);
+    SceExit();
+}
+
+// PS2: the way to the tower (r215) is open, or on Easy walled up, with a lever beside it.
+static void r214_setWay(int easy)
+{
+    SmdSetTrans(0x31, 1);
+    SceAtSetEnable(26, 1);
+    SmdSetTrans(0x2B, !easy);
+    SmdSetTrans(0x2C, easy);
+    SmdSetTrans(0x2D, !easy);
+    SmdSetTrans(0x30, easy);
+    SmdSetTrans(0x2F, easy);
+    SceAtSetEnable(23, !easy);
+    SceAtSetEnable(24, easy);
+    SceAtSetEnable(25, !easy);
+    SceAtSetEnable(27, easy);
+    SceAtPtr(7)->mes.mes_no = easy;
+    if (easy) {
+        SceAtSetActColor(3, 0);
+        SceAtPtr(3)->id = SCEAT_ID_EXEC;
+        SceAtDataSet_exec(3, SCE_LEVEL10, 0, (TaskFunc) r214_closedDoor, 0, 1);
+    }
+}
+
+// PS2, Easy: the lever turns the bridge at once, without the tower.
+static void r214_useLever()
+{
+    SceMesSet(3, 0, 1, 0x64, 0x150 - cMes.getLineGap(0) - cMes.getFontHeight(0) - 1);
+    if (SceMesGetSelection() != 1) {
+        SceExit();
+    }
+    ScfFlagOn(pG, SCF_R217_PUZZLE_CLEAR);
+    SceAtSetEnable(27, 0);
+    SceEventStart(0);
+    SndCall(6, 1, 0, 0, 0, 0);
+    while (r214_work->lever.move()) {
+        SceSleep(1);
+    }
+    SceSleep(15);
+    systemVISetBlack(1);
+    Sofdec.Initialize("movie/r214_ev.sfd", 0);
+    SceSleep(1);
+    SceEventEnd(0);
+    r214_setBridge(1);
+    SndRoomBgmStart(0, 0);
+    SndRoomBgmStart(1, 0);
+    SceExit();
+}
+
+// PS2 (st2_2.rel DDE0): the room on Easy, without the catapults and their enemies.
+static void r214_initEasy()
+{
+    Vec ang = {0.0f, 0.0f, 1.6f};
+
+    r214_setWay(1);
+    setEm(0xE4, 4, 0, 1, 0);
+    r214_work->lever.initMove1_ang(SmdGetObjPtr(0x30), 20, &ang, 20.0f, 0.0f, 4);
+    r214_work->lever.setVibration(3, 3, 2.0f, 0.0f, 2.0f);
+    if (!ScfFlagChk(pG, SCF_R217_PUZZLE_CLEAR)) {
+        r214_setBridge(0);
+        SceAtDataSet_exec(27, SCE_LEVEL10, 0, (TaskFunc) r214_useLever, 0, 1);
+    } else {
+        r214_setBridge(1);
+        r214_work->lever.setEndPos();
+    }
+}
+
 // Room init for the castle wall with the three catapults. Until the catapults are silenced
 // (Scenario_flg[1] 0x40000000) it sets up the patrols, the catapult crew event and the third wave.
 void R214Init()
@@ -161,17 +257,23 @@ void R214Init()
     if (pG->Part == 2) {
         r214_work->bridgeFlag = 1;
         SceExec(0x12, (TaskFunc) r214_BridgeRotate, 0, 0, SCE_PRIO_DEF_2, 0);
-    } else if (!ScfFlagChk(pG, SCF_R217_PUZZLE_CLEAR)) {
+        goto init_end;
+    }
+    if (RsfCheck(G_ROOM_ID, 5) == 0) {
+        if (!ScfFlagChk(pG, SCF_R217_PUZZLE_CLEAR)) {
+            EvtMgr.EvtReadAram("event/evd/r214s00.evd", (u8) GetEmIdFromList(0xE4), 0, 0, 0);
+        }
+        SceAtDataSet_exec(0x12, SCE_LEVEL10, 0, (TaskFunc) r214_execEvent00, 0, 1);
+    }
+    if (pG->game_country == 0) {
+        r214_initEasy();
+        goto init_end;
+    }
+    r214_setWay(0);
+    if (!ScfFlagChk(pG, SCF_R217_PUZZLE_CLEAR)) {
         u32 i;
 
-        if (RsfCheck(G_ROOM_ID, 5) == 0) {
-            EvtMgr.EvtReadAram("event/evd/r214s00.evd", (u8) GetEmIdFromList(0xE4), 0, 0, 0);
-            SceAtDataSet_exec(0x12, SCE_LEVEL10, 0, (TaskFunc) r214_execEvent00, 0, 1);
-        }
-        SceAtSetEnable(5, 0);
-        Vec pos = {0.0f, 0.0f, 0.0f};
-        Vec rot = {0.0f, 0.0f, 0.0f};
-        EatMgr.create(ROOM_ARC_PTR(pG->pRoom, 0x12), 0, &pos, &rot, 1);
+        r214_setBridge(0);
         if (RsfCheck(G_ROOM_ID, 3) == 0) {
             setEm(0xE4, 4, 1, 1, 0);
             setEm(0xEC, 4, 1, 1, 0);
@@ -210,14 +312,7 @@ void R214Init()
     } else {
         u32 i;
 
-        SmdGetObjPtr(0x15)->ang.y = 1.5707964f;
-        SmdGetObjPtr(0x15)->matUpdate();
-        SmdGetObjPtr(0x16)->ang.y = 1.5707964f;
-        SmdGetObjPtr(0x16)->matUpdate();
-        SceAtSetEnable(6, 0);
-        Vec pos = {0.0f, 0.0f, 0.0f};
-        Vec rot = {0.0f, 0.0f, 0.0f};
-        EatMgr.create(ROOM_ARC_PTR(pG->pRoom, 0x12), 0, &pos, &rot, 2);
+        r214_setBridge(1);
         for (i = 0; i < 3; i++) {
             setEm(r214_emTbl3[i], 4, 0, 1, 0);
         }
@@ -238,6 +333,7 @@ void R214Init()
             }
         }
     }
+init_end:
     if (getRoomEtcBarred(0x11, &barred, 1)) {
         barred->LightInfo.SelectMask &= ~0x40;
     }

@@ -497,7 +497,7 @@ void freeEvent(int no, int swap)
 // The ambush after the officer's death.
 void r100_em_set()
 {
-    W->ems[0] = (cEmGanado*) EmSetFromList2(3, 1);
+    W->ems[0] = pG->game_mode < 4 ? (cEmGanado*) errEm : (cEmGanado*) EmSetFromList2(3, 1);   // PS2: one less on Easy
     W->ems[1] = (cEmGanado*) EmSetFromList2(4, 1);
     W->ems[2] = (cEmGanado*) EmSetFromList2(5, 1);
     W->ems[3] = (cEmGanado*) EmSetFromList2(0x12, 1);
@@ -922,7 +922,9 @@ static void r100_Sce_zombi_dead(cEm* em)
     }
     zero = 0;
     SysFlagOn(pG, SYS_SCREEN_STOP);
-    W->ems[0]->setNoSuspend(0);
+    if (W->ems[0] != errEm) {
+        W->ems[0]->setNoSuspend(0);
+    }
     W->ems[1]->setNoSuspend(0);
     W->ems[2]->setNoSuspend(0);
     W->ems[1]->flag |= 1;

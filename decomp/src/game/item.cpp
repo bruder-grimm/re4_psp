@@ -281,21 +281,28 @@ int cItemMgr::set_game(int trial_flag)
         p->board = 1;
         arm(p);
     }
-    get(0x04, 20);
-    {
-        cItem* p = newbie();
-        p->x = 7;
-        p->y = 0;
-        p->orient = 0;
-        p->board = 1;
-    }
-    get(0x05, 1);
-    {
-        cItem* p = newbie();
-        p->x = 6;
-        p->y = 3;
-        p->orient = 0;
-        p->board = 1;
+    if (pG->game_mode < 4) {   // PS2: Easy starts with a shotgun and shells
+        PutInCase(0x2C, 1, 0);
+        PutInCase(0x05, 1, 0);
+        PutInCase(0x04, 20, 0);
+        PutInCase(0x18, 15, 0);
+    } else {
+        get(0x04, 20);
+        {
+            cItem* p = newbie();
+            p->x = 7;
+            p->y = 0;
+            p->orient = 0;
+            p->board = 1;
+        }
+        get(0x05, 1);
+        {
+            cItem* p = newbie();
+            p->x = 6;
+            p->y = 3;
+            p->orient = 0;
+            p->board = 1;
+        }
     }
     if (trial_flag != 0) {
         get(0x30, 0);
@@ -1372,12 +1379,12 @@ void itemInfo(ITEM_ID id, ITEM_INFO* info)
     case 0x18:
         info->type = 2;
         info->defNum = 10;
-        info->maxNum = 15;
+        info->maxNum = pG->game_mode < 4 ? 25 : 15;   // PS2: larger stacks on Easy
         break;
     case 0x07:
         info->type = 2;
         info->defNum = 5;
-        info->maxNum = 10;
+        info->maxNum = pG->game_mode < 4 ? 20 : 10;   // PS2: larger stacks on Easy
         break;
     case 0x6A:
         info->type = 2;
@@ -1397,7 +1404,7 @@ void itemInfo(ITEM_ID id, ITEM_INFO* info)
     case 0x46:
         info->type = 2;
         info->defNum = 1;
-        info->maxNum = 5;
+        info->maxNum = pG->game_mode < 4 ? 10 : 5;   // PS2: larger stacks on Easy
         break;
     case 0xA0:
         info->type = 2;

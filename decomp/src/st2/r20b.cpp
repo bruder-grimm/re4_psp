@@ -21,6 +21,7 @@ asm(".section .rodata\n\t.balign 8\n\t.text");
 #include "obj18.h"
 #include "em.h"
 #include "emdoor.h"
+#include "embox.h"
 #include "em_set.h"
 #include "em_wrap.h"
 #include "etc_model.h"
@@ -96,6 +97,28 @@ void R20bInit()
 
 #line 60 "D:/Bio4/Prog/r20b.cpp"
     r20b_work = (R20bWork*) MEM_CALLOC(sizeof(R20bWork), 1, 0xd);
+    if (pG->game_country == 0) {   // PS2: on Easy the part behind the door is closed off
+        static const u8 box[4] = {9, 10, 14, 15};
+        cEmBox* b;
+        int i;
+
+        RsfSet(G_ROOM_ID, 1);
+        for (i = 134; i <= 138; i++) {
+            SmdSetTrans(i, 0);
+        }
+        SceAtSetEnable(0x80, 0);
+        SceAtSetEnable(0x81, 0);
+        SceAtSetEnable(0x82, 0);
+        SceAtSetEnable(0x88, 0);
+        for (i = 0; i < 4; i++) {
+            if (getRoomEtcBox(box[i], &b, 1)) {
+                EmMgr.destroy(b);
+            }
+        }
+    } else {
+        SceAtSetEnable(0x1C, 0);
+        SmdSetTrans(0xA6, 0);
+    }
     EvtMgr.SetFunc("evt_r20bs00_func", (void*) Evt_R20BS00_Func);
     EvtMgr.SetFunc("evt_r20bs99_func", (void*) Evt_R20BS00_Func);
     pG->Room_flg[0] &= 0x7FFFFFFF;
@@ -145,13 +168,13 @@ void R20bInit()
     SceSetItemEvent(0x14, 0x84, 0xF, 8, OpenBoxTreasure, OpenedBoxTreasure, (void*) 0x84, 0);
     SceSetItemEvent(0x15, 0x87, 0x10, 7, OpenBoxTreasure, OpenedBoxTreasure, (void*) 0x87, 0);
     SceSetItemEvent(0x18, 0x8D, 0x13, 0xB, OpenBoxTreasure, OpenedBoxTreasure, (void*) 0x8D, 0);
-    if (RsfCheck(G_ROOM_ID, 17) == 0) {
+    if (pG->game_country != 0 && RsfCheck(G_ROOM_ID, 17) == 0) {
         SceAtDataSet_exec(0x16, SCE_LEVEL10, 0, (TaskFunc) R20bOpenTerm, 0, 1);
     }
-    if (RsfCheck(G_ROOM_ID, 21) == 0) {
+    if (pG->game_country != 0 && RsfCheck(G_ROOM_ID, 21) == 0) {
         SceExec(0x12, (TaskFunc) R20bStartCameraMain, 0, 0, SCE_PRIO_DEF_2, 0);
     }
-    if (!StaFlagChk(pG, STA_SUB_ASHLEY)) {
+    if (pG->game_country != 0 && !StaFlagChk(pG, STA_SUB_ASHLEY)) {
         r20b_work->cnt = 0;
         SceExec(0x12, (TaskFunc) R20bEmSetMain, 0, 0, SCE_PRIO_DEF_2, 0);
         SceExec(0x12, (TaskFunc) SceBgmCheck, 0, 0, SCE_PRIO_DEF_2, 0);
