@@ -10,7 +10,7 @@
  * header.
  *   - mus_mix: the SAS thread (snd.c, prio 0x10) adds the playing rings into its buffer each round
  *     (gain from the game's MIX input, Q15, ramped per round): one audio channel. RAM only: a card stall cannot stutter
- *     it (psp-developer audio.md section 2). musthread.txt: the old feeder thread on its own channel (control).
+ *     it (psp-developer audio.md section 2).
  * Players are separate from the game's 4 stream works (slot -> player map), buffers are allocated on first use. */
 #include <pspkernel.h>
 #include <pspaudio.h>
@@ -97,7 +97,6 @@ static int music_state_uncached; /* the mixer runs on the ME: read MS uncached *
 static u32 mus_serial;
 /* mixer rounds with music (close waits for one) */
 static volatile u32 mus_round;
-extern int mus_own_thread;
 /* snd.c: own mixer on and smalloff bit 4 clear */
 int mus_raw_ok;
 static const volatile MeMusSt *mixer_state_of(Mus *m)
@@ -524,7 +523,7 @@ static int open_vgs(Mus *m)
         m->h0[c][0] = (s16)(h[24 + 2 * c] | h[25 + 2 * c] << 8);
         m->h0[c][1] = (s16)(h[28 + 2 * c] | h[29 + 2 * c] << 8);
     }
-    m->raw = mus_raw_ok && !mus_own_thread;
+    m->raw = mus_raw_ok;
     if (!m->vb) {
         m->vb = memalign(64, VB_BLK * 4096);
     }
@@ -992,36 +991,8 @@ void mus_movie_stop(void)
     }
 }
 
-/* control (musthread.txt): the stream on its own audio channel and feeder thread, as */
-static int out_thread(SceSize a, void *argp)
-{
-    static s16 out[2][BLK * 2] __attribute__((aligned(64)));
-    int ch = sceAudioChReserve(PSP_AUDIO_NEXT_CHANNEL, BLK, PSP_AUDIO_FORMAT_STEREO), b = 0;
-    (void)a;
-    (void)argp;
-    glue_log("mus: audio channel %d\n", ch);
-    if (ch < 0) {
-        glue_log("mus: no audio channel; disabling streamed music\n");
-        re4_snd_str = 0;
-        run = 0;
-        return 0;
-    }
-    while (run) {
-        memset(out[b], 0, sizeof out[b]);
-        if (!mus_mix(out[b], BLK)) {
-            sceKernelDelayThread(8000);
-            continue;
-        }
-        sceAudioOutputBlocking(ch, PSP_AUDIO_VOLUME_MAX, out[b]);
-        b ^= 1;
-    }
-    return 0;
-}
-
 /* sound.txt may hold one line "probe BLK STR SECONDS [LOOP_START LOOP_END]" (44.1 kHz samples): plays that stream
  * without the game (test). */
-/* musthread.txt: the old feeder thread (control) */
-int mus_own_thread;
 int mus_init(void)
 {
     char line[96] = "";
@@ -1057,20 +1028,11 @@ int mus_init(void)
     run = 1;
     mus_kick = sceKernelCreateSema("re4_mus_kick", 0, 0, 1, 0);
     SceUID t1 = sceKernelCreateThread("re4_mus", dec_thread, 0x18, 16 * 1024, PSP_THREAD_ATTR_USER, 0);
-    if (glue_switch_present("musthread.txt")) {
-        mus_own_thread = 1;
-    }
-    SceUID t2 = mus_own_thread ? sceKernelCreateThread("re4_mus_out", out_thread, 0x10, 16 * 1024,
-                                                       PSP_THREAD_ATTR_USER | PSP_THREAD_ATTR_VFPU, 0)
-                               : 0;
-    glue_log("mus: threads %08x %08x, probe %u s\n", t1, t2, probe_sec);
-    if (t1 < 0 || t2 < 0) {
+    glue_log("mus: thread %08x, probe %u s\n", t1, probe_sec);
+    if (t1 < 0) {
         return 0;
     }
     sceKernelStartThread(t1, 0, 0);
-    if (mus_own_thread) {
-        sceKernelStartThread(t2, 0, 0);
-    }
     re4_snd_str = 1;
     return 1;
 }

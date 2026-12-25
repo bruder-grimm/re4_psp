@@ -108,28 +108,6 @@ static inline void nr_billboard_texture_state(const void *clut, const void *tex,
     sceGuTexOffset(0.0f, 0.0f);
 }
 
-static __attribute__((noinline)) void nr_billboard_texture_list(u32 **cached, const void *clut, const void *tex, u32 w,
-                                                                u32 hh)
-{
-    if (!*cached) {
-        u32 *list = memalign(64, 256);
-        if (!list) {
-            nr_billboard_texture_state(clut, tex, w, hh);
-            return;
-        }
-        sceKernelDcacheWritebackInvalidateRange(list, 256);
-        int outer_dxt = ge_tex_dxt;
-        ge_tex_dxt = 0;
-        sceGuStart(GU_CALL, list);
-        nr_billboard_texture_state(clut, tex, w, hh);
-        sceGuFinish();
-        ge_tex_dxt = outer_dxt;
-        *cached = list;
-    }
-    ge_clut_pre();
-    sceGuCallList(*cached);
-}
-
 /* the billboard's colour: needs the model's lights (lights_select) */
 static u32 nr_billboard_color(NrMesh *m, int vcol, u32 color, f32 s)
 {
@@ -154,54 +132,26 @@ static u32 nr_billboard_color(NrMesh *m, int vcol, u32 color, f32 s)
     GXColor est = {(u8)(a[0] > 255 ? 255 : a[0]), (u8)(a[1] > 255 ? 255 : a[1]), (u8)(a[2] > 255 ? 255 : a[2]), 255};
     return color_scale_ambient(color, est);
 }
-/* These fields describe only the immediately preceding draw in a contiguous
- * billboard run. Reset at every model-state change and at the end of the run. */
-typedef struct {
-    const u8 *blob;
-    u32 color;
-    int x2;
-} NrBillboardState;
-static int nr_billboard_run_state, nr_billboard_run_state_pending;
-static u32 nr_billboard_run_state_frame;
-
 static __attribute__((noinline)) void nr_billboard_draw_view(NrMesh *m, const u8 *b, const f32 mv[3][4], u32 col,
-                                                             int x2, NrBillboardState *previous)
+                                                             int x2)
 {
     const u16 *h = (const u16 *)b;
     u32 n = h[2], w = h[3], hh = h[4];
     const f32 *v = (const f32 *)(b + billboard_vertex_offset(n));
     u32 best = nr_billboard_best_view;
-    int first = !previous || !previous->blob;
-    if (first) {
-        ge_lighting_off();
-        sceGuEnable(GU_TEXTURE_2D);
-        sceGuEnable(GU_ALPHA_TEST);
-        sceGuAlphaFunc(GU_GREATER, 0x14, 0xFF); /* coverage alpha, blended (bbbake.py ALPHA_MIN) */
-        sceGuDisable(GU_CULL_FACE);
-        cull_state_dirty = 1;
-        bound_mip_levels = 1;
-    }
-    if (first || previous->color != col) {
-        sceGuColor(col);
-    }
-    if (first || previous->blob != b) {
-        const void *clut = v + 20 * n, *tex = (const u8 *)clut + 64;
-        if (stat_frames >= nr_billboard_texlist_frame) {
-            nr_billboard_texture_list(&m->billboard_state[b == m->crown], clut, tex, w, hh);
-        } else {
-            nr_billboard_texture_state(clut, tex, w, hh);
-        }
-        ge_clut = 0;
-    }
-    if (first || previous->x2 != x2) {
-        set_double_color(x2);
-        sceGuSendCommandi(201, GU_TCC_RGBA << 8 | GU_TFX_MODULATE | (x2 ? 0x10000 : 0));
-    }
-    if (previous) {
-        previous->blob = b;
-        previous->color = col;
-        previous->x2 = x2;
-    }
+    ge_lighting_off();
+    sceGuEnable(GU_TEXTURE_2D);
+    sceGuEnable(GU_ALPHA_TEST);
+    sceGuAlphaFunc(GU_GREATER, 0x14, 0xFF); /* coverage alpha, blended (bbbake.py ALPHA_MIN) */
+    sceGuDisable(GU_CULL_FACE);
+    cull_state_dirty = 1;
+    bound_mip_levels = 1;
+    sceGuColor(col);
+    const void *clut = v + 20 * n;
+    nr_billboard_texture_state(clut, (const u8 *)clut + 64, w, hh);
+    ge_clut = 0;
+    set_double_color(x2);
+    sceGuSendCommandi(201, GU_TCC_RGBA << 8 | GU_TFX_MODULATE | (x2 ? 0x10000 : 0));
     { /* self-check (checks/R1-billboards.json): the quad's view-space size as the GE sees it (GU_MODEL = M x 32768 /
        * 2^frac, dl_matrices) over the model's own size. ~1 when the blob's scaling matches; the bug gave 32768 */
         static u32 lf;
@@ -234,7 +184,7 @@ static __attribute__((noinline)) void nr_billboard_draw_view(NrMesh *m, const u8
 static void nr_billboard_draw(NrMesh *m, const u8 *b, const f32 mv[3][4], int vcol, u32 color, f32 s, int dbl)
 {
     u32 col = nr_billboard_color(m, vcol, color, s);
-    nr_billboard_draw_view(m, b, mv, col, vcol && dbl, NULL);
+    nr_billboard_draw_view(m, b, mv, col, vcol && dbl);
 }
 
 /* Billboard queue: the far billboards of opaque models (blend 0) are queued by nr_draw with their colour (the model's
@@ -263,7 +213,6 @@ static void nr_billboard_flush(void)
     nr_billboard_queue_runs++;
     int n = nr_billboard_queue_count, z = -100, zc = model_state_depth, cc = model_state_cull, bc = model_state_blend,
         nat = nr_state_native;
-    NrBillboardState state = {0};
     nr_billboard_queue_count = 0;
     u8 ord[NR_BBQ]; /* far to near */
     for (int i = 0; i < n; i++) {
@@ -280,35 +229,20 @@ static void nr_billboard_flush(void)
         if (nr_billboard_queue[ord[i]].z != z) {
             z = nr_billboard_queue[ord[i]].z;
             nr_model_state(z, 0, 0);
-            state.blob = NULL;
         }
         if (proj_dirty | vp_dirty) {
             apply_view_slow();
         }
-        /* Interior draws sharing a camera only need a new GU_MODEL. The
-         * first and last full loads establish and restore the matrix shadows. */
-        if (nr_billboard_run_state >= 2 && i > 0 && i + 1 < n &&
-            nr_billboard_queue[ord[i]].v == nr_billboard_queue[ord[i - 1]].v) {
-            ScePspFMatrix4 model;
-            dl_model_matrix(&model, split_now() ? nr_billboard_queue[ord[i]].pm : nr_billboard_queue[ord[i]].mv,
-                            power_of_two(15 - m->frac));
-            ge_matrix43(0x3A, GU_MODEL, &model);
-            model_shadow_valid = 0;
-        } else {
-            glue_gx_view_model(nr_billboard_queue[ord[i]].v, nr_billboard_queue[ord[i]].pm);
-            GXLoadPosMtxImm(nr_billboard_queue[ord[i]].mv, 0);
-            GXSetCurrentMtx(0);
-            dl_matrices(m->frac);
-        }
+        glue_gx_view_model(nr_billboard_queue[ord[i]].v, nr_billboard_queue[ord[i]].pm);
+        GXLoadPosMtxImm(nr_billboard_queue[ord[i]].mv, 0);
+        GXSetCurrentMtx(0);
+        dl_matrices(m->frac);
         nr_billboard_best_view = nr_billboard_queue[ord[i]].best;
         ge_mark_kind(1);
         nr_billboard_draw_view(m, nr_billboard_queue[ord[i]].b, nr_billboard_queue[ord[i]].mv,
-                               nr_billboard_queue[ord[i]].col, nr_billboard_queue[ord[i]].x2,
-                               nr_billboard_run_state ? &state : NULL);
-        if (!nr_billboard_run_state || i + 1 == n) {
-            sceGuDisable(GU_ALPHA_TEST);
-            nr_forget();
-        }
+                               nr_billboard_queue[ord[i]].col, nr_billboard_queue[ord[i]].x2);
+        sceGuDisable(GU_ALPHA_TEST);
+        nr_forget();
         matrix_epoch++;
         kick();
     }

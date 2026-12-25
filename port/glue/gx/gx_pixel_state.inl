@@ -100,9 +100,12 @@ static f32 fog_start, fog_end;
 int glue_fog_probe;
 static int fog_curve;
 #define FOG_NEAR 400.0f /* the view depth where a type-4 line keeps the game's fog value */
-/* how far the views of a room reach: a closed one (matched over 250 m, r102's haze at 5 m was gone), a sky dome at 113 m, a boss
- * arena (the lake) */
-static f32 fog_fit_far(void) { return re4_boss_alive ? 250000.0f : re4_room_sky || re4_look_view ? 110000.0f : 18000.0f; }
+/* how far the views of a room reach: a closed one (matched over 250 m, r102's haze at 5 m was gone), a sky dome at 113
+ * m, a boss arena (the lake) */
+static f32 fog_fit_far(void)
+{
+    return re4_boss_alive ? 250000.0f : re4_room_sky || re4_look_view ? 110000.0f : 18000.0f;
+}
 static f32 fog_curve_haze; /* type 4: the share glue_near_haze draws */
 extern int glue_near_haze_on;
 /* the view depth whose fog value that is; nearhaze.txt above 100: another one (tests) */
@@ -122,15 +125,17 @@ void glue_sky_fog(int own, const u8 *rgba)
         sky_fog_strength = fminf(rgba[3] / 128.0f, 1.0f);
     }
 }
-/* The PS2's type-4 fog is a curve, steep near the camera; the GE draws one line. This is the share the line leaves out there, as one
- * fill of the fog's colour over the finished scene (gx_sub.cpp bio4_NearHaze); 0: none needed. nearhaze.txt 0 = off */
+/* The PS2's type-4 fog is a curve, steep near the camera; the GE draws one line. This is the share the line leaves out
+ * there, as one fill of the fog's colour over the finished scene (gx_sub.cpp bio4_NearHaze); 0: none needed.
+ * nearhaze.txt 0 = off */
 int glue_near_haze_on = 1;
 f32 glue_near_haze(void) { return fog_on && fog_curve && !re4_look_view ? fog_curve_haze : 0.0f; }
 static u32 fog_color_now(void) { return fog_color; }
 void glue_fog_report(void)
 {
     if (glue_fog_probe) {
-        glue_log("fog: on %d start %.0f end %.0f col %06x far %.0f\n", fog_on, fog_start, fog_end, fog_color, glue_dl_far);
+        glue_log("fog: on %d start %.0f end %.0f col %06x far %.0f\n", fog_on, fog_start, fog_end, fog_color,
+                 glue_dl_far);
     }
 }
 void GXSetFog(int type, f32 s, f32 e, f32 n, f32 f, GXColor c)
@@ -187,7 +192,7 @@ void GXSetFog(int type, f32 s, f32 e, f32 n, f32 f, GXColor c)
     }
     if (glue_fog_probe && type &&
         (glue_fog_probe++ % 30) == 1) { /* fogprobe.txt: the game's fog (type 0 = off, the filters' own passes) */
-        glue_log("fogset: type %d game %.0f..%.0f col %06x -> %.0f..%.0f far %.0f haze %.3f\n", type, s, e, fog_color, fog_start, fog_end,
-                 glue_dl_far, glue_near_haze());
+        glue_log("fogset: type %d game %.0f..%.0f col %06x -> %.0f..%.0f far %.0f haze %.3f\n", type, s, e, fog_color,
+                 fog_start, fog_end, glue_dl_far, glue_near_haze());
     }
 }

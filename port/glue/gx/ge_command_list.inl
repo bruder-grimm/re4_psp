@@ -29,15 +29,11 @@ static void vpool_writeback(void)
     }
     vpool_written_back = vpool_used;
 }
-static int cached_list;
-/* cached command writer from frame 0 (device: RENDER SETUP -0.25 ms, 7.5k uncached stores a frame gone); cachedlist.txt
- * sets the frame */
-static u32 cached_list_frame = 0;
 static u8 *list_written_back;
 static void list_writeback(void)
 {
     u8 *end = (u8 *)gu_list->current;
-    if (cached_list && end > list_written_back) {
+    if (end > list_written_back) {
         sceKernelDcacheWritebackRange(list_written_back, end - list_written_back);
     }
     list_written_back = end;
@@ -51,16 +47,13 @@ static void kick_begin(void)
     gu_object_stack_depth++;
     kick_hold = 1;
     kick_draw_count = kick_every - 1;
-    cached_list = stat_frames >= cached_list_frame;
-    if (cached_list) {
-        /* sceGuStart emits its prologue uncached. Discard clean aliases left from
-         * this buffer's previous use before switching the writer to cached RAM. */
-        u32 *start = (u32 *)((u32)gu_list->start & ~0x40000000u);
-        u32 *cur = (u32 *)((u32)gu_list->current & ~0x40000000u);
-        sceKernelDcacheInvalidateRange(start, (cur - start) * 4 + 64);
-        gu_list->start = start;
-        gu_list->current = cur;
-    }
+    /* sceGuStart emits its prologue uncached. Discard clean aliases left from
+     * this buffer's previous use before switching the writer to cached RAM. */
+    u32 *start = (u32 *)((u32)gu_list->start & ~0x40000000u);
+    u32 *cur = (u32 *)((u32)gu_list->current & ~0x40000000u);
+    sceKernelDcacheInvalidateRange(start, (cur - start) * 4 + 64);
+    gu_list->start = start;
+    gu_list->current = cur;
     list_written_back = (u8 *)gu_list->current;
     kick_last_position = gu_list->current;
     me_list_begin(current_list);
@@ -76,12 +69,10 @@ static void kick_end(void)
         osd_me_tri_count += me_st_tris;
         me_st_tris = 0;
         list_writeback();
-        if (cached_list) {
-            /* Finish emits FINISH/END and publishes immediately: return to the
-             * uncached writer only after all preceding commands are visible. */
-            gu_list->start = (u32 *)((u32)gu_list->start | 0x40000000u);
-            gu_list->current = (u32 *)((u32)gu_list->current | 0x40000000u);
-        }
+        /* Finish emits FINISH/END and publishes immediately: return to the
+         * uncached writer only after all preceding commands are visible. */
+        gu_list->start = (u32 *)((u32)gu_list->start | 0x40000000u);
+        gu_list->current = (u32 *)((u32)gu_list->current | 0x40000000u);
         gu_object_stack_depth--;
         kick_hold = 0;
     }
@@ -266,8 +257,8 @@ static void kick_flush(void)
     }
 }
 static int ge_lighting_on, ge_light_count, ge_double_color;
-/* the texture as it is, for full-screen passes: the GE doubles colours here too when the last model draw left that on (the
- * contrast filter and the shadow maps came out up to twice as bright, frame by frame; r20e) */
+/* the texture as it is, for full-screen passes: the GE doubles colours here too when the last model draw left that on
+ * (the contrast filter and the shadow maps came out up to twice as bright, frame by frame; r20e) */
 static void ge_tex_replace(int tcc)
 {
     sceGuDisable(GU_FRAGMENT_2X);
@@ -305,8 +296,8 @@ void glue_ge_hang_dump(void)
             u32 a = (k == 3 ? h[0] : h[k == 0 ? 2 : k == 1 ? 3 : 0] - (k == 2 ? 0x40 : 0x20)) & 0x0FFFFFFCu;
             if (a >= 0x08800000u && a < 0x0BFFFF00u) {
                 const volatile u32 *w = (const volatile u32 *)(a | 0x40000000u);
-                glue_log("hang: list at %08x: %08x %08x %08x %08x %08x %08x %08x %08x | %08x %08x %08x %08x\n", (unsigned)a, w[0], w[1],
-                         w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9], w[10], w[11]);
+                glue_log("hang: list at %08x: %08x %08x %08x %08x %08x %08x %08x %08x | %08x %08x %08x %08x\n",
+                         (unsigned)a, w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9], w[10], w[11]);
             }
         }
     }

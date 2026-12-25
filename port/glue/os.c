@@ -19,15 +19,9 @@ static int big_depth; /* lock depth of the owner (only the owner touches it) */
 /* who took each lock level (glue_lock caller, game caller): the stall log */
 static void *lock_callers[8], *lock_game_callers[8];
 u32 glue_n_lock; /* calls per frame report (gx.c prof lines) */
-static u32 big_lock_taken_at;
 /* finding: a LwMutex does not stop preemption like OSDisableInterrupts. Device rapid route: outermost holds of
  * 3-7 ms in gameplay (cDvdQueue::Read caller) and 66 ms at a room change (OSWakeupThread), the AX callback (re4_ax)
  * waits that long. Boosting the holder to 0x12 hung the load in PPSSPP (main thread suspended for good): not used. */
-/* longest outermost hold (snd.c 5 s line: the AX callback waits on it) */
-u32 glue_lock_hold_max;
-void *glue_lock_hold_ra;
-/* locktime.txt (gx.c): the hold timing above; off by default (2 timer syscalls per outermost lock) */
-int glue_lock_timing;
 void glue_lock(void)
 {
     glue_n_lock++;
@@ -42,9 +36,6 @@ void glue_lock(void)
     }
     /* a pending suspend (thread.c) stops this thread here */
     if (++big_depth == 1) {
-        if (glue_lock_timing) {
-            big_lock_taken_at = sceKernelGetSystemTimeLow();
-        }
         glue_suspend_point();
     }
 }
@@ -60,9 +51,7 @@ void glue_lock_vi(void)
         SceUInt timeout = 1000000;
         int r = sceKernelLockLwMutex(&big, 1, &timeout);
         if (r == 0) {
-            if (++big_depth == 1 && glue_lock_timing) {
-                big_lock_taken_at = sceKernelGetSystemTimeLow();
-            }
+            big_depth++;
             return;
         }
         if ((u32)r != (u32)SCE_KERNEL_ERROR_WAIT_TIMEOUT) {
@@ -87,13 +76,6 @@ void glue_lock_dump(void)
 }
 void glue_unlock(void)
 {
-    if (big_depth == 1 && glue_lock_timing) {
-        u32 d = sceKernelGetSystemTimeLow() - big_lock_taken_at;
-        if (d > glue_lock_hold_max) {
-            glue_lock_hold_max = d;
-            glue_lock_hold_ra = lock_game_callers[0] ? lock_game_callers[0] : lock_callers[0];
-        }
-    }
     big_depth--;
     sceKernelUnlockLwMutex(&big, 1);
     if (big_depth == 0) {
@@ -144,9 +126,6 @@ void glue_lock_restore(int d)
     if (d > 0) {
         sceKernelLockLwMutex(&big, d, 0);
         big_depth = d;
-        if (glue_lock_timing) {
-            big_lock_taken_at = sceKernelGetSystemTimeLow();
-        }
     }
 }
 

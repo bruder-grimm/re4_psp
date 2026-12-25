@@ -23,13 +23,15 @@ void glue_render_target_end(void)
     target_corner = 0;
     vp_dirty = 1;
 }
-/* The corner GXSetTexCopySrc named becomes target `no`, at its own place behind the screen copy: taken from the texture arena
- * it found that full in rooms with many textures, and the water stayed flat (r333, 2026-12-25). buffer: the game's memory for
- * it, not used */
+/* The corner GXSetTexCopySrc named becomes target `no`, at its own place behind the screen copy: taken from the texture
+ * arena it found that full in rooms with many textures, and the water stayed flat (r333, 2026-12-25). buffer: the
+ * game's memory for it, not used */
 void glue_render_target_copy(u32 no, const void *buffer, int clamp)
 {
     (void)buffer;
-    const u8 *texels = frame_open && efb_copy_vram_offset ? (const u8 *)(0x04000000u + RE4_FB_END + SHARED_MAP_BYTES + no * TARGET_BYTES) : 0;
+    const u8 *texels = frame_open && efb_copy_vram_offset
+                           ? (const u8 *)(0x04000000u + RE4_FB_END + SHARED_MAP_BYTES + no * TARGET_BYTES)
+                           : 0;
     render_targets[no].clamp = clamp;
     render_targets[no].texels = texels;
     if (!texels) {

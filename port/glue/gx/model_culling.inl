@@ -3,17 +3,13 @@
  * 1 = all eight corners outside one plane. The GE clips only at the near plane and drops a triangle with a vertex
  * outside its 4096-pixel window, so parts out of view are not sent at all. */
 f32 glue_dl_far = 60000.0f;
-f32 glue_scenery_far;      /* sceneryfar.txt: render-only kindid 2 cap; zero disables */
-#define dl_far glue_dl_far /* draw distance (game units, view depth) */
-f32 glue_dl_far_prop = 45000.0f;
-/* RE4 Lite: shorter for parts under 12000 units (trees, rocks, props) */
-#define dl_far_prop glue_dl_far_prop
+#define dl_far glue_dl_far                     /* draw distance (game units, view depth) */
 static f32 dl_lod2_dist = 20000.0f;            /* past this view depth rigid parts draw their far2 stream */
 /* was 14000 (60 fps goal: fewer triangles) */ /* RE4 Lite: past this view depth (nearest box corner) big static parts
                                                   use idx_lod */
 static f32 dl_lod_dist = 8000.0f;
 /* 1 = the box is out of view. depth: view depth of its nearest corner. Rigid models: box_view_test.inl */
-static int box_test(const f32 lo[3], const f32 hi[3], int small, f32 *depth)
+static int box_test(const f32 lo[3], const f32 hi[3], f32 *depth)
 {
     const f32(*m)[4] = position_matrices[current_position_matrix];
     f32 middle[3], half[3], z = m[2][3], z_half = 0.0f;
@@ -27,7 +23,7 @@ static int box_test(const f32 lo[3], const f32 hi[3], int small, f32 *depth)
     if (projection_type != 0 || (gx_dbg & 0x400)) {
         return 0;
     }
-    if (z - z_half > -1.0f + 0.01f || *depth > (small ? dl_far_prop : dl_far) + 0.01f) {
+    if (z - z_half > -1.0f + 0.01f || *depth > dl_far + 0.01f) {
         return 1;
     }
     for (int p = 0; p < 4; p++) {

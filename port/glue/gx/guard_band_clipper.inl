@@ -351,9 +351,7 @@ static __attribute__((noinline)) int nr_clip_part(const NrMesh *m, u32 pi, const
                     box_view_boxes(cp + 8, 20, e->nck - i < BOX_RUN ? e->nck - i : BOX_RUN, cells);
                 }
                 const BoxView *cell = &cells[i % BOX_RUN];
-                cls = cell->edge < -0.5f || -cell->farthest < view_planes.near_clip
-                          ? 2
-                          : box_needs_clip(cell);
+                cls = cell->edge < -0.5f || -cell->farthest < view_planes.near_clip ? 2 : box_needs_clip(cell);
             }
             if (near_test && cls < 2 && near_reach_open()) {
                 int reach = 0;

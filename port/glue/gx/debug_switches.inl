@@ -67,21 +67,6 @@ int glue_dbg_flags(void)
         }
     }
     {
-        if (glue_switch_present("immtime.txt")) {
-            imm_timing = 1;
-            glue_log("gx: immediate draw timers on\n");
-        }
-        if (glue_switch_present("gxcall.txt")) {
-            gx_call_trace_on = 1;
-        }
-        if (glue_switch_present("scopeperf.txt")) {
-            glue_scope_profile = 1;
-        }
-        if (glue_switch_present("locktime.txt")) {
-            extern int glue_lock_timing;
-            glue_lock_timing = 1;
-            glue_log("gx: big-lock hold timing on\n");
-        }
         if (glue_switch_present("noposeskip.txt")) {
             glue_pose_skip = 0;
             glue_log("gx: off-screen pose skip off\n");
@@ -101,29 +86,6 @@ int glue_dbg_flags(void)
     {
         extern float mtx_vfpu_check(void);
         glue_log("gx: VFPU MTXConcat self-check: max difference %f\n", (double)mtx_vfpu_check());
-    }
-    {
-        if (glue_switch_present("noround.txt")) {
-            light_round = 0;
-        }
-    }
-    {
-        char value[16] = {0};
-        if (glue_switch_text("cachedlist.txt", value, sizeof value)) {
-            cached_list_frame = (u32)strtoul(value, NULL, 10);
-            glue_log("gx: cached command writer from frame %u\n", cached_list_frame);
-        }
-    }
-    {
-        extern int glue_twopass;
-        if (glue_switch_present("tp0.txt")) {
-            glue_twopass = 0;
-            glue_log("gx: two-pass render off (tp0.txt)\n");
-        }
-        if (glue_switch_present("tpv.txt")) {
-            glue_twopass = 2;
-            glue_log("gx: two-pass render verified per model (tpv.txt)\n");
-        }
     }
     {
         char v[16] = {0};
@@ -161,21 +123,9 @@ int glue_dbg_flags(void)
         glue_log("gx: staticoff %08x\n", re4_staticoff);
     }
     {
-        if (glue_switch_present("ltabv.txt")) {
-            glue_ltab_verify = 1;
-            glue_log("gx: ltabv on (light table checked against the full scan)\n");
-        }
-    }
-    {
         if (glue_switch_present("nobake.txt")) {
             glue_baked_off = 1;
             glue_log("gx: nobake on (per-model light selection, not the baked LIT lights)\n");
-        }
-    }
-    {
-        if (glue_switch_present("litfast.txt")) {
-            light_slow = 0;
-            glue_log("gx: litfast on (lights_select_nat)\n");
         }
     }
     {
@@ -188,13 +138,6 @@ int glue_dbg_flags(void)
         if (glue_switch_present("gesync.txt")) {
             ge_sync_probe = 1;
             glue_log("gx: gesync on (GE waited for at the frame end: no CPU/GE overlap)\n");
-        }
-    }
-    {
-        char v[16] = {0};
-        if (glue_switch_text("fdelay.txt", v, sizeof v)) {
-            frame_delay_us = atoi(v);
-            glue_log("gx: fdelay %d us (probe: idle wait at the frame end, counted as ge wait)\n", frame_delay_us);
         }
     }
     {
@@ -222,17 +165,6 @@ int glue_dbg_flags(void)
         if (glue_switch_present("nolight.txt")) {
             world_light = 0;
             glue_log("gx: nolight.txt: view-space lighting\n");
-        }
-    }
-    { /* sceneryfar.txt: render-only maximum view depth for scenery models, in game units */
-        extern f32 glue_dl_far, glue_scenery_far;
-        char b[32];
-        if (glue_switch_text("sceneryfar.txt", b, sizeof b)) {
-            f32 cap = (f32)strtol(b, NULL, 10);
-            if (cap > 1000.0f) {
-                glue_scenery_far = cap < glue_dl_far ? cap : glue_dl_far;
-                glue_log("gx: sceneryfar.txt: scenery render cap %.0f\n", glue_scenery_far);
-            }
         }
     }
     return gx_dbg;

@@ -229,8 +229,8 @@ static u32 csh_screen(int r[4])
     return seen;
 }
 
-/* Is the model near a shadow (box against box)? trans.cpp asks for a whole batch in one loop before the first draw: between the
- * draws the test cost 12 us a model, nearly all of it cache misses (r101, PSP, 2026-12-25). */
+/* Is the model near a shadow (box against box)? trans.cpp asks for a whole batch in one loop before the first draw:
+ * between the draws the test cost 12 us a model, nearly all of it cache misses (r101, PSP, 2026-12-25). */
 int nr_near_shadow = 1; /* the answer for the model that is drawn next */
 int nr_shadow_reaches(const void *mesh, const f32 w[3][4])
 {

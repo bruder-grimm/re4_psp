@@ -21,8 +21,6 @@ void calcModelAddr(cModelData* data);
 void calcModelOffset(cModelData* data);
 void calcTplOffset(TEXPalette* tpl);
 void getBoundingBox(cModelData* data, cBoundingBox* bound);
-extern "C" void glue_model_probe(void* d);
-extern "C" void glue_model_unpoison(void* d);
 void drawBoundingBox(Mtx m, cBoundingBox* bound);
 int GetModelInfoNum(cModelInfo* info);
 cModelInfo* GetModelInfoAddr(cModelInfo* info, int no);
@@ -397,14 +395,6 @@ void cModel::zeroPartsPosInit(Vec* vPos, Vec* vAng)
     matUpdate();
 }
 
-extern "C" int glue_scope_profile;
-extern "C" int glue_scope_begin(int id);
-extern "C" void glue_bone_caller(const void*);
-extern "C" void glue_scope_end(int id);
-#ifdef RE4_ME_POSE   // the ME copy (build.py me_pose): no profiler hooks
-#define glue_scope_profile 0
-#endif
-
 bool re4ParentFirstPose(cModel* model)
 {
     cParts* first = model->pList;
@@ -594,12 +584,9 @@ void cModel::partsWorldCalc()
         pLog->err(2, 0, "partsWorldCalc() PARENT ADDR ERR %08x", p->pParent);
         return;
     }
-    if (glue_scope_profile) glue_bone_caller(__builtin_return_address(0));
-    const int sample = glue_scope_profile && glue_scope_begin(0); // SCOPE_BONES
     for (; p; p = p->pList) {
         updatePartWorld(p);
     }
-    if (sample) glue_scope_end(0);
     Motion.Pos_world = pos;
 }
 
@@ -1564,9 +1551,7 @@ cModelInfo* cModInfoMgr::create(void* bin, void* tpl)
         if (d->shapeOfs != 0) {
             info->be_flag |= 2;
         }
-        glue_model_unpoison(d);
         getBoundingBox(info->model_addr, &info->bound);
-        glue_model_probe(d);   // PSP port: GC geometry size count / strip probe (gx/model_geometry.inl)
     }
     return info;
 }

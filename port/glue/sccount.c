@@ -3,8 +3,8 @@
  * after sceInterruptManager's mtic (time inside kernel calls with interrupts off); this says which calls and how many.
  * All wrapped calls take integer / pointer arguments only (EABI: a0-a3, t0-t3), so one generic forwarder per name.
  * (kern round 2): counts only (the per-call clock reads were most of the measured cost), callers of every
- * kind ("sccall" lines, return address minus the logged module base = ELF address), more names; kbench.txt runs a
- * microbenchmark of the unit costs once (kbench: lines). Every build: "sysstat:" thread switches per frame. */
+ * kind ("sccall" lines, return address minus the logged module base = ELF address), more names; Every build: "sysstat:"
+ * thread switches per frame. */
 #include <pspkernel.h>
 #include <pspthreadman.h>
 #include <string.h>
@@ -90,127 +90,12 @@ u64 __wrap_sceKernelGetSystemTimeWide(void)
     return __real_sceKernelGetSystemTimeWide();
 }
 
-/* ---- kbench.txt: unit costs on this console (ns per call, best of 3 runs of N calls) ---- */
-#define REAL(n) ((int (*)(int, int, int, int, int, int, int, int))__real_##n)
-#define NOW() ((u32)__real_sceKernelGetSystemTimeLow(0, 0, 0, 0, 0, 0, 0, 0))
-static SceUID bench_sema_a, bench_sema_b;
-static volatile int bench_running;
-static int kb_thread(SceSize s, void *p)
-{
-    (void)s;
-    (void)p;
-    while (bench_running) {
-        __real_sceKernelWaitSema(bench_sema_a, 1, 0, 0, 0, 0, 0, 0);
-        __real_sceKernelSignalSema(bench_sema_b, 1, 0, 0, 0, 0, 0, 0);
-    }
-    return 0;
-}
-static u8 kb_buf[32768] __attribute__((aligned(64)));
-static void kernel_bench(void)
-{
-    enum { N = 2000 };
-    u32 best[16];
-    const char *nm[16];
-    int nk = 0;
-#define KB(name, body)                    \
-    do {                                  \
-        u32 b_ = ~0u;                     \
-        for (int r_ = 0; r_ < 3; r_++) {  \
-            u32 t_ = NOW();               \
-            for (int i = 0; i < N; i++) { \
-                body;                     \
-            }                             \
-            u32 d_ = NOW() - t_;          \
-            if (d_ < b_)                  \
-                b_ = d_;                  \
-        }                                 \
-        nm[nk] = name;                    \
-        best[nk++] = b_;                  \
-    } while (0)
-    KB("empty loop", __asm__ volatile(""));
-    KB("GetThreadId", __real_sceKernelGetThreadId(0, 0, 0, 0, 0, 0, 0, 0));
-    KB("CpuSuspendIntr+Resume", {
-        int st = __real_sceKernelCpuSuspendIntr(0, 0, 0, 0, 0, 0, 0, 0);
-        __real_sceKernelCpuResumeIntr(st, 0, 0, 0, 0, 0, 0, 0);
-    });
-    KB("GetSystemTimeLow", NOW());
-    KB("WritebackRange 64 B clean", __real_sceKernelDcacheWritebackRange((int)kb_buf, 64, 0, 0, 0, 0, 0, 0));
-    KB("WritebackRange 64 B dirty", {
-        kb_buf[0] = (u8)i;
-        __real_sceKernelDcacheWritebackRange((int)kb_buf, 64, 0, 0, 0, 0, 0, 0);
-    });
-    KB("WritebackRange 1 KB dirty", {
-        for (int k = 0; k < 1024; k += 64) {
-            kb_buf[k] = (u8)i;
-        }
-        __real_sceKernelDcacheWritebackRange((int)kb_buf, 1024, 0, 0, 0, 0, 0, 0);
-    });
-    KB("WritebackAll", __real_sceKernelDcacheWritebackAll(0, 0, 0, 0, 0, 0, 0, 0));
-    KB("ReferThreadStatus", {
-        SceKernelThreadInfo ti;
-        ti.size = sizeof ti;
-        __real_sceKernelReferThreadStatus(0, (int)&ti, 0, 0, 0, 0, 0, 0);
-    });
-    {
-        SceLwMutexWorkarea m;
-        sceKernelCreateLwMutex(&m, "kb", PSP_LW_MUTEX_ATTR_RECURSIVE, 0, 0);
-        KB("LwMutex lock+unlock", {
-            __real_sceKernelLockLwMutex((int)&m, 1, 0, 0, 0, 0, 0, 0);
-            __real_sceKernelUnlockLwMutex((int)&m, 1, 0, 0, 0, 0, 0, 0);
-        });
-        sceKernelDeleteLwMutex(&m);
-    }
-    bench_sema_a = sceKernelCreateSema("kb_a", 0, 0, 1, 0);
-    bench_sema_b = sceKernelCreateSema("kb_b", 0, 0, 1, 0);
-    KB("SignalSema no waiter + WaitSema", {
-        __real_sceKernelSignalSema(bench_sema_a, 1, 0, 0, 0, 0, 0, 0);
-        __real_sceKernelWaitSema(bench_sema_a, 1, 0, 0, 0, 0, 0, 0);
-    });
-    KB("DelayThread(0)", __real_sceKernelDelayThread(0, 0, 0, 0, 0, 0, 0, 0));
-    bench_running = 1;
-    /* above every game thread */
-    SceUID t = sceKernelCreateThread("kb_pong", kb_thread, 0x0F, 4096, PSP_THREAD_ATTR_USER, 0);
-    sceKernelStartThread(t, 0, 0);
-    KB("sema ping-pong (2 switches)", {
-        __real_sceKernelSignalSema(bench_sema_a, 1, 0, 0, 0, 0, 0, 0);
-        __real_sceKernelWaitSema(bench_sema_b, 1, 0, 0, 0, 0, 0, 0);
-    });
-    bench_running = 0;
-    __real_sceKernelSignalSema(bench_sema_a, 1, 0, 0, 0, 0, 0, 0);
-    sceKernelDelayThread(1000);
-    sceKernelDeleteThread(t);
-    sceKernelDeleteSema(bench_sema_a);
-    sceKernelDeleteSema(bench_sema_b);
-    {
-        u32 b_ = ~0u;
-        for (int r = 0; r < 3; r++) {
-            u32 t_ = NOW();
-            for (int i = 0; i < 20; i++) {
-                __real_sceKernelDelayThread(100, 0, 0, 0, 0, 0, 0, 0);
-            }
-            u32 d_ = NOW() - t_;
-            if (d_ < b_) {
-                b_ = d_;
-            }
-        }
-        nm[nk] = "DelayThread(100) wall x100";
-        best[nk++] = b_ * 5;
-    }
-    for (int i = 0; i < nk; i++) {
-        glue_log("kbench: %-32s %u ns\n", nm[i], (unsigned)((u64)best[i] * 1000 / N));
-    }
-}
-
 void glue_sc_report(int frames)
 {
     static int first = 1;
     if (first) {
         first = 0;
         glue_log("sc: module base: glue_sc_report at %p\n", (void *)glue_sc_report);
-        char pb[160];
-        if (glue_switch_present("kbench.txt")) {
-            kernel_bench();
-        }
         for (int i = 0; i < SC_N; i++) {
             call_counts[i] = 0;
             callers_lost[i] = 0;

@@ -12,7 +12,7 @@
 #define IMM_CAP_HI (480 * 272 * 3 / 5)
 static u32 imm_draws_folded, imm_draws_capped;
 u32 imm_fill[3];
-static u32 imm_draws, imm_verts, imm_texture_misses, imm_us, imm_copies_skipped;
+static u32 imm_draws, imm_verts, imm_texture_misses, imm_copies_skipped;
 
 /* binds texture t (mask mk, alpha from the texture when tcc) for immediate draws: 1, or -1 (no GE texture: skip the
  * draw) */
@@ -74,17 +74,11 @@ static int imm_bind(const TexObj *t, const TexObj *mk, int tcc)
     imm_tex_ok = 1;
     return 1;
 }
-/* the first draw of a frame opens it (swap_now waits for the last frame): that wait is not immediate-path time (imm:
- * us) */
 static void imm_frame_begin(void)
 {
-    u32 t = !frame_open && imm_timing ? sceKernelGetSystemTimeLow() : 0;
     clear_defer = 1;
     frame_begin();
     clear_defer = 0;
-    if (t) {
-        imm_us -= sceKernelGetSystemTimeLow() - t;
-    }
 }
 static void imm_batch_flush(void);
 static void imm_forget(void) /* the native paths set their own state again */
@@ -290,7 +284,6 @@ static void imm_batch_flush(void)
     }
     int n = imm_batch.n;
     imm_batch.n = 0;
-    u32 t0 = imm_timing ? sceKernelGetSystemTimeLow() : 0;
     if (fill_cap_on && imm_batch.m.fl & GE_CAP) {
         ge_cap(imm_batch.v, n, &imm_batch.m);
     }
@@ -321,9 +314,6 @@ static void imm_batch_flush(void)
     }
     imm_draws++;
     imm_verts += n;
-    if (t0) {
-        imm_us += sceKernelGetSystemTimeLow() - t0;
-    }
 }
 void ge_imm_flush(void) { imm_batch_flush(); }
 void ge_imm_tlut(const void *t, int slot)
@@ -338,7 +328,6 @@ GeVtx *ge_imm(const GeMode *m, int prim, int n, const void *tex, const void *mas
     if (n <= 0 || n > GE_SCRATCH || (gx_dbg & 0x10) || nr_draw_id_on) {
         return ge_scratch;
     }
-    u32 t0 = imm_timing ? sceKernelGetSystemTimeLow() : 0;
     if (!ge_quad_indices[1]) {
         for (int i = 0; i < GE_QMAX; i++) {
             u16 *q = ge_quad_indices + i * 6, b = (u16)(i * 4);
@@ -396,13 +385,10 @@ GeVtx *ge_imm(const GeMode *m, int prim, int n, const void *tex, const void *mas
         }
     }
     imm_pending = 1; /* the next GX call draws it */
-    if (t0) {
-        imm_us += sceKernelGetSystemTimeLow() - t0;
-    }
     return v;
 }
-/* a GX line strip `width` sixths of an EFB pixel wide (GXSetLineWidth). The GE's lines are always 1 pixel: a wider one is
- * drawn as quads across the screen direction; neighbours share their corners, so blended ones do not overlap. */
+/* a GX line strip `width` sixths of an EFB pixel wide (GXSetLineWidth). The GE's lines are always 1 pixel: a wider one
+ * is drawn as quads across the screen direction; neighbours share their corners, so blended ones do not overlap. */
 #define LINE_POINTS 64
 void ge_imm_line_strip(const GeMode *m, int n, const GeVtx *p, int width)
 {
@@ -564,24 +550,24 @@ static void imm_flush(void)
     imm_batch_flush();
 }
 /* the imm: line, every 120 frames (gx_frame_end) */
-static u32 haze_drawn, haze_us; /* haze.inl */
+static u32 haze_drawn; /* haze.inl */
 static void imm_report(void)
 {
     if (haze_drawn) {
-        glue_log("haze: %u drawn, %u us CPU a frame (120 frames)\n", haze_drawn, haze_us / 120);
-        haze_drawn = haze_us = 0;
+        glue_log("haze: %u drawn (120 frames)\n", haze_drawn);
+        haze_drawn = 0;
     }
     if (imm_draws || imm_texture_misses) {
-        glue_log("imm: per frame %u draws %u verts %u us, fill 3D %u px 2D %u px, %u over 1/4 screen, %u skipped (EFB "
+        glue_log("imm: per frame %u draws %u verts, fill 3D %u px 2D %u px, %u over 1/4 screen, %u skipped (EFB "
                  "copy, sky fill), %u folded into the clear, %u particles capped, EFB copies %u | no GE texture %u "
                  "(120 frames)\n",
-                 imm_draws / 120, imm_verts / 120, imm_us / 120, imm_fill[0] / 120, imm_fill[1] / 120,
-                 imm_fill[2] / 120, imm_copies_skipped / 120, imm_draws_folded / 120, imm_draws_capped / 120,
-                 efb_copies_made, imm_texture_misses);
+                 imm_draws / 120, imm_verts / 120, imm_fill[0] / 120, imm_fill[1] / 120, imm_fill[2] / 120,
+                 imm_copies_skipped / 120, imm_draws_folded / 120, imm_draws_capped / 120, efb_copies_made,
+                 imm_texture_misses);
     }
     efb_copies_made = 0;
     imm_draws_folded = imm_draws_capped = 0;
-    imm_draws = imm_verts = imm_us = imm_copies_skipped = imm_fill[0] = imm_fill[1] = imm_fill[2] = 0;
+    imm_draws = imm_verts = imm_copies_skipped = imm_fill[0] = imm_fill[1] = imm_fill[2] = 0;
 }
 /* GX-shaped draws are gone: every live site emits GE vertices (ge_imm.h). The dead / debug users left
  * (dbmodule, sofdec, filter00/02/04) still compile: GXBegin drops their draw, their FIFO stores go to a sink

@@ -138,10 +138,10 @@ static void box_view_boxes(const void *boxes, u32 stride, u32 n, BoxView *out)
     }
 }
 
-/* small: the shorter draw distance of small objects. The slack covers the VFPU's rounding */
-static inline int box_out_of_view(const BoxView *box, int small)
+/* the slack covers the VFPU's rounding */
+static inline int box_out_of_view(const BoxView *box)
 {
-    return box->edge < -0.5f || box->farthest > -0.99f || -box->nearest > (small ? dl_far_prop : dl_far) + 0.01f;
+    return box->edge < -0.5f || box->farthest > -0.99f || -box->nearest > dl_far + 0.01f;
 }
 /* the GE cannot draw all of it: clipped, or its triangles are lost */
 static inline int box_needs_clip(const BoxView *box)

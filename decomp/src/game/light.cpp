@@ -580,17 +580,14 @@ void Light00_Move(cLight* pLi)
 // PSP port: the lights that pass the model-independent tests (alive, not a foot-shadow
 // light, kind on, non-black) are gathered once per frame into a small table; each model then scans only those, in
 // index order (setModel2 read ~3 cache lines of every light for every model: 42 D-misses a call, 152 calls a frame).
-// The tests are pure, so the order of the checks does not change the result. ltabv.txt: every call compared with the
-// full scan (log: ltab).
+// The tests are pure, so the order of the checks does not change the result.
 extern "C" u32 glue_frames_presented;
-extern "C" int glue_ltab_verify;
 extern "C" u32 re4_r2off;   // r2off.txt bit 0x1: up to 8 lights a model (GC) instead of 4 (PS2 setModel2 0x223BA0)
 // World / Radius copied too (lightHitCheck's light-side reads, two lines of each cLight a model; lights move in LightMove,
-// before the trans phase). r2off bit 0x800000: read from the light (old). ltabv.txt also counts copies that differ from the light.
+// before the trans phase). r2off bit 0x800000: read from the light (old).
 struct LTabEnt { cLight* l; u16 i; u8 EnableMask, Attribute; Vec World; f32 Radius; };
-static u32 s_ltab_stale;
 static LTabEnt s_ltab[128];   // any nArray (r100 / r103 have more than 64 works; the full scan was 7 % of r103)
-static u32 s_ltab_over, s_ltab_logged, s_ltab_n, s_ltab_frame = 0xFFFFFFFF, s_ltab_gframe, s_ltab_arr, s_ltab_bad;   // rebuilt when a frame is presented or the game frame counts on
+static u32 s_ltab_over, s_ltab_logged, s_ltab_n, s_ltab_frame = 0xFFFFFFFF, s_ltab_gframe, s_ltab_arr;   // rebuilt when a frame is presented or the game frame counts on
 static void setModel2_full(cLightMgr* mgr, cModel* pMod);
 // lightHitCheckSphere / lightHitCheckBBox on the table's copy of the light (same expressions)
 static inline int lightHitCheckTab(cModel* pMod, int type, const LTabEnt* e)
@@ -652,11 +649,6 @@ void cLightMgr::setModel2(cModel* pMod)
         setModel2_full(this, pMod);
         return;
     }
-    cLight* ref[8];
-    if (glue_ltab_verify) {
-        setModel2_full(this, pMod);
-        memcpy(ref, pMod->LightInfo.pLight, sizeof ref);
-    }
     int n = 0;
     u32 em = pMod->LightInfo.EnableMask, sel = pMod->LightInfo.SelectMask;
     int nomask = StaFlagChk(pG, STA_NO_LIGHTMASK) || StaFlagChk(pG, STA_THERMO_GRAPH);
@@ -681,9 +673,6 @@ void cLightMgr::setModel2(cModel* pMod)
         if (e->i <= 31 && !((1 << e->i) & sel) && !nomask) {
             continue;
         }
-        if (glue_ltab_verify && (memcmp(&e->World, &l->World, sizeof(Vec)) || e->Radius != l->Radius) && s_ltab_stale++ < 20) {
-            OSReport("ltab: stale light copy %u frame %u\n", e->i, glue_frames_presented);
-        }
         if (!(hitfast ? lightHitCheckTab(pMod, type, e) : lightHitCheck(pMod, l))) {
             continue;
         }
@@ -700,16 +689,13 @@ void cLightMgr::setModel2(cModel* pMod)
         }
         pMod->LightInfo.pLight[n] = l;
         n++;
-        if (n == 4 && !(re4_r2off & 1) && !glue_ltab_verify) {
+        if (n == 4 && !(re4_r2off & 1)) {
             break;   // PSP port: PS2 keeps the first four in index order (its VU1 programs light with 4; the GE has 4)
         }
     }
-    if (glue_ltab_verify && memcmp(ref, pMod->LightInfo.pLight, sizeof ref) && s_ltab_bad++ < 20) {
-        OSReport("ltab: mismatch model %p frame %u\n", pMod, glue_frames_presented);
-    }
 }
 
-// The original scan (more than 64 lights, and the ltabv.txt check).
+// The original scan (more than 128 lights).
 static void setModel2_full(cLightMgr* mgr, cModel* pMod)
 {
     cLight* l;

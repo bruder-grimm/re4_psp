@@ -1,4 +1,5 @@
-/* The GameCube's light on the player's weapon, looked up when the game changes its light set (light.cpp cLightMgr::update) */
+/* The GameCube's light on the player's weapon, looked up when the game changes its light set (light.cpp
+ * cLightMgr::update) */
 #include "glue.h"
 #include "gunlight.h"
 typedef struct {

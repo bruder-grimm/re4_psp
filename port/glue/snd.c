@@ -108,7 +108,7 @@ void mus_job(MeMixJob *j, int unc);
 void mus_post(void);
 void mus_ms_own(void);
 extern int mus_raw_ok;
-extern int mus_own_thread, re4_snd_str;
+extern int re4_snd_str;
 void *re4_mus_voice(int slot, int ch)
 {
     if (slot < 0 || slot > 3) {
@@ -562,8 +562,6 @@ void MIXSetAuxB(void *p, int d)
  * count. */
 void re4_fpu_noexc(void);
 static SceUID ax_frame_sema = -1;
-extern u32 glue_lock_hold_max;
-extern void *glue_lock_hold_ra;
 /* 5 s maxima: AX wake to callbacks done, wait for the big lock, callbacks in one wake */
 static volatile u32 st_axmax, st_axwait, st_axburst;
 static int ax_thread(SceSize a, void *p)
@@ -701,7 +699,7 @@ static int snd_thread(SceSize a, void *p)
             }
         }
         /* one audio channel for the voices and music */
-        if (re4_snd_str && !mus_own_thread) {
+        if (re4_snd_str) {
             mus_mix(outbuf[b], GRAIN);
         }
         sound_unlock();
@@ -748,13 +746,11 @@ static int snd_thread(SceSize a, void *p)
             }
             glue_stat("snd: 5s: acquire %u on-req %u keyon %u end %u cb %u active %d nofree %u unmapped %u copied %u | "
                       "mix rms %u "
-                      "peak %u | thread us avg %u max %u gap max %u late %u | ax max %u lock wait %u burst %u | big "
-                      "lock hold max %u at %p | stack free %d\n",
+                      "peak %u | thread us avg %u max %u gap max %u late %u | ax max %u lock wait %u burst %u | "
+                      "stack free %d\n",
                       stat_acquired, stat_on_requests, stat_key_on, stat_ended, stat_callbacks, act, stat_no_free_voice,
                       stat_unmapped, stat_copied, cnt ? (u32)sqrt((double)sq / (double)cnt) : 0, peak, t_sum / rounds,
-                      t_max, gap_max, late, st_axmax, st_axwait, st_axburst, glue_lock_hold_max, glue_lock_hold_ra,
-                      sceKernelGetThreadStackFreeSize(0));
-            glue_lock_hold_max = 0;
+                      t_max, gap_max, late, st_axmax, st_axwait, st_axburst, sceKernelGetThreadStackFreeSize(0));
             rounds = t_sum = t_max = peak = gap_max = late = 0;
             sq = cnt = 0;
             st_axmax = st_axwait = st_axburst = 0;

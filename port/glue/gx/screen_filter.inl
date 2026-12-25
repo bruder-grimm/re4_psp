@@ -146,11 +146,3 @@ static u32 prof_us[NPROF], prof_last;
 extern volatile u32 glue_prf_flag;
 static const u8 perf_counter_pair[NPC] = {2, 4, 3, 9, 13, 14, 15, 10};
 static u32 perf_counter_last[NPC], perf_counter_sum[NPROF][NPC];
-/* Sparse measurements retain the production compiler layout. Counters are core-wide,
- * so interrupts and other threads that run during a sample contribute to the delta. */
-enum { SCOPE_BONES, SCOPE_SAT, SCOPE_NATIVE_DRAW, SCOPE_COUNT };
-static const char *const scope_names[SCOPE_COUNT] = {"partsWorldCalc", "SAT line block walk", "nr_draw"};
-static struct {
-    u32 calls, samples, start[NPC];
-    u64 sum[NPC];
-} scope_counters[SCOPE_COUNT];

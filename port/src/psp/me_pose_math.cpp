@@ -21,10 +21,10 @@ static f32 sincos(f32 x, int cosine)
         }
     }
     if (!(x < 8388608.0f)) {
-        return 0.0f;   // out of range or NaN: no pose uses such an angle
+        return 0.0f;  // out of range or NaN: no pose uses such an angle
     }
-    int j = (int) (x * 1.27323954473516f);
-    f32 y = (f32) j;
+    int j = (int)(x * 1.27323954473516f);
+    f32 y = (f32)j;
     if (j & 1) {
         j++;
         y += 1.0f;
@@ -53,13 +53,16 @@ static inline f32 cosine(f32 x) { return sincos(x, 1); }
 static f32 asinSmall(f32 x)
 {
     f32 z = x * x;
-    return ((((4.2163199048e-2f * z + 2.4181311049e-2f) * z + 4.5470025998e-2f) * z + 7.4953002686e-2f) * z + 1.6666752422e-1f) * z * x + x;
+    return ((((4.2163199048e-2f * z + 2.4181311049e-2f) * z + 4.5470025998e-2f) * z + 7.4953002686e-2f) * z +
+            1.6666752422e-1f) *
+               z * x +
+           x;
 }
 
 extern "C" {
 f32 acosf(f32 x)
 {
-    x = x > 1.0f ? 1.0f : x < -1.0f ? -1.0f : x;   // as sdkmath.c
+    x = x > 1.0f ? 1.0f : x < -1.0f ? -1.0f : x;  // as sdkmath.c
     if (x > 0.5f) {
         return 2.0f * asinSmall(root(0.5f * (1.0f - x)));
     }
@@ -69,7 +72,7 @@ f32 acosf(f32 x)
     return 1.5707963267948966f - asinSmall(x);
 }
 
-void glue_sincos3(const float* ang, float* s, float* c)
+void glue_sincos3(const float *ang, float *s, float *c)
 {
     for (int i = 0; i < 3; i++) {
         s[i] = sine(ang[i]);
@@ -110,7 +113,8 @@ void PSMTXConcat(const Mtx a, const Mtx b, Mtx ab)
 u32 PSMTXInverse(const Mtx src, Mtx inv)
 {
     Mtx m;
-    f32 det = ((((src[2][1] * (src[0][2] * src[1][0])) + ((src[2][2] * (src[0][0] * src[1][1])) + (src[2][0] * (src[0][1] * src[1][2])))) -
+    f32 det = ((((src[2][1] * (src[0][2] * src[1][0])) +
+                 ((src[2][2] * (src[0][0] * src[1][1])) + (src[2][0] * (src[0][1] * src[1][2])))) -
                 (src[0][2] * (src[2][0] * src[1][1]))) -
                (src[2][2] * (src[1][0] * src[0][1]))) -
               (src[1][2] * (src[0][0] * src[2][1]));
@@ -134,7 +138,7 @@ u32 PSMTXInverse(const Mtx src, Mtx inv)
     return 1;
 }
 
-void PSMTXMultVec(const Mtx m, const Vec* src, Vec* dst)
+void PSMTXMultVec(const Mtx m, const Vec *src, Vec *dst)
 {
     f32 x = src->x, y = src->y, z = src->z;
     dst->x = m[0][0] * x + m[0][1] * y + m[0][2] * z + m[0][3];
@@ -142,7 +146,7 @@ void PSMTXMultVec(const Mtx m, const Vec* src, Vec* dst)
     dst->z = m[2][0] * x + m[2][1] * y + m[2][2] * z + m[2][3];
 }
 
-void PSMTXMultVecSR(const Mtx m, const Vec* src, Vec* dst)
+void PSMTXMultVecSR(const Mtx m, const Vec *src, Vec *dst)
 {
     f32 x = src->x, y = src->y, z = src->z;
     dst->x = m[0][0] * x + m[0][1] * y + m[0][2] * z;
@@ -180,22 +184,22 @@ void PSMTXRotRad(Mtx m, char axis, f32 rad)
     }
 }
 
-f32 PSVECMag(const Vec* v) { return root(v->x * v->x + v->y * v->y + v->z * v->z); }
+f32 PSVECMag(const Vec *v) { return root(v->x * v->x + v->y * v->y + v->z * v->z); }
 
-void PSVECNormalize(const Vec* src, Vec* unit)
+void PSVECNormalize(const Vec *src, Vec *unit)
 {
     f32 sq = src->x * src->x + src->y * src->y + src->z * src->z;
-    f32 mag = sq >= 1.17549435e-38f ? 1.0f / root(sq) : 0.0f;   // no length: 0, as sdkmath.c
+    f32 mag = sq >= 1.17549435e-38f ? 1.0f / root(sq) : 0.0f;  // no length: 0, as sdkmath.c
     unit->x = src->x * mag;
     unit->y = src->y * mag;
     unit->z = src->z * mag;
 }
 
-void PSMTXRotAxisRad(Mtx m, const Vec* axis, f32 rad)
+void PSMTXRotAxisRad(Mtx m, const Vec *axis, f32 rad)
 {
     Vec n;
     PSVECNormalize(axis, &n);
-    if (n.x * n.x + n.y * n.y + n.z * n.z == 0.0f) {   // no axis: no rotation, as sdkmath.c
+    if (n.x * n.x + n.y * n.y + n.z * n.z == 0.0f) {  // no axis: no rotation, as sdkmath.c
         rad = 0.0f;
     }
     f32 s = sine(rad), c = cosine(rad), t = 1 - c;
@@ -214,7 +218,7 @@ void PSMTXRotAxisRad(Mtx m, const Vec* axis, f32 rad)
     m[2][3] = 0;
 }
 
-void PSMTXQuat(Mtx m, const Quaternion* q)
+void PSMTXQuat(Mtx m, const Quaternion *q)
 {
     f32 s = 2 / ((q->w * q->w) + ((q->z * q->z) + ((q->x * q->x) + (q->y * q->y))));
     f32 xs = q->x * s, ys = q->y * s, zs = q->z * s;
@@ -235,7 +239,7 @@ void PSMTXQuat(Mtx m, const Quaternion* q)
     m[2][3] = 0;
 }
 
-void C_QUATMtx(Quaternion* r, const Mtx m)
+void C_QUATMtx(Quaternion *r, const Mtx m)
 {
     f32 tr = m[0][0] + m[1][1] + m[2][2], s;
     if (tr > 0.0f) {
@@ -270,7 +274,7 @@ void C_QUATMtx(Quaternion* r, const Mtx m)
     }
 }
 
-void C_QUATSlerp(const Quaternion* p, const Quaternion* q, Quaternion* r, f32 t)
+void C_QUATSlerp(const Quaternion *p, const Quaternion *q, Quaternion *r, f32 t)
 {
     f32 cos_th = p->x * q->x + p->y * q->y + p->z * q->z + p->w * q->w;
     f32 tp, tq = 1.0f;
@@ -287,15 +291,16 @@ void C_QUATSlerp(const Quaternion* p, const Quaternion* q, Quaternion* r, f32 t)
         tp = 1.0f - t;
         tq *= t;
     }
-    f32 x = (tp * p->x) + (tq * q->x), y = (tp * p->y) + (tq * q->y), z = (tp * p->z) + (tq * q->z), w = (tp * p->w) + (tq * q->w);
+    f32 x = (tp * p->x) + (tq * q->x), y = (tp * p->y) + (tq * q->y), z = (tp * p->z) + (tq * q->z),
+        w = (tp * p->w) + (tq * q->w);
     r->x = x;
     r->y = y;
     r->z = z;
     r->w = w;
 }
-}   // extern "C"
+}  // extern "C"
 
-f32 GetDistance3(Vec* v0, Vec* v1)
+f32 GetDistance3(Vec *v0, Vec *v1)
 {
     f32 x = v1->x - v0->x, y = v1->y - v0->y, z = v1->z - v0->z;
     return root(x * x + y * y + z * z);
@@ -304,8 +309,8 @@ f32 GetDistance3(Vec* v0, Vec* v1)
 int cEm::checkStatus(int id) { return (status >> id) & 1; }
 
 // error reports: the ME cannot log (a syscall). The CPU's pose of the same model reports them.
-void cLog::err(int, int, const char*, ...) {}
+void cLog::err(int, int, const char *, ...) {}
 
 // never reached: MotionPoseFlush gives the ME no model while enemy floor queries are on (r2off 0x40000000)
-f32 cSatMgr::getFloor(Vec*, Vec**, f32, f32, int) { return -100000.0f; }
+f32 cSatMgr::getFloor(Vec *, Vec **, f32, f32, int) { return -100000.0f; }
 #endif

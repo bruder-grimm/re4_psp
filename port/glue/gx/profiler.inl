@@ -1,66 +1,5 @@
 /* profiler.inl: time per phase of the frame and the report in the log. Part of gx.c. */
 static u32 vram_ring_live(void); /* texture_binding.inl */
-int glue_scope_begin(int id)
-{
-    if (glue_prf_flag != 0x31465250) {
-        return 0;
-    }
-    u32 call = ++scope_counters[id].calls;
-    /* One sample per 32 calls, with the offset varying to avoid selecting the same skeleton. */
-    if ((call & 31u) != ((call >> 5) & 31u)) {
-        return 0;
-    }
-    for (int i = 0; i < NPC; ++i) {
-        scope_counters[id].start[i] = ((volatile u32 *)0x5C400000)[perf_counter_pair[i]];
-    }
-    return 1;
-}
-
-void glue_scope_end(int id)
-{
-    u32 end[NPC];
-    for (int i = 0; i < NPC; ++i) {
-        end[i] = ((volatile u32 *)0x5C400000)[perf_counter_pair[i]];
-    }
-    for (int i = 0; i < NPC; ++i) {
-        scope_counters[id].sum[i] += (u32)(end[i] - scope_counters[id].start[i]);
-    }
-    ++scope_counters[id].samples;
-}
-
-#define BONE_CALLER_SLOTS 64
-static struct {
-    u32 pc, calls;
-} bone_callers[BONE_CALLER_SLOTS];
-static u32 bone_caller_overflow;
-void glue_bone_caller(const void *return_pc)
-{
-    u32 pc = (u32)return_pc;
-    u32 slot = ((pc >> 3) ^ (pc >> 11)) & (BONE_CALLER_SLOTS - 1);
-    for (u32 i = 0; i < BONE_CALLER_SLOTS; i++, slot = (slot + 1) & (BONE_CALLER_SLOTS - 1)) {
-        if (!bone_callers[slot].pc || bone_callers[slot].pc == pc) {
-            bone_callers[slot].pc = pc;
-            bone_callers[slot].calls++;
-            return;
-        }
-    }
-    bone_caller_overflow++;
-}
-
-static void scope_report(void)
-{
-    for (int id = 0; id < SCOPE_COUNT; ++id) {
-        u32 n = scope_counters[id].samples;
-        if (n) {
-            const u64 *c = scope_counters[id].sum;
-            glue_log("scope %s: %u calls, %u samples; per sample cycles %u stall %u I-miss %u D-miss %u D-wb %u\n",
-                     scope_names[id], scope_counters[id].calls, n, (u32)(c[0] / n), (u32)(c[1] / n), (u32)(c[4] / n),
-                     (u32)(c[5] / n), (u32)(c[6] / n));
-        }
-        memset(&scope_counters[id], 0, sizeof scope_counters[id]);
-    }
-}
-
 void glue_prof_mark(int no, const char *name)
 {
     u32 now = sceKernelGetSystemTimeLow();
@@ -116,19 +55,6 @@ static void prof_report(int frames)
     glue_log("pose skip: %u skipped, %u full poses, %u posed late, %u stale drawn in %d frames\n", glue_pose_skipped,
              glue_pose_full, glue_pose_late, glue_pose_stale_drawn, frames);
     glue_pose_skipped = glue_pose_full = glue_pose_stale_drawn = glue_pose_late = 0;
-    if (glue_scope_profile) {
-        scope_report();
-        for (u32 i = 0; i < BONE_CALLER_SLOTS; i++) {
-            if (bone_callers[i].calls) {
-                glue_log("bone caller %08x %u\n", bone_callers[i].pc, bone_callers[i].calls);
-            }
-        }
-        if (bone_caller_overflow) {
-            glue_log("bone caller overflow %u\n", bone_caller_overflow);
-        }
-        memset(bone_callers, 0, sizeof bone_callers);
-        bone_caller_overflow = 0;
-    }
     glue_log("prof anim (us/frame): motion %u, bone matrices %u\n", glue_anim_us / frames, glue_bone_us / frames);
     glue_anim_us = glue_bone_us = 0;
     char b[800];

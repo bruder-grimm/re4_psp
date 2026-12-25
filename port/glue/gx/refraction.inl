@@ -3,15 +3,16 @@
  * RefractShaderSetup): the picture so far, looked up where the ripple picture's texel says, only up or down for grey
  * ripples, by Refract_pow / 512 x 2 x 1.35 x (texel - 128) of 168 lines.
  * The GE cannot look up with a looked-up value. So the waves mark parts of the water in the lowest stencil bits (as
- * specular_bump_mark), two layers of them, and the background is drawn once for each of the four marks, moved up or down. The water's
- * own draw comes over it as before.
- * shortcut: four shifts instead of a smooth one; the waves are made here (their picture is not on the PS2 disc). */
+ * specular_bump_mark), two layers of them, and the background is drawn once for each of the four marks, moved up or
+ * down. The water's own draw comes over it as before. shortcut: four shifts instead of a smooth one; the waves are made
+ * here (their picture is not on the PS2 disc). */
 #define WAVE_SIZE 64
-#define REFRACTION_ROWS 128 /* of the copy: a texture's height, so that lookups below the screen repeat its last row */
-#define WAVE_TILE 2400.0f /* world units one picture of waves covers */
+#define REFRACTION_ROWS 128 /* of the copy: a texture's height, so that lookups below the screen repeat its last row \
+                             */
+#define WAVE_TILE 2400.0f   /* world units one picture of waves covers */
 static u16 wave_texels[WAVE_SIZE * WAVE_SIZE] __attribute__((aligned(64)));
-int refraction_on = 1;      /* refraction.txt: "0" off, "2" test: the bent background without the water */
-static int refraction_now;  /* Refract_pow of the model being drawn, 0 = none */
+int refraction_on = 1;     /* refraction.txt: "0" off, "2" test: the bent background without the water */
+static int refraction_now; /* Refract_pow of the model being drawn, 0 = none */
 static u32 refraction_copied, refraction_copies, refraction_drawn;
 
 static void wave_make(void)
@@ -62,7 +63,8 @@ int nr_refraction(int pow)
     target_shown = pow ? TARGET_REFRACTION : -1;
     return 1;
 }
-/* the water's own draw comes next, 0 .. 255 of it over the bent background (Refract_ratio): its vertex colours have no opacity */
+/* the water's own draw comes next, 0 .. 255 of it over the bent background (Refract_ratio): its vertex colours have no
+ * opacity */
 void nr_refraction_mix(int opacity)
 {
     sceGuEnable(GU_BLEND);

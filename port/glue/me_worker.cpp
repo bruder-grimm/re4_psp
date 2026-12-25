@@ -67,9 +67,11 @@ extern "C" __attribute__((noinline, aligned(4))) void meLibOnWake(void)
 __attribute__((noinline, aligned(4))) void meLibOnProcess(void)
 {
     meLibExceptionHandlerInit(0);
-    /* a wrong address would let the ME write anywhere (no memory protection): then rather no worker (the ping fails, me_init tries again) */
+    /* a wrong address would let the ME write anywhere (no memory protection): then rather no worker (the ping fails,
+     * me_init tries again) */
     MeCtl *c = *(MeCtl *volatile *)(0xA0000000u | ((u32)&worker_ctl & 0x1FFFFFFFu));
-    if ((u32)c >= 0x08800000u && (u32)c < 0x0C000000u && !((u32)c & 63) && ((volatile MeCtl *)(0xA0000000u | (u32)c))->magic == ME_CTL_MAGIC) {
+    if ((u32)c >= 0x08800000u && (u32)c < 0x0C000000u && !((u32)c & 63) &&
+        ((volatile MeCtl *)(0xA0000000u | (u32)c))->magic == ME_CTL_MAGIC) {
         me_worker_loop(c);
     }
     meLibHalt();

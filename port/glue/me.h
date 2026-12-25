@@ -119,14 +119,7 @@ void me_mix_run(const MeMixJob *j); /* the kernel (CPU and ME) */
 /* me.c: on the ME when it runs, else on the calling CPU thread; returns when done */
 void me_mix(const MeMixJob *j);
 
-enum {
-    ME_JOB_PING = 0,
-    ME_JOB_CLIP = 1,
-    ME_JOB_OCCL = 2,
-    ME_JOB_POSE = 8,
-    ME_JOB_LEAVES = 9,
-    ME_JOB_RIPPLES = 10
-};
+enum { ME_JOB_PING = 0, ME_JOB_CLIP = 1, ME_JOB_OCCL = 2, ME_JOB_POSE = 8, ME_JOB_LEAVES = 9, ME_JOB_RIPPLES = 10 };
 
 /* enemy pose batch (mepose.txt; decomp motion.cpp MotionPoseFlush): the ME runs the game's own pose code on these
  * models (me_MotionPoseBatch: build.py's VFPU-free copy, functions prefixed me_) while the CPU poses the others. The ME

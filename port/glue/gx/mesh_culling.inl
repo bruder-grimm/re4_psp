@@ -33,7 +33,7 @@ int nr_cull_prepared(const f32 mv[3][4], void *mesh, int skin)
             lo[axis] = -radius;
             hi[axis] = radius;
         }
-        out = box_test(lo, hi, 0, &unusedDepth);
+        out = box_test(lo, hi, &unusedDepth);
         nr_culled_depth = -mv[2][3];
     } else {
         if (projection_type == 0) {
@@ -41,9 +41,9 @@ int nr_cull_prepared(const f32 mv[3][4], void *mesh, int skin)
             view_planes_set(k);
             box_view_boxes(m->box.bmin, 0, 1, &box);
             nr_culled_depth = -box.nearest;
-            out = box_out_of_view(&box, 0);
+            out = box_out_of_view(&box);
         } else {
-            out = box_test(lo, hi, 0, &nr_culled_depth);
+            out = box_test(lo, hi, &nr_culled_depth);
         }
         if (m->dyn) {
             out = 0;  // CPU-posed: retain depth, but the bind box cannot cull it.

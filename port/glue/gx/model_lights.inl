@@ -22,91 +22,6 @@ static inline int lights_select_at(f32 bx, f32 by, f32 bz)
     }
     return lights_select_new(bx, by, bz, mask, split);
 }
-/* the common case (native world-space lights, split view) in a short loop: fnprof dev_fn4 showed lights_select_new
- * at 3700 cycles a call, 63 % memory stall, 28 I-cache misses a call (66 calls a frame). Scores first, a stable index
- * sort, then only the four kept lights are written. Same selection as the general path below (litslow.txt: that path
- * always). */
-static __attribute__((noinline)) int lights_select_nat(f32 cx, f32 cy, f32 cz, u32 mask)
-{
-    f32 sc[8], br_[8], den_[8], cr_[8];
-    u8 id[8];
-    int m = 0;
-    for (int i = 0; i < 8; i++) {
-        if (!(mask & (1u << i))) {
-            continue;
-        }
-        const NatLight *L = &native_lights[i];
-        const f32 *a = L->a, *kk = L->k;
-        f32 br = a[0], cr = 0.0f;
-        if (a[1] != 0.0f || a[2] != 0.0f) {
-            if (a[1] > 0.0f && a[2] == 0.0f && -a[0] / a[1] > 0.0f && -a[0] / a[1] < 1.0f) {
-                cr = -a[0] / a[1];
-                br = 1.0f;
-            } else {
-                br = a[0] + a[1] + a[2];
-            }
-        }
-        f32 lum = (f32)(light_col[i].r + light_col[i].g + light_col[i].b);
-        if (br <= 0.001f || lum <= 0.0f || !(br == br)) {
-            continue;
-        }
-        f32 den = kk[0];
-        if (kk[1] != 0.0f || kk[2] != 0.0f) {
-            f32 dx = L->pos[0] - cx, dy = L->pos[1] - cy, dz = L->pos[2] - cz,
-                dist = sqrtf(dx * dx + dy * dy + dz * dz);
-            den += kk[1] * dist + kk[2] * dist * dist;
-        }
-        if (den <= 1e-6f) {
-            den = 1e-6f;
-        }
-        f32 score = lum * br / den;
-        /* stable: after the equal scores, as the general path inserts */
-        int at = m;
-        while (at > 0 && sc[at - 1] < score) {
-            sc[at] = sc[at - 1];
-            id[at] = id[at - 1];
-            br_[at] = br_[at - 1];
-            den_[at] = den_[at - 1];
-            cr_[at] = cr_[at - 1];
-            at--;
-        }
-        sc[at] = score;
-        id[at] = (u8)i;
-        br_[at] = br;
-        den_[at] = den;
-        cr_[at] = cr;
-        m++;
-    }
-    int n = m < 4 ? m : 4;
-    for (int j = 0; j < m; j++) {
-        const NatLight *L = &native_lights[id[j]];
-        const GXColor *c = &light_col[id[j]];
-        f32 k0 = L->k[0] > 1e-6f ? L->k[0] : 1e-6f;
-        f32 strength = br_[j] / k0, att = den_[j] > k0 ? k0 / den_[j] : 1.0f, se = strength * att * 0.5f;
-        if (j >= 4) {
-            selected_extra_ambient[0] += c->r * se;
-            selected_extra_ambient[1] += c->g * se;
-            selected_extra_ambient[2] += c->b * se;
-            continue;
-        }
-        GeLight *g = &selected_lights[j];
-        memcpy(g->pos, L->pos, sizeof g->pos);
-        memcpy(g->dir, L->dir, sizeof g->dir);
-        g->cut = cr_[j];
-        g->c = 1.0f;
-        g->l = L->k[1] / k0;
-        g->q = L->k[2] / k0;
-        f32 in = strength < 1.0f ? strength : 1.0f;
-        g->over = strength < 1.0f ? 1.0f : strength;
-        g->col = rgba((u32)(c->r * in), (u32)(c->g * in), (u32)(c->b * in), 255);
-        g->spot = cr_[j] != 0.0f;
-        g->att = att;
-        g->ex[0] = c->r * se;
-        g->ex[1] = c->g * se;
-        g->ex[2] = c->b * se;
-    }
-    return selected_light_count = n;
-}
 /* a 32-entry per-model cache of this selection (key: mask, centre, the lights) measured 0.75 ms a frame SLOWER on the
  * device (marker A/B dev_bxc/bxl_1127: key copies and compares miss the D-cache), removed */
 
@@ -116,12 +31,6 @@ static __attribute__((noinline)) int lights_select_new(f32 bx, f32 by, f32 bz, u
     selected_light_split = split;
     light_select_epoch++;
     selected_extra_ambient[0] = selected_extra_ambient[1] = selected_extra_ambient[2] = 0.0f;
-    if (native_lights_on && split && !light_slow) {
-        return lights_select_nat(
-            model_matrix[0][0] * bx + model_matrix[0][1] * by + model_matrix[0][2] * bz + model_matrix[0][3],
-            model_matrix[1][0] * bx + model_matrix[1][1] * by + model_matrix[1][2] * bz + model_matrix[1][3],
-            model_matrix[2][0] * bx + model_matrix[2][1] * by + model_matrix[2][2] * bz + model_matrix[2][3], mask);
-    }
     f32(*m)[4] = position_matrices[current_position_matrix];
     if (native_lights_on && split) {
         m = model_matrix; /* native lights are in world space */
@@ -249,13 +158,11 @@ static __attribute__((noinline)) int lights_select_new(f32 bx, f32 by, f32 bz, u
             for (int k = 0; k < 3; k++) {
                 /* rounded: the product with the inverse view differs in the last bits every frame, which would re-send
                  * the light registers */
-                g->pos[k] = light_round ? floorf((camera_matrix_inverse[k][0] * p0 + camera_matrix_inverse[k][1] * p1 +
-                                                  camera_matrix_inverse[k][2] * p2 + camera_matrix_inverse[k][3]) *
-                                                     8.0f +
-                                                 0.5f) *
-                                              0.125f
-                                        : camera_matrix_inverse[k][0] * p0 + camera_matrix_inverse[k][1] * p1 +
-                                              camera_matrix_inverse[k][2] * p2 + camera_matrix_inverse[k][3];
+                g->pos[k] = floorf((camera_matrix_inverse[k][0] * p0 + camera_matrix_inverse[k][1] * p1 +
+                                    camera_matrix_inverse[k][2] * p2 + camera_matrix_inverse[k][3]) *
+                                       8.0f +
+                                   0.5f) *
+                            0.125f;
                 g->dir[k] = dn[k];
             }
         }

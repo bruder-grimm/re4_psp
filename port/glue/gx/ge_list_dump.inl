@@ -66,7 +66,8 @@ static void gd_buffer_log(void)
             return;
         }
         glue_log("gedump: RAM vertices at %08x: %u B read, %u vertices, type %06x, %s\n", gd_buffer[best].address,
-                 gd_buffer[best].bytes, gd_buffer[best].count, gd_buffer[best].vtype, gd_kind_name[gd_buffer[best].kind]);
+                 gd_buffer[best].bytes, gd_buffer[best].count, gd_buffer[best].vtype,
+                 gd_kind_name[gd_buffer[best].kind]);
         gd_buffer[best].bytes = 0;
     }
 }
@@ -150,10 +151,10 @@ static void ge_dump_frame(const u32 *start)
                 {
                     const u32 *to = (const u32 *)(rel | 0x40000000u);
                     u32 op0 = to[0] >> 24;
-                    kind = op0 == 0x2A || op0 == 0x2B                     ? GD_BONE
-                           : op0 == 0x12 && to[0] & (3 << 9)              ? GD_SKIN
-                           : op0 == 0x10 && to[1] >> 24 == 0x0A           ? GD_PACKET
-                                                                          : GD_PART;
+                    kind = op0 == 0x2A || op0 == 0x2B           ? GD_BONE
+                           : op0 == 0x12 && to[0] & (3 << 9)    ? GD_SKIN
+                           : op0 == 0x10 && to[1] >> 24 == 0x0A ? GD_PACKET
+                                                                : GD_PART;
                     first_visit = !gd_seen(gd_lists, rel);
                 }
                 pc = (const u32 *)(rel | 0x40000000u);
@@ -393,8 +394,8 @@ done:
              b_ram[0] >> 10, b_vram[0] >> 10, b_ram[1] >> 10, b_vram[1] >> 10, b_ram[2] >> 10, b_vram[2] >> 10,
              b_ram[3] >> 10, b_vram[3] >> 10, ntex, v_bad_depth);
     for (u32 k = 0; k < GD_KINDS; k++) {
-        glue_log("gedump: RAM %s: list %u B (each once %u), vertices %u B (each once %u), indexed %u B\n", gd_kind_name[k],
-                 k_words[k], k_unique[k], k_plain[k], k_vertex_unique[k], k_indexed[k]);
+        glue_log("gedump: RAM %s: list %u B (each once %u), vertices %u B (each once %u), indexed %u B\n",
+                 gd_kind_name[k], k_words[k], k_unique[k], k_plain[k], k_vertex_unique[k], k_indexed[k]);
     }
     gd_buffer_log();
     glue_log(

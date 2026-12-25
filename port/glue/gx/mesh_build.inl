@@ -270,7 +270,8 @@ static void nr_group_parts(NrMesh *m)
     f32 cell = power_of_two(-m->frac) / NR_GROUP_CELL;
     for (u32 i = 0; i < np; i++) {
         const struct NrPBox *b = &m->pbox[i];
-        int x = (int)floorf((b->bmin[0] + b->bmax[0]) * 0.5f * cell), z = (int)floorf((b->bmin[2] + b->bmax[2]) * 0.5f * cell);
+        int x = (int)floorf((b->bmin[0] + b->bmax[0]) * 0.5f * cell),
+            z = (int)floorf((b->bmin[2] + b->bmax[2]) * 0.5f * cell);
         u32 k = b->skip ? ~0u : (u32)b->cutout << 30 | (u32)(x & 0x7F) << 23 | (u32)(z & 0x7F) << 16 | m->state_id[i];
         u32 j = i;
         for (; j > 0 && key[j - 1] > k; j--) { /* insertion: equal keys keep their order */
@@ -442,7 +443,6 @@ static int nr_build_fragments(NrMesh *m)
             }
             memcpy(b->bmin, e->h->bmin, sizeof b->bmin);
             memcpy(b->bmax, e->h->bmax, sizeof b->bmax);
-            b->small = e->h->small & 1; /* bit 1: cliptab.py cell table */
             b->cutout = (cut[i >> 3] >> (i & 7)) & 1;
         }
         nr_group_parts(m);

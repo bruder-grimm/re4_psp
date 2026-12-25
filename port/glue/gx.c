@@ -43,30 +43,11 @@ static inline void imm_leave(void)
 }
 /* rare paths out of line: hot loops stay small in the 16 KB I-cache */
 #define NR_COLD __attribute__((cold, noinline))
-/* gx_call_sites.txt (native audit): histogram of the game's GX call sites (return addresses), logged every 120 frames
- */
-static int gx_call_trace_on;
-static struct {
-    u32 ra, n;
-} gx_call_sites[512];
-static __attribute__((noinline)) void gx_call_site_hit(u32 ra)
-{
-    u32 h = (ra >> 2) * 2654435761u >> 23;
-    for (int k = 0; k < 512; k++, h = (h + 1) & 511) {
-        if (gx_call_sites[h].ra == ra || !gx_call_sites[h].ra) {
-            gx_call_sites[h].ra = ra;
-            gx_call_sites[h].n++;
-            return;
-        }
-    }
-}
-#define GX_ENTER()                                              \
-    do {                                                        \
-        if (imm_pending)                                        \
-            imm_flush();                                        \
-        gx_call_count++;                                        \
-        if (__builtin_expect(gx_call_trace_on, 0))              \
-            gx_call_site_hit((u32)__builtin_return_address(0)); \
+#define GX_ENTER()       \
+    do {                 \
+        if (imm_pending) \
+            imm_flush(); \
+        gx_call_count++; \
     } while (0)
 #include <stdio.h>
 #include <math.h>
@@ -111,7 +92,8 @@ static int efb_width = 640, efb_height = 448;
 static f32 position_matrices[10][3][4] __attribute__((aligned(16)));
 static int current_position_matrix;
 static f32 proj[4][4];
-static f32 ge_depth_row[2], ge_depth_center = 32767.5f, ge_depth_scale = -32767.5f; /* view z to the GE's depth (haze.inl) */
+static f32 ge_depth_row[2], ge_depth_center = 32767.5f,
+                            ge_depth_scale = -32767.5f; /* view z to the GE's depth (haze.inl) */
 static f32 viewport_center_x = 240, viewport_center_y = 136;
 static f32 viewport_half_width = 240, viewport_half_height = 136; /* debug (dl_probe): the GE viewport's half size */
 static int projection_type;                                       /* 0 perspective, 1 orthographic */

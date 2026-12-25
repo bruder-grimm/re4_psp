@@ -39,8 +39,6 @@ static u32 harvested_jobs; /* jobs whose results were read */
 static int list_cur, frame_jobs, reset_pending;
 static int lock_on;
 static int clip_inputs_published;
-static int coalesce_kicks;
-static u32 coalesce_kicks_frame = ~0u;
 extern u32 glue_frames_presented;
 static SceUID sema_lock = -1, sema_kick = -1;
 static MistTrigger mist_trigger = {MIST_SYSCALL_INDEX_13, &ctl};
@@ -61,7 +59,7 @@ static u32 cpu_cursor[2];
 static u32 stat_overflow, stat_jobs, stat_tasks, stat_busy_us, stat_busy_max_us, stat_drain_us, stat_drain_max_us,
     stat_queue_full, stat_frames;
 static u32 st_stall_clamps;
-static u32 st_publish_kicks, st_skipped_kicks;
+static u32 st_publish_kicks;
 
 static void me_dead(const char *why);
 static u32 me_dead_at;
@@ -338,14 +336,6 @@ void me_init(void)
         clip_inputs_published = 1;
         glue_log("me: clip input writeback at asset producer\n");
     }
-    f = glue_switch_open("mekick.txt");
-    if (f >= 0) {
-        char value[16] = {0};
-        sceIoRead(f, value, sizeof value - 1);
-        sceIoClose(f);
-        coalesce_kicks_frame = (u32)strtoul(value, NULL, 10);
-        glue_log("me: coalesced queue wakes from frame %u\n", coalesce_kicks_frame);
-    }
     ctl.mix = &mix_request;
     sceKernelDcacheWritebackInvalidateRange(&mix_request, sizeof mix_request);
     ctl.jobs = jobs;
@@ -527,7 +517,6 @@ void me_list_begin(int list)
     list_cur = list;
     frame_jobs = 0;
     reset_pending = 1;
-    coalesce_kicks = glue_frames_presented >= coalesce_kicks_frame;
     if (me_mode == 2) {
         cpu_cursor[list] = 0;
     }
@@ -584,15 +573,6 @@ static inline void publish_job(MeJob *job)
     CTL_U->wr = ctl.wr;
     if (me_worker) {
         return; /* the ME polls the write index */
-    }
-    if (coalesce_kicks) {
-        // Publish first. If a previous job is still pending, the dispatcher
-        // loops after it and sees the new write index. Otherwise wake it.
-        sync_mem();
-        if (CTL_U->rd != seq) {
-            st_skipped_kicks++;
-            return;
-        }
     }
     st_publish_kicks++;
     sceKernelSignalSema(sema_kick, 1);
@@ -881,10 +861,10 @@ void me_drain(void)
         if (glue_stats && (me_mode || stat_jobs)) {
             glue_log("me: mode %d | per frame: %u jobs, %u tasks, ME round trip %u us (task max %u) | drain wait %u "
                      "us/f max %u | ring full %u arena full %u | ME jobs run %u | GE stall clamps %u | publish wakes "
-                     "%u skipped %u | ME bad jobs %u\n",
+                     "%u | ME bad jobs %u\n",
                      me_mode, stat_jobs / 120, stat_tasks / 120, stat_busy_us / 120, stat_busy_max_us,
                      stat_drain_us / 120, stat_drain_max_us, stat_queue_full, stat_overflow,
-                     me_mode == 1 ? (unsigned)CTL_U->nkern : 0u, st_stall_clamps, st_publish_kicks, st_skipped_kicks,
+                     me_mode == 1 ? (unsigned)CTL_U->nkern : 0u, st_stall_clamps, st_publish_kicks,
                      (unsigned)CTL_U->bad);
         }
         /* round 2: ME idle passes per second (load = 1 - rate / zero-load rate) and the mix latency */
@@ -904,7 +884,7 @@ void me_drain(void)
         glue_stat("me: bone palette writeback per 120 drains: %u WritebackAll, %u ranges\n", st_bone_all, st_bone_rng);
         st_bone_all = st_bone_rng = 0;
         st_stall_clamps = 0;
-        st_publish_kicks = st_skipped_kicks = 0;
+        st_publish_kicks = 0;
         stat_frames = stat_jobs = stat_tasks = stat_busy_us = stat_busy_max_us = stat_drain_us = stat_drain_max_us =
             stat_queue_full = stat_overflow = 0;
     }

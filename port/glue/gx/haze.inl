@@ -1,8 +1,8 @@
 /* haze.inl: heat haze as on the PS2. Part of gx.c.
  * The PS2 (EspTexSetShimmer 0x1b7db8, EspTransMesh 0x1f39d8) copies the frame at half size, paints the effect's mask
  * into the copy's alpha and draws the copy back on a grid of 4 x 4 points whose texture coordinates move. A GE draw
- * cannot write a texture's alpha, so here the copy is multiplied by the mask, the frame is darkened by the same mask and
- * the copy is added: the same sum. */
+ * cannot write a texture's alpha, so here the copy is multiplied by the mask, the frame is darkened by the same mask
+ * and the copy is added: the same sum. */
 #define HAZE_KEY_BYTES 32
 static u8 haze_key[HAZE_KEY_BYTES] __attribute__((aligned(32))); /* stands for the copy in imm_bind */
 /* the part x0..x1, y0..y1 of the picture so far (PSP pixels) into the copy at half size (the whole height in
@@ -33,8 +33,8 @@ static void haze_copy(const f32 box[4], int rows, const GeVtx *mask_grid, const 
         sceGuEnable(GU_BLEND);
         sceGuBlendFunc(GU_ADD, GU_SRC_ALPHA, GU_FIX, 0, 0);
         sceGuDrawArray(GU_TRIANGLES,
-                       GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_INDEX_16BIT | GU_TRANSFORM_2D, n, index,
-                       mask_grid);
+                       GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_INDEX_16BIT | GU_TRANSFORM_2D, n,
+                       index, mask_grid);
         sceGuBlendFunc(GU_ADD, GU_SRC_COLOR /* as source factor: the target's colour */, GU_FIX, 0, 0);
     } else {
         sceGuEnable(GU_TEXTURE_2D);
@@ -61,7 +61,6 @@ void ge_imm_haze(const GeMode *m, const GeVtx grid[16], const f32 move[16][2], c
     if (haze_off || !efb_copy_vram_offset || target_corner || nr_draw_id_on) {
         return;
     }
-    u32 t0 = imm_timing ? sceKernelGetSystemTimeLow() : 0;
     imm_batch_flush();
     imm_frame_begin();
     if (clear_pending) {
@@ -189,7 +188,4 @@ void ge_imm_haze(const GeMode *m, const GeVtx grid[16], const f32 move[16][2], c
     }
     imm_draws += 4;
     haze_drawn++;
-    if (t0) {
-        haze_us += sceKernelGetSystemTimeLow() - t0;
-    }
 }

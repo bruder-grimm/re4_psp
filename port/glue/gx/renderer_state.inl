@@ -125,12 +125,10 @@ static u32 bone_used; /* of one frame's half of the pool */
 #define BONE_VRAM_BYTES (64u * 1024u)
 static u32 bone_vram, bone_copied_bytes;
 static void bones_to_vram(void);
-/* world light positions rounded to 1/8 (noround.txt turns it off, test) */
-static int light_round = 1;
-extern f32 glue_dl_far, glue_dl_far_prop;
+extern f32 glue_dl_far;
 static f32 dl_lod_dist;
 /* ge_busy (gebusy.txt): no kicks before the frame end, so ge wait = the GE's busy time (combines with any probe) */ /* gecycle.txt: GE cost probe, mode per 120-frame log window: 0 normal 1 no skinned draws 2 no static draws 3 no immediate draws 4 no draws 5 GE kicked after every draw (mesh blocks follow 1/2/4), 7 (fixed only) static blocks drawn with a 1-pixel scissor (vertex fetch + transform, no fill), 6 (fixed) static blocks at half viewport scale (1/4 pixels), 8 (fixed) DXT1 textures sampled as swizzled T4 (format probe), 9 (fixed) no kicks before the frame end (ge wait = GE busy time). gecycle.txt with one digit: that mode for the whole run */
-static int ge_cycle, ge_probe_mode, ge_probe_fixed, ge_busy, ge_sync_probe, frame_delay_us;
+static int ge_cycle, ge_probe_mode, ge_probe_fixed, ge_busy, ge_sync_probe;
 /* stat_tris: lists n/3, fans n-2; strip draws add their list's count themselves (the strip's degenerate joins are not
  * triangles). wire.txt: everything but the immediate draws (HUD, text) as line strips through the same indices */
 #define GEDRAWC(c_, p_, v_, n_, i_, b_)                                                                              \
@@ -164,10 +162,9 @@ extern int re4_room_sky;   /* scroll.cpp: the room has a sky dome */
  * link.py stubbed the name as a function and the game read its first instruction word (non-zero), so lit scenery
  * (r100's tree trunks) got no lights and drew black. 0: the game's lights (PS2 baked scenery still skips them) */
 int glue_scenelight_ambient;
-u32 re4_r2off =
-    0x91; /* r2off.txt (hex): round-2 speedups turned off, bit per item (A/B control =
-           * ffffffff). Default 0x91: lights cap 4 (1), ChannelCol cache (0x10) and cloth one-sqrt (0x80) measured no
-           * gain on the device (leave-one-out: -0.01, -0.02, -0.03 ms), so they stay off */
+u32 re4_r2off = 0x91; /* r2off.txt (hex): round-2 speedups turned off, bit per item (A/B control =
+                       * ffffffff). Default 0x91: lights cap 4 (1), ChannelCol cache (0x10) and cloth one-sqrt (0x80)
+                       * measured no gain on the device (leave-one-out: -0.01, -0.02, -0.03 ms), so they stay off */
 /* kernoff.txt (hex): kernel-time cuts off, bit per item, set = old path (docs/devlog.md) */
 u32 re4_kernoff;
 /* baked room colours: this cut's PS2 colour factor / the one baked in (light.cpp setEnv, ps2body PS2_FACTOR; 0 = old
@@ -181,12 +178,8 @@ u32 re4_smalloff = 0x69; /* smalloff.txt (hex): small speedups turned off, bit p
                           * (docs/devlog.md). Default 0x69: P1 (+0.16 ms) and P4 (+0.07 ms) measured no gain on the
                           * device, K1 not built: 1 P1 cloth 15 Hz, 2 unused, 4 P2 music on the ME, 8 P4 enemy areas 15
                           * Hz, 0x10 P5 no occl box, 0x20 K1 fibers (off by default), 0x40 P4 area link lookup table */
-/* ltabv.txt: light.cpp setModel2 checks its per-frame table against the full scan (log: ltab) */
-int glue_ltab_verify;
 /* nobake.txt: the game's per-model lights instead of ps2body.bake_cut's */
 int glue_baked_off;
-/* litfast.txt: lights_select_nat for native lights (device: 0.17 ms a frame SLOWER than the general path, so off) */
-static int light_slow = 1;
 /* world-space lighting (VIEW = camera, WORLD = model); nolight.txt next to the EBOOT turns it off (A/B) */
 static int world_light = 1;
 /* GU_VIEW holds the identity (1) or a split model's camera (0) */
@@ -387,10 +380,7 @@ static const u8 ge_onoff_reg[22] = {0x22, 0x23, 0,    0x24, 0x21, 0x1D, 0x20, 0x
 #define sceGuDisable(s) GE_ONOFF(s, 0, sceGuDisable)
 /* The first draw always kicks. Submission A/Bs can vary the following batches. */
 static int kick_every = 6;
-/* immtime.txt: the imm: line's us (off by default, ~330 timer syscalls a frame) */
-static int imm_timing;
-int glue_scope_profile;
-int glue_pose_skip = 1;    // PS2 off-screen pose skip (motion.cpp); noposeskip.txt turns it off
+int glue_pose_skip = 1;  // PS2 off-screen pose skip (motion.cpp); noposeskip.txt turns it off
 u32 glue_pose_skipped, glue_pose_full, glue_pose_stale_drawn, glue_pose_late;
 static int kick_hold, kick_draw_count;
 static u32 *kick_last_position;

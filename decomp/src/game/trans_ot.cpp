@@ -198,15 +198,6 @@ static int insertWorldBucket(OtWork* w, OtData* p, void* data, void (*func)(void
     return no;
 }
 
-int AddOtWorldPrepared(void* data, void (*func)(void*), u16 kind, u16 bucket)
-{
-    OtWork* w = otWork(17);
-    if (bucket >= w->max) {
-        return 0xFFFF;
-    }
-    return insertWorldBucket(w, 0, data, func, kind, bucket);
-}
-
 // AddOtWorldPos for a sphere: frustum-culled by (pos, radius); the depth of the sphere's near side
 // must reach `zlimit`.
 int AddOtWorldPosRadius(void* data, void (*func)(void*), Vec* pos, f32 radius, u16 kind, f32 zlimit)
@@ -372,7 +363,6 @@ static inline bool espRunFunc(void (*f)(void*))   // fx2: entries an ExecOt spri
 extern "C" u32 re4_r2off;
 void ModelBatchDraw();
 void ModelBatchReset();
-extern int glue_twopass;
 int ExecOt(int type)
 {
     OtWork* w = &g_OtWork[type];
@@ -389,7 +379,7 @@ int ExecOt(int type)
     if (p) {
         for (; p; p = OTNX(p)) {
             // PSP: two-pass render of a run of models (trans.cpp)
-            if (p->data && p->func == (void (*)(void*)) ModelRender && glue_twopass) {
+            if (p->data && p->func == (void (*)(void*)) ModelRender) {
                 OtData* q = p;
                 ModelBatchReset();
                 for (; q && (!q->data || q->func == (void (*)(void*)) ModelRender); q = OTNX(q)) {

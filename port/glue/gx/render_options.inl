@@ -51,8 +51,6 @@ static void nr_budget_frame(void)
      * Tried the game's own far plane (VIEW::setFarPlane, village 70 m): 1 instance a frame fewer, no gain. */
     f32 far = fog_on && fog_end > 0.0f ? fog_end : 1e9f;
     dl_far = far;
-    /* small parts too: at 0.75 they vanished before the fog covered them */
-    dl_far_prop = far;
     f32 lod = nr_lod_base * nr_far_scale;
     dl_lod_dist = lod < 2000.0f ? 2000.0f : lod;
     dl_lod2_dist = dl_lod_dist * 2.5f; /* far2 (super-low) follows the far switch */
@@ -120,39 +118,6 @@ static NR_COLD void nr_load_switches(void)
         }
         glue_log("nr: litprobe %d from frame %d\n", nr_light_probe, nr_light_probe_frame);
     }
-    f = glue_switch_open("bbtexlist.txt");
-    if (f >= 0) {
-        char value[16] = {0};
-        sceIoRead(f, value, sizeof value - 1);
-        sceIoClose(f);
-        nr_billboard_texlist_frame = (u32)strtoul(value, NULL, 10);
-        glue_log("nr: cached billboard texture lists from frame %u\n", nr_billboard_texlist_frame);
-    }
-    nr_billboard_fast_frame = 0;
-    f = glue_switch_open("bbfast.txt");
-    if (f >= 0) {
-        char value[16] = {0};
-        sceIoRead(f, value, sizeof value - 1);
-        sceIoClose(f);
-        nr_billboard_fast_frame = (u32)strtoul(value, NULL, 10);
-        glue_log("nr: billboard-only state setup from frame %u\n", nr_billboard_fast_frame);
-    }
-    f = glue_switch_open("bbrunstate.txt");
-    if (f >= 0) {
-        char value[24] = {0};
-        sceIoRead(f, value, sizeof value - 1);
-        sceIoClose(f);
-        char *end;
-        nr_billboard_run_state_pending = value[0] == '2' ? 2 : 1;
-        nr_billboard_run_state_frame = (u32)strtoul(value + 1, &end, 10);
-        if (end == value + 1) {
-            nr_billboard_run_state = nr_billboard_run_state_pending;
-            nr_billboard_run_state_pending = 0;
-        } else {
-            glue_log("nr: billboard run-state mode %d activates at frame %u\n", nr_billboard_run_state_pending,
-                     nr_billboard_run_state_frame);
-        }
-    }
     f = glue_switch_open("scenerypx.txt");
     if (f >= 0) {
         char b[8] = {0};
@@ -215,8 +180,8 @@ static NR_COLD void nr_load_switches(void)
         }
     }
     {
-        extern int leaves_on; /* leaves.inl */
-        extern int ripples_on; /* water_ripples.inl */
+        extern int leaves_on;         /* leaves.inl */
+        extern int ripples_on;        /* water_ripples.inl */
         extern int scenery_lights_on; /* scenery_lights.inl */
         extern int char_shadow_on; /* character_shadows.inl: "1 N" on for the N nearest, "2" tiles only (cost split) */
         extern f32 re4_char_shadow_light[3];

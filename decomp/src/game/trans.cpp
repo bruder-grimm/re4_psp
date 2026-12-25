@@ -54,7 +54,6 @@ void Filter09RenderI(int) asm("Filter09Render__Fv");
 void SetDrawTmpBufType(int type);   // game/TmpBuf.cpp (C++)
 extern "C" int glue_dbg_flags(void);  // gxdbg.txt, read once by the glue
 #ifdef __psp__
-extern "C" f32 glue_scenery_far;
 extern "C" int re4_look_view;
 extern "C" int glue_scenelight_ambient;
 // PS2 baked room colours (ps2swap FLAG_PS2_BAKED in the BIN flags): drawn unlit, so no per-model light selection
@@ -625,23 +624,6 @@ void ModelTrans(cModel* m)
             }
         }
     }
-#ifdef __psp__
-    // Render-only scenery cap (sceneryfar.txt). kindid 2 is the map/scroll scenery path;
-    // gameplay objects (kindid 1), player/enemies (kindid 0), and all their updates are untouched.
-    if (m->kindid == 2 && glue_scenery_far > 0.0f) {
-        Vec center;
-        Vec view;
-        if (li->PartsNo > 0) {
-            LIGHT_POS(m, li, center);
-        } else {
-            center = m->pos;
-        }
-        PSMTXMultVec(pG->Camera.v_mat, &center, &view);
-        if (-view.z - radius > glue_scenery_far) {
-            return;
-        }
-    }
-#endif
 #ifdef __psp__
     // PSP port (port/glue/occl.c): a character behind the room's occluders (GE depth map of the predicted
     // camera) gets no draw, skin palette or lights this frame (its logic and motion still run).
@@ -1467,8 +1449,6 @@ static NbMod nb_m[NB_M];
 static u8 nb_l[NB_LB] __attribute__((aligned(16)));
 static int nb_nm, nb_ni, nb_cur;
 static u32 nb_nl, nb_nlr;   // nb_nlr: light bytes reserved for the models whose lights nb_lights_all computes
-int glue_twopass = 1;   // 0: ExecOt calls ModelRender per entry (tp0.txt, gx.c)
-
 static int nb_proj;   // pass D: the run's projection is on (pass A set it; only a whole-model draw changes it). r2off 0x80000: per model (old)
 void ModelBatchReset() { nb_nm = nb_ni = nb_cur = 0; nb_nl = nb_nlr = 0; nb_proj = 0; }
 
@@ -1660,61 +1640,6 @@ int ModelBatchAdd(void* pm_)
     return 1;
 }
 
-// tpv.txt (glue_twopass 2): just before the draw, pass A's walk again as the one-pass render does it there; the visible infos, meshes,
-// depths and lights must equal the records (log "tpv: mismatch")
-extern "C" void glue_log(const char* f, ...);
-static __attribute__((noinline, cold)) void nb_verify(NbMod* r)
-{
-    static u32 nchk, nbad;
-    cModel* m = r->m;
-    int k = 0, bad = 0;
-    u8 tmp[8 * 64];
-    CameraCurrentProjection();
-    nr_set_texchg(m->pTexChg ? m->pTexChg->tbl : 0, m->pTexChg ? m->pTexChg->num : 0);
-    for (cModelInfo* info = m->pModelInfo; info != 0 && !PTR_INVALID(info); info = info->pList) {
-        if (!(info->be_flag & 8)) {
-            continue;
-        }
-        cModelData* d = info->model_addr;
-        if (PTR_INVALID(d) || d->nTex > 0xF7) {
-            continue;
-        }
-        int sk = nb_sk(m, info, d);
-        if (!nr_ready(d, info->tpl_addr, info->pAddTpl, sk)) {
-            continue;
-        }
-        Mtx mv __attribute__((aligned(16)));
-        nb_mats(m, info, d, sk, 0, mv);
-        if (nr_cull(mv, d, info->tpl_addr, info->pAddTpl, sk) <= 0) {
-            continue;
-        }
-        f32 dep;
-        void* mesh = nr_cull_take(&dep);
-        NbInfo* q = &nb_i[r->i0 + k];
-        if (k >= r->ni || q->info != info || q->mesh != mesh || q->depth != dep || q->sk != sk) {
-            bad |= 1;
-        }
-        if (k == 0) {
-            u32 mask = 0; GXColor amb = {0}, mat = {0}; int self = 0;
-            int lit = LightModelCompute(m, &mask, &amb, &mat, &self);
-            if (lit != r->lit || (lit == 1 && (mask != r->mask || *(u32*) &amb != *(u32*) &r->amb || *(u32*) &mat != *(u32*) &r->mat || self != r->self
-                                               || memcmp(tmp, nb_l + r->l0, LightModelSave(tmp, mask) * LightModelSize)))) {
-                bad |= 2;
-            }
-        }
-        k++;
-    }
-    if (k != r->ni) {
-        bad |= 4;
-    }
-    nchk++;
-    if (bad) {
-        nbad++;
-        if (nbad < 40) glue_log("tpv: mismatch %d model %p frame %u: infos %d vs %d\n", bad, m, pG->Frame_cnt, k, r->ni);
-    }
-    if ((nchk & 4095) == 0) glue_log("tpv: %u models checked, %u mismatches\n", nchk, nbad);
-}
-
 // The lights of the batch's models, before the first draw: LightModelCompute (natLightCompute, ~2.5 KB) for every
 // model in one loop instead of between each model's info culling in pass A, so its code stays in the I-cache. Same results:
 // pass A changes no light state, and this runs before pass D's first draw. r2off bit 0x8000: computed in pass A (old).
@@ -1879,10 +1804,6 @@ static void nb_draw(int e)
         nb_proj = 0;
         glue_tm[0] += RE4_TM() - tm0;
         return;
-    }
-    if (__builtin_expect(glue_twopass == 2, 0)) {
-        nb_verify(r);
-        nb_proj = 0;
     }
     if (!nb_proj || (re4_r2off & 0x80000)) {
         CameraCurrentProjection();

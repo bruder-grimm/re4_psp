@@ -569,10 +569,7 @@ void C_MTXFrustum(Mtx44 m, f32 t, f32 b, f32 l, f32 r, f32 n, f32 f)
 }
 /* types.h renames libm's fabsf to fabsf_libm; libc/math.h's inline fmodf (LIMIT_ANGLE, SINF, COSF) calls it. A link
  * stub returned the stale $f0: fmodf's |m| > |x| test read garbage (2026-12-20) */
-float fabsf_libm(float x)
-{
-    return __builtin_fabsf(x);
-}
+float fabsf_libm(float x) { return __builtin_fabsf(x); }
 void C_MTXPerspective(Mtx44 m, f32 fovY, f32 aspect, f32 n, f32 f)
 {
     f32 angle;

@@ -381,10 +381,7 @@ void nr_model_blend(int blend)
     int add = fog_on && projection_type == 0 ? (blend == 1 || blend == 2 ? 1 : blend == 5 ? 2 : 0) : 0;
     model_state_set_blend(blend);
     if (add != model_state_additive) {
-        sceGuSendCommandi(207, add == 1                                        ? 0
-                               : add == 2                                      ? 0xFFFFFF
-                               : model_state_depth == 3 ? sky_fog_color
-                                                                               : fog_color);
+        sceGuSendCommandi(207, add == 1 ? 0 : add == 2 ? 0xFFFFFF : model_state_depth == 3 ? sky_fog_color : fog_color);
         model_state_additive = add;
         ge_ext_gen += add;
     }

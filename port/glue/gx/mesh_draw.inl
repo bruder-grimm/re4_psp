@@ -1,7 +1,7 @@
 /* mesh_draw.inl: draws a mesh: lights, distance version, skinned or rigid submission. Part of gx.c. */
-/* texture x colour, with the colour doubling set_double_color chose: both share one register. Every model sends it: libgu
- * writes the last sceGuTexFunc along with the doubling, after a full-screen pass that is the texture alone (r204's far
- * scenery came out white after the render targets, 2026-12-23) */
+/* texture x colour, with the colour doubling set_double_color chose: both share one register. Every model sends it:
+ * libgu writes the last sceGuTexFunc along with the doubling, after a full-screen pass that is the texture alone
+ * (r204's far scenery came out white after the render targets, 2026-12-23) */
 static inline void ge_tex_modulate(void)
 {
     sceGuSendCommandi(201, GU_TCC_RGBA << 8 | GU_TFX_MODULATE | (ge_double_color == 1 ? 0x10000 : 0));
@@ -36,10 +36,11 @@ static inline __attribute__((always_inline)) int nr_setup_lighting(NrMesh *m, co
                                                                    int dbl, const void *pal, f32 depth)
 {
     /* lit: always with the GE's doubling (the PS2's sum reaches 255 = 2.0) */
-    /* characters too: texture x factor x (ambient / 2 + lights) / 128, exact in a GS dump of the r100 house (2026-12-22: floor
-     * 21 = 56 x 0.75 / 2, peak 195 = 21 + 155 x 1.5 x 0.75) */
+    /* characters too: texture x factor x (ambient / 2 + lights) / 128, exact in a GS dump of the r100 house
+     * (2026-12-22: floor 21 = 56 x 0.75 / 2, peak 195 = 21 + 155 x 1.5 x 0.75) */
     f32 f = s * 0.5f;
-    /* a weapon in the GameCube's light (trans_lit.cpp): the sum stops at 1, so without the doubling where its scale is 1 */
+    /* a weapon in the GameCube's light (trans_lit.cpp): the sum stops at 1, so without the doubling where its scale is
+     * 1 */
     int twice = nr_weapon_light != 1;
     f = twice ? f : s;
     /* vertex colours only when the game's channel takes them (as material()): most scenery carries colours but is lit
@@ -233,14 +234,14 @@ static u32 *nr_packet_list(NrMesh *m, int level, u32 first, u32 n, u32 *parts, u
 static int nr_packet_build(NrMesh *m, int level)
 {
     if (!m->packet[level].list) {
-        m->packet[level].list = nr_packet_list(m, level, 0, m->np, &m->packet[level].parts, &m->packet[level].tris,
-                                               &m->packet[level].own);
+        m->packet[level].list =
+            nr_packet_list(m, level, 0, m->np, &m->packet[level].parts, &m->packet[level].tris, &m->packet[level].own);
     }
     return m->packet[level].list != 0;
 }
 
-/* a model-space box as far scenery: 0 = no (too near, past the draw distance, or outside the guard band, where the GE would
- * drop triangles), -1 = off screen or a few pixels (nr_cull_prepared), else the level: 1 far, 2 far2 */
+/* a model-space box as far scenery: 0 = no (too near, past the draw distance, or outside the guard band, where the GE
+ * would drop triangles), -1 = off screen or a few pixels (nr_cull_prepared), else the level: 1 far, 2 far2 */
 static f32 nr_far_depth; /* nearest corner of the last box nr_far_box took */
 static int nr_far_box(const f32 mv[3][4], const f32 lo[3], const f32 hi[3])
 {
@@ -259,7 +260,7 @@ static int nr_far_box(const f32 mv[3][4], const f32 lo[3], const f32 hi[3])
         return 0;
     }
     f32 x = fabsf(c[0]) * proj[0][0], y = fabsf(c[1]) * proj[1][1], hx = h[0] * proj[0][0], hy = h[1] * proj[1][1];
-    f32 farthest = dl_far < dl_far_prop ? dl_far : dl_far_prop;
+    f32 farthest = dl_far;
     if (x - hx > far_z || y - hy > far_z || near_z > farthest || near_z * near_z > e * nr_scenery_ratio_sq) {
         return -1;
     }
@@ -269,7 +270,8 @@ static int nr_far_box(const f32 mv[3][4], const f32 lo[3], const f32 hi[3])
     nr_far_depth = near_z;
     return near_z > dl_lod2_dist ? 2 : 1;
 }
-/* one cell of a big model past the first distance level: 1 = done (drawn with one call, or not visible), 0 = part by part */
+/* one cell of a big model past the first distance level: 1 = done (drawn with one call, or not visible), 0 = part by
+ * part */
 static int nr_draw_group(NrMesh *m, struct NrGroup *g, const f32 mv[3][4], f32 k)
 {
     f32 lo[3], hi[3];
@@ -286,7 +288,8 @@ static int nr_draw_group(NrMesh *m, struct NrGroup *g, const f32 mv[3][4], f32 k
         return 1;
     }
     u32 parts, own;
-    if (!g->list[level] && !(g->list[level] = nr_packet_list(m, level, g->first, g->n, &parts, &g->tris[level], &own))) {
+    if (!g->list[level] &&
+        !(g->list[level] = nr_packet_list(m, level, g->first, g->n, &parts, &g->tris[level], &own))) {
         return 0;
     }
     g->seen = geometry_stamp(level);
@@ -379,9 +382,9 @@ static NR_COLD void nr_dump_hidden(const f32 lo[3], const f32 hi[3]) /* trisdump
 }
 /* what the parts of one rigid draw share */
 typedef struct {
-    f32 scale;     /* model units to game units */
-    int level;     /* one distance version for all parts, or -1: each by its own distance */
-    int clip;      /* large parts go through the guard-band clipper */
+    f32 scale;      /* model units to game units */
+    int level;      /* one distance version for all parts, or -1: each by its own distance */
+    int clip;       /* large parts go through the guard-band clipper */
     u32 last_state; /* state_id the GE has; ~0: unknown */
 } RigidDraw;
 
@@ -398,8 +401,9 @@ static NR_COLD void nr_dump_part(const NrMesh *m, u32 i, int level, f32 k)
             h[r] += fabsf(nr_occ_pm[r][x]) * (hi[x] - lo[x]) * 0.5f * k;
         }
     }
-    glue_log("tpart %08x %u lv %d tris %u cells %u occ %d blend %d c %.0f %.0f %.0f h %.0f %.0f %.0f\n", m->k2, i, level,
-             m->ptri[NR_LEVELS * i + level], m->ent[i]->nck, nr_occ_v != 0, model_state_blend, c[0], c[1], c[2], h[0], h[1], h[2]);
+    glue_log("tpart %08x %u lv %d tris %u cells %u occ %d blend %d c %.0f %.0f %.0f h %.0f %.0f %.0f\n", m->k2, i,
+             level, m->ptri[NR_LEVELS * i + level], m->ent[i]->nck, nr_occ_v != 0, model_state_blend, c[0], c[1], c[2],
+             h[0], h[1], h[2]);
 }
 
 /* a part's state and triangles. A render target's picture goes between the two: after them it came too late, and water
@@ -415,15 +419,17 @@ static inline void nr_part_call(const NrMesh *m, u32 part, u32 list)
 }
 
 /* Part i, nearest corner at view depth `depth`. view: its box test, 0 = not tested yet */
-static inline __attribute__((always_inline)) void nr_draw_part(NrMesh *m, u32 i, f32 depth, const BoxView *view, RigidDraw *draw)
+static inline __attribute__((always_inline)) void nr_draw_part(NrMesh *m, u32 i, f32 depth, const BoxView *view,
+                                                               RigidDraw *draw)
 {
     const GeometryEntry *e = m->ent[i];
     if (!e) {
         return;
     }
-    int level = draw->level >= 0 ? draw->level
+    int level = draw->level >= 0                               ? draw->level
                 : projection_type != 0 || depth <= dl_lod_dist ? 0
-                : depth > dl_lod2_dist ? 2 : 1;
+                : depth > dl_lod2_dist                         ? 2
+                                                               : 1;
     if (NR_DUMPING && nr_occ_pm) {
         nr_dump_part(m, i, level, draw->scale);
     }
@@ -439,7 +445,8 @@ static inline __attribute__((always_inline)) void nr_draw_part(NrMesh *m, u32 i,
             box_view_boxes(e->h->bmin, 0, 1, &own);
             view = &own;
         }
-        int done = (near_pass_drawing || box_needs_clip(view)) && nr_clip_part(m, i, clip_state, e, level, draw->scale, view);
+        int done =
+            (near_pass_drawing || box_needs_clip(view)) && nr_clip_part(m, i, clip_state, e, level, draw->scale, view);
         if (!done && level == 0 && e->nck && nr_occ_v) {
             done = nr_occl_cells(m, i, e, draw->scale);
         }
@@ -489,10 +496,6 @@ static void nr_draw_visible_parts(NrMesh *m, u32 first, u32 end, RigidDraw *draw
             if (b->skip || nr_phase_skips(m, view->part)) {
                 continue;
             }
-            if (b->small && depth > dl_far_prop + 0.01f) {
-                hidden++;
-                continue;
-            }
             if (nr_occ_v) {
                 f32 lo[3], hi[3];
                 for (int a = 0; a < 3; a++) {
@@ -528,7 +531,7 @@ static void nr_draw_cells(NrMesh *m, const f32 mv[3][4], RigidDraw *draw)
         if (nr_part_phase && m->pbox[g->first].cutout != (nr_part_phase == 2)) {
             continue;
         }
-        if (box_out_of_view(view, 0)) {
+        if (box_out_of_view(view)) {
             stat_culled += g->n;
             nr_draw_level_parts[3] += g->n;
         } else if (-view->nearest > dl_lod_dist && nr_draw_group(m, g, mv, draw->scale)) {
@@ -589,7 +592,7 @@ static int nr_submit_rigid(NrMesh *m, const f32 mv[3][4], f32 depth, f32 k)
                     lo[a] = b->bmin[a] * k;
                     hi[a] = b->bmax[a] * k;
                 }
-                box_test(lo, hi, b->small, &part_depth);
+                box_test(lo, hi, &part_depth);
             }
             nr_draw_part(m, i, part_depth, 0, &draw);
         }
@@ -597,12 +600,13 @@ static int nr_submit_rigid(NrMesh *m, const f32 mv[3][4], f32 depth, f32 k)
                target_shown < 0 /* a cell's list has its own textures */) {
         nr_draw_cells(m, mv, &draw);
     } else {
-        nr_draw_visible_parts(m, m->place && nr_part_phase == 2 ? m->nsolid : 0, m->place && nr_part_phase == 1 ? m->nsolid : m->np, &draw);
+        nr_draw_visible_parts(m, m->place && nr_part_phase == 2 ? m->nsolid : 0,
+                              m->place && nr_part_phase == 1 ? m->nsolid : m->np, &draw);
     }
     return crown;
 }
 
-static void specular_draw(const NrMesh *m, const void *pal, const f32 pm[3][4], f32 depth); /* specular.inl */
+static void specular_draw(const NrMesh *m, const void *pal, const f32 pm[3][4], f32 depth);       /* specular.inl */
 static void refraction_draw(NrMesh *m, const f32 pm[3][4], const f32 mv[3][4], f32 depth, f32 k); /* refraction.inl */
 extern int refraction_on;
 static int nr_draw_run(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4], const void *d, const void *tpl,
@@ -613,11 +617,6 @@ static int nr_draw_run(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4]
     (void)atpl;
     frame_begin();
     imm_leave();
-    if (nr_billboard_run_state_pending && stat_frames >= nr_billboard_run_state_frame) {
-        nr_billboard_run_state = nr_billboard_run_state_pending;
-        nr_billboard_run_state_pending = 0;
-        glue_log("nr: billboard run-state mode %d active at frame %u\n", nr_billboard_run_state, stat_frames);
-    }
     nr_budget_frame();
     NrMesh *m = nr_culled_mesh;
     if (!m) {
@@ -626,7 +625,6 @@ static int nr_draw_run(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4]
     if (__builtin_expect(!nr_switches_loaded, 0)) {
         nr_load_switches();
     }
-    int scope = glue_scope_profile && glue_scope_begin(SCOPE_NATIVE_DRAW);
     nr_culled_mesh = 0;
     /* nr_model_state set z, cull, blend on the GE */
     if (nr_state_native) {
@@ -651,22 +649,16 @@ static int nr_draw_run(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4]
     int bb_ok = !pal && m->bb && projection_type == 0 && !m->dyn;
     int bb_far = bb_ok && nr_billboard_is_far(m, mv, nr_culled_depth);
     if (bb_far && nr_part_phase == 1) { /* the picture is a cut-out */
-        if (scope) {
-            glue_scope_end(SCOPE_NATIVE_DRAW);
-        }
         return 1;
     }
     if (bb_far && nr_billboard_density_drop_instance(m, pm)) {
         nr_billboard_density_drop++;
         nr_instances++;
-        if (scope) {
-            glue_scope_end(SCOPE_NATIVE_DRAW);
-        }
         return 1;
     }
     int bb_view = nr_billboard_best_view; /* flushing earlier draws overwrites the selected view */
     if (!(re4_r2off & 0x20000) && nr_state_native && model_state_blend == 0 && model_state_depth == 0 && bb_far &&
-        stat_frames >= nr_billboard_fast_frame && !nr_light_probe && !ge_probe_no_lights && !idp) {
+        !nr_light_probe && !ge_probe_no_lights && !idp) {
         if (__builtin_expect(!m->vc, 0)) {
             nr_first_draw(m);
         }
@@ -681,9 +673,6 @@ static int nr_draw_run(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4]
         stat_draws++;
         nr_frame_tris += 2;
         nr_frame_tri_total += 2;
-        if (scope) {
-            glue_scope_end(SCOPE_NATIVE_DRAW);
-        }
         return 1;
     }
     /* not solid: the queued billboards first, then this draw's matrices again */
@@ -698,9 +687,6 @@ static int nr_draw_run(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4]
     if (__builtin_expect(target_shown == TARGET_REFRACTION, 0)) {
         refraction_draw(m, pm, mv, depth, k);
         nr_culled_mesh = refraction_on == 2 ? 0 : m; /* the water itself comes next (2, test: it does not) */
-        if (scope) {
-            glue_scope_end(SCOPE_NATIVE_DRAW);
-        }
         return 1;
     }
     int far = depth > dl_lod_dist && projection_type == 0;
@@ -711,8 +697,7 @@ static int nr_draw_run(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4]
         nr_billboard_best_view = bb_view;
     }
     int vcol;
-    if (__builtin_expect(bb_far && stat_frames >= nr_billboard_fast_frame && !nr_light_probe && !ge_probe_no_lights,
-                         0)) {
+    if (__builtin_expect(bb_far && !nr_light_probe && !ge_probe_no_lights, 0)) {
         if (__builtin_expect(!m->vc, 0)) {
             nr_first_draw(m);
         }
@@ -805,13 +790,10 @@ static int nr_draw_run(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4]
     if (__builtin_expect(nr_popl, 0)) {
         nr_pop_note(v, pm, m->k2, depth);
     }
-    if (scope) {
-        glue_scope_end(SCOPE_NATIVE_DRAW);
-    }
     return 1;
 }
-/* a character inside near_plane_min (renderer_state.inl near_pass_on)? By the root's depth: the head and arms reach ~450 towards
- * the camera. Rigid parts: near_triangles (guard_band_clipper.inl) */
+/* a character inside near_plane_min (renderer_state.inl near_pass_on)? By the root's depth: the head and arms reach
+ * ~450 towards the camera. Rigid parts: near_triangles (guard_band_clipper.inl) */
 static int nr_near_character(const f32 mv[3][4], f32 depth)
 {
     return depth >= -450.0f && depth < near_plane_min + 450.0f && fabsf(mv[0][3]) <= 1000.0f;
@@ -845,12 +827,12 @@ int nr_draw(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4], const voi
 }
 
 /* Far scenery (2026-12-22). Most of the CPU cost of a distant model is per instance (lights, state, part boxes), not
- * triangles: the r101 look view had 65 of 99 scenery models wholly past 20 m. A static model with baked colours, opaque,
- * wholly between the far switch and the draw distance and inside the guard band needs none of that: its matrix and one call
- * of its far list (nr_packet_build). Same lists as nr_submit_rigid would draw, in the game's order (coplanar ground and the
- * edges of alpha-tested parts depend on it). nofar.txt: off.
- * nr_far_level, pass A (trans.cpp ModelBatchAdd): 0 = not such a model (normal path), -1 = not visible, else the level for
- * nr_draw_run_model in pass D. */
+ * triangles: the r101 look view had 65 of 99 scenery models wholly past 20 m. A static model with baked colours,
+ * opaque, wholly between the far switch and the draw distance and inside the guard band needs none of that: its matrix
+ * and one call of its far list (nr_packet_build). Same lists as nr_submit_rigid would draw, in the game's order
+ * (coplanar ground and the edges of alpha-tested parts depend on it). nofar.txt: off. nr_far_level, pass A (trans.cpp
+ * ModelBatchAdd): 0 = not such a model (normal path), -1 = not visible, else the level for nr_draw_run_model in pass D.
+ */
 int nr_far_level(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4], void *mesh, f32 *depth)
 {
     NrMesh *m = mesh;
@@ -879,9 +861,9 @@ int nr_far_level(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4], void
     *depth = nr_far_depth;
     return nr_packet_build(m, level) ? level : 0;
 }
-/* The same short way for the other opaque rigid models (2026-12-25): their parts are chosen one by one, but their state is that
- * of the model before them. Of 133 us a model 80 were state, matrices and lights (r101, PSP). 1: baked colours, needs no
- * lights; 2: the game's lights; 0: nr_draw. */
+/* The same short way for the other opaque rigid models (2026-12-25): their parts are chosen one by one, but their state
+ * is that of the model before them. Of 133 us a model 80 were state, matrices and lights (r101, PSP). 1: baked colours,
+ * needs no lights; 2: the game's lights; 0: nr_draw. */
 int nr_run_ready(const void *mesh)
 {
     const NrMesh *m = mesh;
@@ -891,16 +873,17 @@ int nr_run_ready(const void *mesh)
     }
     return m->col & 2 ? 1 : 2;
 }
-/* the scenery lights that reach a baked model (scenery_lights.inl), asked for a whole batch in one loop like nr_shadow_reaches */
+/* the scenery lights that reach a baked model (scenery_lights.inl), asked for a whole batch in one loop like
+ * nr_shadow_reaches */
 u32 nr_scenery_lights(const void *mesh, const f32 pm[3][4])
 {
     const NrMesh *m = mesh;
     return scenery_light_count && projection_type == 0 && (m->col & 2) ? scenery_lights_reaching(m, pm) : 0;
 }
-/* level 0: part by part, else the far list. depth: the nearest corner. lit: 0, or the colour factor (nr_draw's scale) of a
- * model with the game's lights, which the caller has sent. lights: nr_scenery_lights */
-void nr_draw_run_model(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4], void *mesh, u32 color, int cull, int level,
-                       f32 depth, int lit, u32 lights)
+/* level 0: part by part, else the far list. depth: the nearest corner. lit: 0, or the colour factor (nr_draw's scale)
+ * of a model with the game's lights, which the caller has sent. lights: nr_scenery_lights */
+void nr_draw_run_model(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4], void *mesh, u32 color, int cull,
+                       int level, f32 depth, int lit, u32 lights)
 {
     static const u32 *run_end; /* the GE list right after the last model here: its state still stands */
     static int run_cull, run_baked;
@@ -930,7 +913,8 @@ void nr_draw_run_model(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4]
         GXSetCurrentMtx(0);
         nr_setup_lighting(m, pm, color, lit * 0.25f, lit >= 4, 0, depth);
         run_baked = 0;
-    } else if (!same || run_color != tint || lights) { /* half of r101's scenery is tinted: only the colour changes within a run */
+    } else if (!same || run_color != tint ||
+               lights) { /* half of r101's scenery is tinted: only the colour changes within a run */
         ge_light_count = -1;
         ge_lighting_on = -1;
         ge_ambient = 0x12345678u;

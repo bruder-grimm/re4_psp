@@ -1,20 +1,20 @@
 /* specular.inl: the shine on metal, leather and wet skin (2026-12-23). Part of gx.c.
  * Models name it per part (cPolyHeader: flag 0x13, texture, colour, size); the PS2 files have the same bytes as the
- * GameCube's. A small picture of highlights (core.das, trans.cpp Specular[]) is looked up by the normal as the camera sees
- * it and added to the part, which is drawn a second time with an equal depth test.
- * GameCube (trans.cpp specularSetup): uv = 0.5 +- normal x decay, x the part's lit colour x its specular colour.
- * The pictures are the GameCube's (ps2body.highlights): the PS2's belong to its own lookup (half the range, u mirrored).
- * The GE makes the uv itself (shade mapping): the normal after skinning, against the directions of lights 2 and 3.
- * shortcut: lights 3 and 4 count at the highlight's middle, not per vertex (specular_light). Parts without normals (baked rooms) have none.
- * The patches on leather: specular_bump_mark. */
-int specular_on = 1; /* specular.txt: "0" off, "1" on, "3" test: the bare highlights in white */
-u32 nr_specular_color; /* trans.cpp: the model's own specular colour (cModelInfo color2), 0 = the parts' */
-extern u32 Specular[9][8]; /* trans.cpp: GXTexObj */
-#define SPECULAR_TEXTURES 5 /* in core.das */
-int specular_bump = 1; /* specular.txt, second number: 0 smooth */
+ * GameCube's. A small picture of highlights (core.das, trans.cpp Specular[]) is looked up by the normal as the camera
+ * sees it and added to the part, which is drawn a second time with an equal depth test. GameCube (trans.cpp
+ * specularSetup): uv = 0.5 +- normal x decay, x the part's lit colour x its specular colour. The pictures are the
+ * GameCube's (ps2body.highlights): the PS2's belong to its own lookup (half the range, u mirrored). The GE makes the uv
+ * itself (shade mapping): the normal after skinning, against the directions of lights 2 and 3. shortcut: lights 3 and 4
+ * count at the highlight's middle, not per vertex (specular_light). Parts without normals (baked rooms) have none. The
+ * patches on leather: specular_bump_mark. */
+int specular_on = 1;               /* specular.txt: "0" off, "1" on, "3" test: the bare highlights in white */
+u32 nr_specular_color;             /* trans.cpp: the model's own specular colour (cModelInfo color2), 0 = the parts' */
+extern u32 Specular[9][8];         /* trans.cpp: GXTexObj */
+#define SPECULAR_TEXTURES 5        /* in core.das */
+int specular_bump = 1;             /* specular.txt, second number: 0 smooth */
 #define SPECULAR_BUMP_DIST 2500.0f /* a model further away shines without the bump: it takes two draws more */
-#define SPECULAR_LEAN 9.0f /* grey of a typical bump of the GameCube's pictures (6 to 13 on Leon) */
-const f32 (*nr_specular_mat)[4]; /* trans.cpp: cModel mat, 0 = the matrix drawn with */
+#define SPECULAR_LEAN 9.0f         /* grey of a typical bump of the GameCube's pictures (6 to 13 on Leon) */
+const f32 (*nr_specular_mat)[4];   /* trans.cpp: cModel mat, 0 = the matrix drawn with */
 static u32 specular_models, specular_parts, specular_frame;
 
 /* the model's shiny parts; called once when it is built */
@@ -43,9 +43,9 @@ static void specular_collect(NrMesh *m, const u8 *first)
     }
 }
 
-/* The GameCube turns the normal by the model's matrix, not by the root joint's it draws with (commonModelTrans: updateMatrices
- * gets m->mat, the position matrix is pList->mat): the highlights stay with the body when the hips turn. Row `row` of the
- * camera as a direction for the normals this draw makes. */
+/* The GameCube turns the normal by the model's matrix, not by the root joint's it draws with (commonModelTrans:
+ * updateMatrices gets m->mat, the position matrix is pList->mat): the highlights stay with the body when the hips turn.
+ * Row `row` of the camera as a direction for the normals this draw makes. */
 static ScePspFVector3 specular_direction(int row, f32 sign, const f32 pm[3][4], int split)
 {
     f32 d[3], t[3];
@@ -71,11 +71,12 @@ static ScePspFVector3 specular_direction(int row, f32 sign, const f32 pm[3][4], 
     return (ScePspFVector3){d[0] * l, d[1] * l, d[2] * l};
 }
 
-/* The GE's shade mapping is uv = scale x (1 + normal . light) / 2: it leaves out the texture offset (PSP and PPSSPP, 2026-12-25).
- * Wanted: uv = middle + half x (normal . axis). So the light leans from the axis towards the viewer by the angle whose tangent
- * is t: with scale = 2 half x sqrt(1 + t^2) this is right where the normal's part towards the viewer is `facing` (the
- * highlight), and nearly right around it. Returns the scale. */
-static f32 specular_axis(int light, const ScePspFVector3 *axis, const ScePspFVector3 *viewer, f32 half, f32 middle, f32 facing)
+/* The GE's shade mapping is uv = scale x (1 + normal . light) / 2: it leaves out the texture offset (PSP and PPSSPP,
+ * 2026-12-25). Wanted: uv = middle + half x (normal . axis). So the light leans from the axis towards the viewer by the
+ * angle whose tangent is t: with scale = 2 half x sqrt(1 + t^2) this is right where the normal's part towards the
+ * viewer is `facing` (the highlight), and nearly right around it. Returns the scale. */
+static f32 specular_axis(int light, const ScePspFVector3 *axis, const ScePspFVector3 *viewer, f32 half, f32 middle,
+                         f32 facing)
 {
     f32 a = middle / half, q = 1.0f - facing * facing, root = a * a - q; /* the root of the quadratic equation for t */
     f32 t = (sqrtf(root > 0.0f ? root : 0.0f) - a * facing) / q;
@@ -96,10 +97,11 @@ static void specular_part(const NrMesh *m, const struct NrSpecular *s, const voi
     }
 }
 
-/* The bump (GameCube bumpSetup: an indirect stage moves the highlight's lookup by the bump picture's texel) breaks the shine on
- * leather into patches. The GE cannot look up with a looked-up value, so the converter reduced the picture to two levels
- * (ps2swap.bump_patches): this draw puts them into the lowest stencil bit (the frame's alpha), then the highlight is drawn once
- * for each, moved one way or the other. The bit is 0 before and after (ge_clear, the second highlight). */
+/* The bump (GameCube bumpSetup: an indirect stage moves the highlight's lookup by the bump picture's texel) breaks the
+ * shine on leather into patches. The GE cannot look up with a looked-up value, so the converter reduced the picture to
+ * two levels (ps2swap.bump_patches): this draw puts them into the lowest stencil bit (the frame's alpha), then the
+ * highlight is drawn once for each, moved one way or the other. The bit is 0 before and after (ge_clear, the second
+ * highlight). */
 #define SPECULAR_BIT 0x01000000u
 static int specular_bump_mark(const NrMesh *m, const struct NrSpecular *s, const void *pal)
 {
@@ -143,13 +145,14 @@ static int specular_bump_mark(const NrMesh *m, const struct NrSpecular *s, const
 static void specular_bump_end(void)
 {
     sceGuDisable(GU_STENCIL_TEST);
-    sceGuPixelMask((color_write_on ? 0 : 0x00FFFFFF) | 0xFF000000); /* as nr_model_state: a model must not write alpha, it holds the bit */
+    sceGuPixelMask((color_write_on ? 0 : 0x00FFFFFF) |
+                   0xFF000000); /* as nr_model_state: a model must not write alpha, it holds the bit */
 }
 
-/* the lookup's shift for one level of the picture, in texels of the 64x64 highlight picture (updateMatrices: 0.4 x the normal matrix, v
- * down). The grey is the second and third channel of the GameCube's picture. The first is not on the PS2 disc and cannot be
- * computed from the grey (correlation 0.3), so the grey stands in for it, x 1.4 (their contrast on Leon's jacket and gloves):
- * the patches are as strong as the GameCube's, their outlines differ. */
+/* the lookup's shift for one level of the picture, in texels of the 64x64 highlight picture (updateMatrices: 0.4 x the
+ * normal matrix, v down). The grey is the second and third channel of the GameCube's picture. The first is not on the
+ * PS2 disc and cannot be computed from the grey (correlation 0.3), so the grey stands in for it, x 1.4 (their contrast
+ * on Leon's jacket and gloves): the patches are as strong as the GameCube's, their outlines differ. */
 static void specular_bump_shift(const f32 pm[3][4], f32 *u, f32 *v)
 {
     static const f32 channel[3] = {1.4f, 1.0f, 1.0f};
@@ -167,11 +170,12 @@ static void specular_bump_shift(const f32 pm[3][4], f32 *u, f32 *v)
     *v = shift[1] * SPECULAR_LEAN;
 }
 
-/* the lights the GE has no slot for during the shine (2 and 3 make the picture's coordinates), at the highlight's normal: facing the viewer,
- * `up` of it upwards; added to `sum` */
+/* the lights the GE has no slot for during the shine (2 and 3 make the picture's coordinates), at the highlight's
+ * normal: facing the viewer, `up` of it upwards; added to `sum` */
 static void specular_light(const ScePspFVector3 *down, const ScePspFVector3 *viewer, f32 up, f32 facing, f32 sum[3])
 {
-    f32 n[3] = {viewer->x * facing - down->x * up, viewer->y * facing - down->y * up, viewer->z * facing - down->z * up};
+    f32 n[3] = {viewer->x * facing - down->x * up, viewer->y * facing - down->y * up,
+                viewer->z * facing - down->z * up};
     for (int j = 2; j < ge_light_count; j++) {
         const GeLight *g = &ge_active_lights[j];
         f32 d[3], l2 = 0.0f, cosine = 0.0f, spot = 0.0f;
@@ -214,9 +218,10 @@ static void specular_draw(const NrMesh *m, const void *pal, const f32 pm[3][4], 
     int lit = ge_lighting_on == 1 && ge_light_count >= 0;
     f32 strength = nr_weapon_light == 4 ? 4.0f : ge_double_color == 1 ? 2.0f : 1.0f;
     set_double_color(0);
-    /* GameCube: picture x the lit colour, which stops at 1, x the shine's colour, added to the part; the whole x the colour scale. The part's
-     * own lights are still on the GE, limit included: the same light for the shine. Only slots 2 and 3 make the picture's coordinates.
-     * shortcut: what the model's draw had there for two lights over 255 is lost: a little less shine in half light */
+    /* GameCube: picture x the lit colour, which stops at 1, x the shine's colour, added to the part; the whole x the
+     * colour scale. The part's own lights are still on the GE, limit included: the same light for the shine. Only slots
+     * 2 and 3 make the picture's coordinates. shortcut: what the model's draw had there for two lights over 255 is
+     * lost: a little less shine in half light */
     if (lit) {
         sceGuDisable(GU_LIGHT2);
         sceGuDisable(GU_LIGHT3);

@@ -313,14 +313,6 @@ static void frame_end_nowait(void)
         gx_wait_us += t0;
         osd_ge_us += t0;
     }
-    /* fdelay.txt probe: does a long idle wait at the frame end change the next frame's CPU time? */
-    if (frame_delay_us) {
-        u32 t0 = sceKernelGetSystemTimeLow();
-        sceKernelDelayThread(frame_delay_us);
-        t0 = sceKernelGetSystemTimeLow() - t0;
-        gx_wait_us += t0;
-        osd_ge_us += t0;
-    }
 }
 
 void GXDrawDone(void)

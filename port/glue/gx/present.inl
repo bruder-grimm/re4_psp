@@ -70,22 +70,6 @@ void glue_gx_present(void)
         }
         prof_report(120);
         glue_log("gx calls (per frame): %u\n", gx_call_count / 120);
-        if (gx_call_trace_on) { /* top call sites, per frame */
-            for (int r = 0; r < 24; r++) {
-                int b = -1;
-                for (int k = 0; k < 512; k++) {
-                    if (gx_call_sites[k].n && (b < 0 || gx_call_sites[k].n > gx_call_sites[b].n)) {
-                        b = k;
-                    }
-                }
-                if (b < 0) {
-                    break;
-                }
-                glue_log("gxcall %08x %u\n", (unsigned)gx_call_sites[b].ra, (unsigned)gx_call_sites[b].n / 120);
-                gx_call_sites[b].n = 0;
-            }
-            memset(gx_call_sites, 0, sizeof gx_call_sites);
-        }
         gx_call_count = 0;
         glue_log("gx: lists %u loaded / %u missing, %u culled per frame, cache %u KB, key hashes %u\n", stat_dl_loads,
                  stat_dl_misses, stat_culled / 120, dl_cache_bytes >> 10, stat_dl_hashes);

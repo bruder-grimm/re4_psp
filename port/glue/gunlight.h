@@ -1,6 +1,6 @@
 /* the GameCube's light on the player's weapon (gunlight.c, table from port/tools/gunlight.py) */
 typedef struct {
-    signed char dir[3]; /* towards the light, x 127 */
+    signed char dir[3];   /* towards the light, x 127 */
     unsigned char camera; /* 1 = as the camera sees it: x right, y up, z back; 0 = in the world */
     unsigned char rgb[3];
     unsigned short power; /* x 256 */
