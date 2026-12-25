@@ -1,6 +1,6 @@
 # Known bugs
 
-The single list of open defects. A line goes away only after a check on a real PSP. Causes and history: devlog.md.
+The single list of open defects. A line goes away only after a check on a real PSP. "devlog" in an entry: the maintainer's own notes, not in the repo.
 
 ## Picture
 
@@ -71,7 +71,7 @@ Ganados 29.6 (2 %), r103 29.8 (1 %), r107 29.9 (0.5 %), r208 with enemies 29.0 (
 
 ## Game, sound, memory
 
-- Not played from start to end in one go. Each door was taken by itself (PPSSPP, [locked_doors.md](locked_doors.md)), cutscenes and prompts one by one.
+- Not played from start to end in one go. Each door was taken by itself (PPSSPP), cutscenes and prompts one by one.
 - The PSP restarted by itself once at the start of r332's scene r332s20 (2026-12-23). Not repeated in the next run. Cause unknown.
 - The PSP crashed after the intro's movies (r120). Fixed 2026-12-23; PSP: three movies, then control in r100, clean exit.
 - The PSP freezes and switches off at the scene where Leon meets Luis (r106, end of 1-1), watched or skipped (tester, 2026-12-24, version unknown).

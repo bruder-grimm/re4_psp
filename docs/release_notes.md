@@ -2,9 +2,10 @@
 
 Compared with the release of 23 December 2026.
 
-**You have to convert your disc again.** Unpack the new zip, move the folder `build` from the old folder into the new one, run `build.sh`,
-and copy `build/psp/PSP` over the old one on the memory stick. Almost every room changed, so allow as much time as the first time.
-Your saves stay.
+**This replaces the first release of 25 December (29853c6).** Its zip lacked a file, and the conversion stopped with `FAILED: conv ps2`.
+
+**Convert your disc again**, then copy the result over the old one on the memory stick. You need no files from an older release, and your saves
+stay. All steps: [README](https://github.com/bruder-grimm/re4_psp#readme).
 
 ## Game
 
@@ -41,14 +42,3 @@ Measured on a PSP-2000:
 
 - Fixed: freezes while a room loads, at the start of movies, and on leaving the inventory with some weapons.
 - Paused sounds go on where they were. The save menu's music ends with the menu. The title's voice is played to its end.
-
-## Still open
-
-- **Not played from start to end.** Save often, in more than one slot.
-- **The end of a movie** froze the PSP about twice in 100 times. A likely cause is fixed, but not proven on a PSP.
-- **The scene where Leon meets Luis (end of 1-1):** one tester's PSP switched off there. We could not repeat it. If it happens to you, please
-  send `log.txt`.
-- **Separate Ways** is not included.
-- **Speed:** some rooms are still below 30 fps, for example the island's r31c and the lake merchant's cave.
-
-All open defects: [docs/bugs.md](https://github.com/bruder-grimm/re4_psp/blob/main/docs/bugs.md)

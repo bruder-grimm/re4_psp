@@ -33,6 +33,9 @@ while todo:
     f = next((d + "/" + name + ".py" for d in dirs if os.path.exists(d + "/" + name + ".py")), None)
     if f:
         shutil.copy(f, os.path.join(sys.argv[1], f))
+        for t in re.findall(r"""["']([a-z0-9_]+\.tsv)["']""", open(f).read()):   # the tables of ours it reads (shine.tsv)
+            if os.path.exists("port/tools/" + t):
+                shutil.copy("port/tools/" + t, os.path.join(sys.argv[1], "port/tools", t))
         for names in re.findall(r"^\s*(?:from\s+\.?|import\s+)([a-z0-9_, ]+)", open(f).read(), re.M):
             todo |= set(re.findall(r"[a-z0-9_]+", names)) - {"import"} - done
 PY
@@ -60,11 +63,15 @@ for f in glob.glob(root + "/port/tools/*.py") + glob.glob(root + "/decomp/tools/
     for n in re.findall(r"^\s*(?:from\s+\.?(?=\w+ import)|import\s+)([A-Za-z0-9_]+)", open(f).read(), re.M):
         if importlib.util.find_spec(n) is None:
             bad.add(os.path.basename(f) + " -> " + n)
+    # a data file of ours beside the scripts that a packed one names (those two: for developers only)
+    for n in re.findall(r"""["']([\w-]+\.\w+)["']""", open(f).read()):
+        if n not in ("dataver.sum", "meshview.html") and os.path.isfile("port/tools/" + n) and not os.path.exists(root + "/port/tools/" + n):
+            bad.add(os.path.basename(f) + " -> " + n)
 if bad:
-    sys.exit("release: missing modules: " + ", ".join(sorted(bad)))
+    sys.exit("release: missing files: " + ", ".join(sorted(bad)))
 PY
 # only code may ship: no asset of the game, whatever its source
-BAD=$(find $R -type f ! -name '*.py' ! -name '*.c' ! -name '*.cpp' ! -name '*.sh' ! -name '*.md' ! -name manifest.json ! -name '*.prx' ! -name EBOOT.PBP)
+BAD=$(find $R -type f ! -name '*.py' ! -name '*.c' ! -name '*.cpp' ! -name '*.sh' ! -name '*.md' ! -name shine.tsv ! -name manifest.json ! -name '*.prx' ! -name EBOOT.PBP)
 python3 - $R/prebuilt/link/stub/EBOOT.PBP <<'PY' || BAD="$BAD EBOOT.PBP"
 import struct, sys                                           # an icon, picture or sound in the EBOOT would be an asset
 o = struct.unpack("<8I", open(sys.argv[1], "rb").read()[8:40])

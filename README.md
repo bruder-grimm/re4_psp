@@ -76,9 +76,13 @@ missing. If it stops, run the same two lines again: it goes on where it stopped.
 
 On the PSP: Game, Memory Stick, "Resident Evil 4 (PSP port)". Save at a typewriter.
 
-To update to a new release: unpack the new zip, move the folder `build` from the old folder into the new one, and do steps 3 and 4
-again. Only the files that changed are converted. Copy over the old folder on the stick. Your saves
-(`PSP/GAME/RE4PSP/save.bin`) stay.
+### Updating to a new release
+
+Do steps 2 to 4 again with the new zip and copy over the old folder on the stick. Your saves (`PSP/GAME/RE4PSP/save.bin`) stay.
+You need nothing from the old release.
+
+Optional, to save time: before step 3, move the folder `build` from the old release's folder into the new one. The script then converts only
+the files that changed. The result is the same.
 
 ### If something goes wrong
 
@@ -178,7 +182,7 @@ The PSP has a 333 MHz CPU and, in practice, about 50 MB for the program and its 
 | `port/pspsys/` | program entry and the small boot program | |
 | `port/devtest/` | small PSP programs that measure the hardware | |
 | `port/third_party/` | Media Engine libraries | |
-| `docs/` | known bugs, measurements, file formats, development log | [below](#documents) |
+| `docs/` | known bugs, release notes | [below](#documents) |
 | `build/` | everything generated. Never in git | |
 
 Where to look for a change:
@@ -222,11 +226,6 @@ After a change to a converter, convert again into a new folder: `port/tools/ps2b
 
 - [docs/bugs.md](docs/bugs.md): all open defects
 - [docs/release_notes.md](docs/release_notes.md): the text of the next release. A push to `main` publishes it with the build.
-- [docs/performance.md](docs/performance.md): measurements on the PSP, what helped and what did not. Read it before you optimise.
-- [docs/locked_doors.md](docs/locked_doors.md): doors the story keeps shut, and what opens them
-- [docs/me.md](docs/me.md): rules for code on the Media Engine
-- [docs/ps2_assets.md](docs/ps2_assets.md): the file formats on the PS2 disc
-- [docs/devlog.md](docs/devlog.md): technical reference and the dated history of causes and fixes. Long; search it for a file or room
 
 ## Credits
 
