@@ -1,11 +1,30 @@
 # What is new
 
-Compared with the release of 23 December 2026.
+**Hotfix of 25 December 2026.** The changes since release 4ff86d6 come first, everything since 23 December follows below.
 
-**This replaces the first release of 25 December (29853c6).** Its zip lacked a file, and the conversion stopped with `FAILED: conv ps2`.
+## How to update
 
-**Convert your disc again**, then copy the result over the old one on the memory stick. You need no files from an older release, and your saves
-stay. All steps: [README](https://github.com/bruder-grimm/re4_psp#readme).
+- **You already play release 4ff86d6 (25 December):** do not convert again. Copy `EBOOT.PBP` and `re4.prx` from `prebuilt/link/stub` in this
+  zip to `PSP/GAME/RE4PSP` on the memory stick, over the old ones.
+- **Any other release, or a conversion that stopped with `FAILED: conv ps2`:** convert your disc with this zip, then copy the result over the
+  old one on the memory stick. You need no files from an older release. All steps: [README](https://github.com/bruder-grimm/re4_psp#readme).
+
+Your saves stay in both cases.
+
+## New in this hotfix
+
+- **Merchant:** the "Tune up" button is visible again. A blank plate covered it in every save.
+- **"Save failed" although the save was there:** the game writes three times per save, and one failed write was enough for the message. It
+  now tries again first. Why a write fails is not known yet.
+- **Easy, Normal, Professional and the extra modes** can be chosen from the start, without finishing the game.
+- **Damage, health, prices, drops and enemies follow the PS2 version** on each difficulty. The port had the values of the harder USA GameCube
+  version. Easy has fewer enemies and some shorter ways.
+- **Picture:** light shafts no longer vanish while you walk or turn. The close-up of the bottle caps looks as on the PS2.
+
+This hotfix was tested in the PPSSPP emulator, not on a PSP. No difficulty was played through. If something is wrong, please
+[report it](https://github.com/bruder-grimm/re4_psp#report-a-problem).
+
+# Since 23 December 2026
 
 ## Game
 

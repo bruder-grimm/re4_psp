@@ -183,6 +183,13 @@ The tester wants it kept as a hidden test feature. The tester also likes the ide
 
 ## Fixed 2026-12-25
 
+- Light shafts and other large effects vanished while walking or turning (seen in r310). Checked in PPSSPP, not on the PSP yet.
+- Merchant: "Tune up" was covered by a blank plate in every save. Checked in PPSSPP with the save of the report.
+- "Save failed" although the save was there: one of three writes had failed. Tried again now before the message. The failure itself only happens on
+  the PSP and was not reproduced.
+- Bottle cap close-up: name, height and zoom as on the PS2. Checked in PPSSPP.
+- Damage, health, prices, drops and enemies now follow the PS2 version on Easy, Normal and Professional. Easy was missing: the GameCube
+  version the code comes from does not have it. Not played through on any level; not on the PSP yet.
 - r50e crashed on load, also in the release of 2026-12-23 (ambient emitter, division by zero). PSP: loads and runs.
 
 ## Fixed 2026-12-23 (tester report, chapters 1 and 2)

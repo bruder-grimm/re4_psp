@@ -1,17 +1,10 @@
 # Resident Evil 4 for the PSP (alpha)
 
-A native PSP port of Resident Evil 4, built from the [GameCube decompilation](https://github.com/adonis-singh/re4) and
-the data of your own PlayStation 2 disc. **No game data is included**, neither here nor in the releases: you need a disc
-image of the USA version (SLUS-21134) that you made from your own disc.
+A native PSP port of Resident Evil 4, built from the [GameCube decompilation](https://github.com/adonis-singh/re4) and the data of your
+own PlayStation 2 disc. It is not an emulator. **No game data is included**, neither here nor in the releases.
 
-The game runs as a PSP program. It does not emulate, and it converts nothing while it runs: a script on your computer
-converts the disc once, and the result goes on the memory stick.
-
-## State
-
-Alpha. The rooms load and can be walked through on a real PSP-2000. **The game has not been played from start to end**, so
-expect places where it stops. Most rooms run at 27 to 30 fps. Movies, music, sound, menus and saving work.
-Read [Known problems](#known-problems) before you start.
+**State:** alpha. The rooms load and can be walked through on a real PSP-2000, most at 27 to 30 fps. Movies, music, sound, menus and
+saving work. **The game has not been played from start to end**, so expect places where it stops. See [Known problems](#known-problems).
 
 ## What you need
 
@@ -20,80 +13,62 @@ Read [Known problems](#known-problems) before you start.
 - **Your own PS2 disc of Resident Evil 4, USA version (SLUS-21134)**, saved as an `.iso` file. Other versions do not work.
 - **A Mac or a Linux PC** with 12 GB of free disk space. Windows: use WSL (untested).
 
-## Install, step by step
+## Install
 
-### 1. Get the tools (once)
+1. **Get the tools** (once). You need Python 3.13 or newer (`python3 --version`).
 
-**Mac:** open the Terminal app and paste these two lines one at a time. The first installs Apple's compiler; the second needs
-[Homebrew](https://brew.sh).
+   Mac, in the Terminal app, one line at a time (the second needs [Homebrew](https://brew.sh)):
 
-```sh
-xcode-select --install
-brew install python ffmpeg
-```
+   ```sh
+   xcode-select --install
+   brew install python ffmpeg
+   ```
 
-**Linux (Debian 13, Ubuntu 25.04 or newer):**
+   Linux (Debian 13, Ubuntu 25.04 or newer):
 
-```sh
-sudo apt install build-essential python3 python3-venv ffmpeg zip unzip
-```
+   ```sh
+   sudo apt install build-essential python3 python3-venv ffmpeg zip unzip
+   ```
 
-You need Python 3.13 or newer: `python3 --version` shows yours.
+2. **Download** the newest `re4-psp-....zip` from [Releases](https://github.com/bruder-grimm/re4_psp/releases/latest) and unpack it.
 
-### 2. Download the game program
+3. **Convert your disc.** Set up Python once in the unpacked folder:
 
-Download the newest `re4-psp-....zip` from [Releases](https://github.com/bruder-grimm/re4_psp/releases/latest) and unpack it.
-You get a folder `re4-psp-...`. It holds the finished game program, but no game data.
+   ```sh
+   cd ~/Downloads/re4-psp-...          # the folder you unpacked
+   python3 -m venv .venv               # Mac: "$(brew --prefix)/bin/python3" -m venv .venv
+   .venv/bin/pip install numpy scipy
+   ```
 
-### 3. Convert your disc
+   Then convert, with the path to your own `.iso` between the quotes (you can drag the file into the Terminal window):
 
-In the Terminal, go into that folder and set up Python once:
+   ```sh
+   source .venv/bin/activate
+   ./build.sh "/path/to/Resident Evil 4 (USA).iso"
+   ```
 
-```sh
-cd ~/Downloads/re4-psp-...          # the folder you unpacked
-python3 -m venv .venv               # Mac: "$(brew --prefix)/bin/python3" -m venv .venv
-.venv/bin/pip install numpy scipy
-```
+   This takes about 15 minutes on a recent Mac and ends with `Done.` If it stops, run the same two lines again: it goes on where it
+   stopped.
 
-Then start the conversion. Put the path to your own `.iso` between the quotes (you can drag the file into the Terminal window):
+4. **Copy** the folder `build/psp/PSP` into the top folder of the memory stick (PSP: Settings, USB Connection). It merges with the `PSP`
+   folder there; afterwards the stick has `PSP/GAME/RE4PSP/EBOOT.PBP`. Eject the stick before you unplug it.
 
-```sh
-source .venv/bin/activate
-./build.sh "/path/to/Resident Evil 4 (USA).iso"
-```
+5. **Play:** Game, Memory Stick, "Resident Evil 4 (PSP port)". Save at a typewriter.
 
-This takes about 15 minutes on a recent Mac. It checks first that everything is there and that the disc is the right one, and says what is
-missing. If it stops, run the same two lines again: it goes on where it stopped. At the end it prints `Done.`
-
-### 4. Copy to the memory stick
-
-1. Connect the PSP by USB (Settings, USB Connection) or put the memory stick into a card reader.
-2. Copy the folder `build/psp/PSP` (inside the folder from step 2) onto the memory stick, into its top folder. It merges with
-   the `PSP` folder that is already there. Afterwards the stick has `PSP/GAME/RE4PSP/EBOOT.PBP`.
-3. Eject the stick properly before you unplug it.
-
-### 5. Play
-
-On the PSP: Game, Memory Stick, "Resident Evil 4 (PSP port)". Save at a typewriter.
-
-### Updating to a new release
-
-Do steps 2 to 4 again with the new zip and copy over the old folder on the stick. Your saves (`PSP/GAME/RE4PSP/save.bin`) stay.
-You need nothing from the old release.
-
-Optional, to save time: before step 3, move the folder `build` from the old release's folder into the new one. The script then converts only
-the files that changed. The result is the same.
+**Update:** do steps 2 to 4 with the new zip and copy over the old folder on the stick. Your saves (`PSP/GAME/RE4PSP/save.bin`) stay. You
+need nothing from the old release. Optional, to save time: move the old release's `build` folder into the new one before step 3; then
+only changed files are converted.
 
 ### If something goes wrong
 
-- **`build.sh` says `missing: ...`:** install what it names (step 1), then run it again.
+- **`missing: ...`:** install what it names (step 1), then run `build.sh` again.
 - **"This is not the USA PS2 disc":** the `.iso` is another version or damaged. Make it again from your disc.
-- **The PSP shows an error at start:** the screen says why, and `PSP/GAME/RE4PSP/boot.txt` has the details. Usual causes: a
-  file missing after the copy (copy again), or plugins that use memory (turn them off).
-- **Check the copy:** in the Terminal, `cd` to the memory stick and run
-  `shasum -c /path/to/build/psp/files.sha1 | grep -v OK$`. It prints nothing when every file is right.
-- **Not enough space on the stick:** the movies take 0.5 GB. A missing movie is skipped, so you can delete pairs of files
-  `NAME.pmf` and `NAME.vgs` in `PSP/GAME/RE4PSP/disc/movie`.
+- **The PSP shows an error at start:** the screen says why, `PSP/GAME/RE4PSP/boot.txt` has the details. Usual causes: a file missing after
+  the copy (copy again), or plugins that use memory (turn them off).
+- **Check the copy:** `cd` to the memory stick and run `shasum -c /path/to/build/psp/files.sha1 | grep -v OK$`. It prints nothing when
+  every file is right.
+- **Not enough space on the stick:** the movies take 0.5 GB and are optional. Delete pairs of `NAME.pmf` and `NAME.vgs` in
+  `PSP/GAME/RE4PSP/disc/movie`.
 
 ## Controls
 
@@ -113,79 +88,58 @@ Options, Screen Adjust, Sharpness: 0 is the soft picture, 10 the sharp one (5 at
 
 ## Known problems
 
-The full list is [docs/bugs.md](docs/bugs.md). The ones you will notice:
+All of them: [docs/bugs.md](docs/bugs.md). The ones you will notice:
 
-- **Progress:** not played from start to end. Save often, in more than one slot. Separate Ways is not included (its rooms are
-  there, its story code is not). The other extra modes are hardly tested.
-- **Freezes:** rare. If the PSP freezes, hold the power switch up for ten seconds and start again from your last save.
-- **Speed:** below 30 fps in the heaviest rooms: the castle hall with the water (r208) 25 to 29 with enemies, the tower (r227)
-  about 28, the island's r31c 24 to 30, the lake merchant's cave 20 to 23.
-- **Picture:** enemies' textures have half the PS2's size; single rooms have wrong or missing pieces (list in docs/bugs.md).
+- **Progress:** save often, in more than one slot. Separate Ways is not included; the other extra modes are hardly tested.
+- **Freezes:** rare. Hold the power switch up for ten seconds and start again from your last save.
+- **Speed:** below 30 fps in the heaviest rooms: castle hall with the water (r208) 25 to 29, tower (r227) about 28, island r31c 24 to
+  30, lake merchant's cave 20 to 23.
+- **Picture:** enemies' textures have half the PS2's size; single rooms have wrong or missing pieces.
 - **Sound:** an effect can keep playing after its cause is gone.
-- The game runs the PSP at 333 MHz, so the battery runs down faster than in other games. Sleep mode while playing is untested.
+- **Battery:** the PSP runs at 333 MHz, so it empties faster than in other games. Sleep mode while playing is untested.
 
 ## Report a problem
 
-The text at the top of the screen shows the frame rate and the room number (`r101`). A report is only useful with the room
-number. An empty file named `noosd.txt` in `PSP/GAME/RE4PSP` hides the text.
-
-1. Hold SELECT and press Circle when you see the problem: the screenshot goes to `PSP/GAME/RE4PSP` as `shot_r101_00.png`. If the
-   game is frozen, take a photo of the screen.
-2. Copy `log.txt` from that folder **before you start the game again** (afterwards it is `log_prev.txt`). After an error
-   screen, also `boot.txt`.
-3. Check [docs/bugs.md](docs/bugs.md) and the [open issues](https://github.com/bruder-grimm/re4_psp/issues).
-4. Open an [issue](https://github.com/bruder-grimm/re4_psp/issues/new) with the room number, the release name, your PSP model and
-   firmware, what happened, and the files from steps 1 and 2.
+1. Note the room number at the top of the screen (`r101`). A report is only useful with it. (An empty file `noosd.txt` in
+   `PSP/GAME/RE4PSP` hides the text.)
+2. Hold SELECT and press Circle: the screenshot goes to `PSP/GAME/RE4PSP` as `shot_r101_00.png`. If the game is frozen, take a photo.
+3. Copy `log.txt` from that folder **before you start the game again** (afterwards it is `log_prev.txt`). After an error screen, also
+   `boot.txt`.
+4. If it is not in [docs/bugs.md](docs/bugs.md) or the [open issues](https://github.com/bruder-grimm/re4_psp/issues), open an
+   [issue](https://github.com/bruder-grimm/re4_psp/issues/new) with the room number, release name, PSP model and firmware, what
+   happened, and these files.
 
 **Never attach game data**: no disc image, nothing from the `disc` folder.
 
 ## For developers
 
-### About the project
-
-The game code is the complete [decompilation](https://github.com/adonis-singh/re4) of a GameCube debug build: C and C++ that
-compiles back to the original program. This project compiles that code for the PSP and replaces everything the GameCube
-provided: graphics, sound, threads, disc and memory card. Models, textures, rooms, sound and movies come from the PS2
-version, so one disc is all you need.
-
-The PSP has a 333 MHz CPU and, in practice, about 50 MB for the program and its data. So three rules apply:
+The game code is the complete [decompilation](https://github.com/adonis-singh/re4) of a GameCube debug build (C and C++). This project
+compiles it for the PSP and replaces what the GameCube provided: graphics, sound, threads, disc and memory card. Models, textures,
+rooms, sound and movies come from the PS2 disc. The PSP has a 333 MHz CPU and about 50 MB for the program and its data, so:
 
 - **Convert early.** A script prepares all data on the computer in the exact form the PSP needs. The PSP only loads it.
-- **Draw natively.** 3D models do not go through an emulation of the GameCube's graphics calls. They are prepared lists of
-  commands for the PSP's graphics chip.
-- **Measure on a PSP.** The target is 30 frames per second, which is 33.3 ms of CPU time per frame. An emulator cannot tell you that.
+- **Draw natively.** 3D models are prepared command lists for the PSP's graphics chip, not emulated GameCube graphics calls.
+- **Measure on a PSP.** The target is 30 fps: 33.3 ms of CPU time per frame. An emulator cannot tell you that.
 
 ```
- decomp/  (game code)          your PS2 disc image
-     |                              |
- prep.py: PSP changes           ps2build.sh: convert models, textures,
-     |                          sound, movies, rooms
- build.py: compile                  |
-     |                              |
- link.py: + port/glue               |
-     |                              |
- EBOOT.PBP, re4.prx             disc/
-     +--------------+---------------+
-                package.sh
-                    |
-         build/psp/PSP  ->  memory stick
+ decomp/ -> prep.py (PSP changes) -> build.py -> link.py (+ port/glue) -> EBOOT.PBP, re4.prx --+
+                                                                                               +-> package.sh -> build/psp/PSP
+ PS2 disc image -> ps2build.sh (models, textures, sound, movies, rooms) -> disc/ --------------+
 ```
 
 ### Find your way around
 
-| Folder | What | More |
-|---|---|---|
-| `decomp/` | the game: rules, enemies, rooms, menus. A git subtree with the PSP changes made in place | [README](decomp/README.md) |
-| `port/glue/` | the PSP side: graphics, sound, threads, files | [README](port/glue/README.md) |
-| `port/tools/` | build, data conversion, tests, analysis | [README](port/tools/README.md) |
-| `port/src/`, `port/include/` | PSP versions of single game files; the header every game file gets first (`psp_prelude.h`) | |
-| `port/pspsys/` | program entry and the small boot program | |
-| `port/devtest/` | small PSP programs that measure the hardware | |
-| `port/third_party/` | Media Engine libraries | |
-| `docs/` | known bugs, release notes | [below](#documents) |
-| `build/` | everything generated. Never in git | |
-
-Where to look for a change:
+| Folder | What |
+|---|---|
+| [`decomp/`](decomp/README.md) | the game: rules, enemies, rooms, menus. A git subtree with the PSP changes made in place |
+| [`port/glue/`](port/glue/README.md) | the PSP side: graphics, sound, threads, files |
+| [`port/tools/`](port/tools/README.md) | build, data conversion, tests, analysis |
+| `port/src/`, `port/include/` | PSP versions of single game files; the header every game file gets first (`psp_prelude.h`) |
+| `port/pspsys/` | program entry and the small boot program |
+| `port/devtest/` | small PSP programs that measure the hardware |
+| `port/third_party/` | Media Engine libraries |
+| `docs/` | [known bugs](docs/bugs.md), [text of the next release](docs/release_notes.md) (a push to `main` publishes it with the build) |
+| `build/` | everything generated. Never in git |
 
 | You want to change | Start in |
 |---|---|
@@ -198,34 +152,26 @@ Where to look for a change:
 | buttons | `port/glue/io.c` |
 | sound, music | `port/glue/snd.c`, `port/glue/mus.c` |
 
-Names: `rSNN` is room NN of stage S (stage 1 village, 2 castle, 3 island). `GX` is the GameCube's graphics interface, `GE` the
-PSP's graphics chip, `ME` its second CPU (Media Engine). `RE4_PSP` and "PSP port" mark changes in the game code.
+Names: `rSNN` is room NN of stage S (1 village, 2 castle, 3 island). `GX` is the GameCube's graphics interface, `GE` the PSP's graphics
+chip, `ME` its second CPU (Media Engine). `RE4_PSP` and "PSP port" mark changes in the game code.
 
 ### Contribute
 
-1. Clone this repository and install the [pspdev toolchain](https://pspdev.github.io) in `~/pspdev` (or set `PSPDEV`), plus
-   `make`. Then `./build.sh "path/to/disc.iso"` compiles the game and converts the disc in one go.
+1. Clone this repository and install `make` and the [pspdev toolchain](https://pspdev.github.io) in `~/pspdev` (or set `PSPDEV`). Then
+   `./build.sh "path/to/disc.iso"` compiles the game and converts the disc.
 2. Pick something from [docs/bugs.md](docs/bugs.md), or a room that looks wrong.
-3. Change the code, then compile it. This takes about a minute:
+3. Change the code and compile it (about a minute):
 
    ```sh
    python3 port/tools/build.py -j 8 && python3 port/tools/link.py
    ```
 
-4. Try it. On a Mac, PPSSPP: `port/tools/setup.sh` once, then `port/tools/run.sh -l 120 NAME`. On a PSP: copy
-   `build/link/stub/EBOOT.PBP` and `build/link/stub/re4.prx` over the installed ones. PPSSPP shows whether the picture and the
-   game work. It says nothing about speed.
-5. Run `port/tools/format.sh` (needs `clang-format`) and open a pull request. Say what you changed, how you tested it, and on
-   which device.
+   After a change to a converter, convert again into a new folder: `port/tools/ps2build.sh build/disc_new`.
+4. Try it. On a Mac, PPSSPP: `port/tools/setup.sh` once, then `port/tools/run.sh -l 120 NAME`; it says nothing about speed. On a PSP:
+   copy `build/link/stub/EBOOT.PBP` and `build/link/stub/re4.prx` over the installed ones.
+5. Run `port/tools/format.sh` (needs `clang-format`) and open a pull request: what you changed, how you tested it, on which device.
 
-After a change to a converter, convert again into a new folder: `port/tools/ps2build.sh build/disc_new`.
-
-**Never commit game data:** no disc images, converted files or screenshots of the game. `build/` is ignored by git for that reason.
-
-#### Documents
-
-- [docs/bugs.md](docs/bugs.md): all open defects
-- [docs/release_notes.md](docs/release_notes.md): the text of the next release. A push to `main` publishes it with the build.
+**Never commit game data:** no disc images, converted files or screenshots of the game.
 
 ## Credits
 
