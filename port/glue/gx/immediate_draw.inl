@@ -401,6 +401,45 @@ GeVtx *ge_imm(const GeMode *m, int prim, int n, const void *tex, const void *mas
     }
     return v;
 }
+/* a GX line strip `width` sixths of an EFB pixel wide (GXSetLineWidth). The GE's lines are always 1 pixel: a wider one is
+ * drawn as quads across the screen direction; neighbours share their corners, so blended ones do not overlap. */
+#define LINE_POINTS 64
+void ge_imm_line_strip(const GeMode *m, int n, const GeVtx *p, int width)
+{
+    f32 half = width / 12.0f * SCR_W / efb_width; /* PSP pixels */
+    if (n < 2 || n > LINE_POINTS) {
+        return;
+    }
+    if (half <= 0.5f) {
+        memcpy(ge_imm(m, GE_LINE_STRIP, n, 0, 0), p, (u32)n * sizeof *p);
+        return;
+    }
+    /* pixels per unit at depth 1 */
+    f32 ux = fabsf(proj[0][0]) * viewport_half_width, uy = fabsf(proj[1][1]) * viewport_half_height;
+    f32 sx[LINE_POINTS], sy[LINE_POINTS], ox[LINE_POINTS], oy[LINE_POINTS];
+    for (int i = 0; i < n; i++) {
+        f32 d = projection_type != 0 ? 1.0f : p[i].z < -near_plane_min ? -p[i].z : near_plane_min;
+        ox[i] = ux / d;
+        oy[i] = uy / d;
+        sx[i] = p[i].x * ox[i];
+        sy[i] = p[i].y * oy[i];
+    }
+    for (int i = 0; i < n; i++) {
+        int a = i ? i - 1 : 0, b = i < n - 1 ? i + 1 : i;
+        f32 dx = sx[b] - sx[a], dy = sy[b] - sy[a], l = dx * dx + dy * dy;
+        l = l > 0.0f ? half / sqrtf(l) : 0.0f;
+        ox[i] = -dy * l / ox[i];
+        oy[i] = dx * l / oy[i];
+    }
+    GeVtx *v = ge_imm(m, GE_QUADS, 4 * (n - 1), 0, 0);
+    for (int i = 0; i < 4 * (n - 1); i++) {
+        int k = i / 4 + ((0x6 >> (i & 3)) & 1); /* corners: start, end, end, start */
+        f32 side = i & 2 ? -1.0f : 1.0f;
+        v[i] = p[k];
+        v[i].x += side * ox[k];
+        v[i].y += side * oy[k];
+    }
+}
 /* polygon p (n corners) cut by plane a.xyz + a.w >= 0 into o; corners out */
 #define SHEET_VERTS 12 /* 4 corners + 1 for each of the 7 planes at most */
 static int sheet_cut(const GeVtx *p, int n, const f32 a[4], GeVtx *o)
@@ -525,8 +564,13 @@ static void imm_flush(void)
     imm_batch_flush();
 }
 /* the imm: line, every 120 frames (gx_frame_end) */
+static u32 haze_drawn, haze_us; /* haze.inl */
 static void imm_report(void)
 {
+    if (haze_drawn) {
+        glue_log("haze: %u drawn, %u us CPU a frame (120 frames)\n", haze_drawn, haze_us / 120);
+        haze_drawn = haze_us = 0;
+    }
     if (imm_draws || imm_texture_misses) {
         glue_log("imm: per frame %u draws %u verts %u us, fill 3D %u px 2D %u px, %u over 1/4 screen, %u skipped (EFB "
                  "copy, sky fill), %u folded into the clear, %u particles capped, EFB copies %u | no GE texture %u "

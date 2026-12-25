@@ -208,6 +208,13 @@ static NR_COLD void nr_load_switches(void)
         glue_near_haze_on = glue_switch_text("nearhaze.txt", v, sizeof v) ? atoi(v) : 1;
     }
     {
+        char v[8] = "";
+        extern int refraction_on; /* refraction.inl */
+        if (glue_switch_text("refraction.txt", v, sizeof v)) {
+            refraction_on = atoi(v);
+        }
+    }
+    {
         extern int leaves_on; /* leaves.inl */
         extern int ripples_on; /* water_ripples.inl */
         extern int scenery_lights_on; /* scenery_lights.inl */
@@ -220,6 +227,10 @@ static NR_COLD void nr_load_switches(void)
         }
         if (glue_switch_text("ripples.txt", v, sizeof v)) {
             sscanf(v, "%d", &ripples_on);
+        }
+        extern int specular_on, specular_bump; /* specular.inl */
+        if (glue_switch_text("specular.txt", v, sizeof v)) {
+            sscanf(v, "%d %d", &specular_on, &specular_bump);
         }
         if (glue_switch_text("leaves.txt", v, sizeof v)) {
             sscanf(v, "%d", &leaves_on);

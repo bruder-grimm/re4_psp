@@ -137,8 +137,8 @@ void Esp03_Trans(cEsp03* esp)
         }
     } else {
         idx = w->nPos;
-        // PSP: the line width (w->Width) has no GE equivalent: 1 px lines
-        GeVtx* g = ge_imm(&m, GE_LINE_STRIP, w->maxPoints, 0, 0);
+        GeVtx line[6];   // SetFreeWork: 2..6 points
+        GeVtx* g = line;
         for (i = 0; i < w->maxPoints; i++, g++) {
             idx--;
             idx &= 3;
@@ -146,6 +146,7 @@ void Esp03_Trans(cEsp03* esp)
             ge_xf(g, esp->m_Mat, p->x, p->y, p->z);
             g->c = c;
         }
+        ge_imm_line_strip(&m, w->maxPoints, line, (u8)w->Width);
     }
 }
 

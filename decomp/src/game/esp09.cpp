@@ -165,7 +165,7 @@ void Esp09_Trans(cEsp09* esp)
     u8 b = (u8)esp->m_Col_b;
     u8 a = (u8)esp->m_Col_a;
 
-    Esp09_Trans_Setup(esp);   // PSP: the line width (w->Width) has no GE equivalent: 1 px lines
+    Esp09_Trans_Setup(esp);
     if (esp->m_Tex_id != 0xFF) {
         Esp09_PolyTrans(esp, r, g, b, a);
     } else if (w->flg & 1) {
@@ -211,7 +211,8 @@ void Esp09_2DTrans(cEsp09* pEsp, u8 r, u8 g, u8 b, u8 a)
     if (w->Hide_flg != 0) {
         return;
     }
-    GeVtx* v = ge_imm(&s_m09, GE_LINE_STRIP, w->maxPoints, 0, 0);
+    GeVtx line[6];   // 2..6 points
+    GeVtx* v = line;
     for (i = 0; i < w->maxPoints; i++, v++) {
         p = w->Pos[idx];
         p.z = 0.0f;
@@ -222,6 +223,7 @@ void Esp09_2DTrans(cEsp09* pEsp, u8 r, u8 g, u8 b, u8 a)
             idx = n1;
         }
     }
+    ge_imm_line_strip(&s_m09, w->maxPoints, line, (u8)w->Width);
 }
 
 // World-space line strip through the ring buffer, newest first, alpha fading toward the tail.
@@ -234,7 +236,8 @@ void Esp09_3DTrans(cEsp09* pEsp, u8 r, u8 g, u8 b, u8 a)
     int idx = w->nPos;
     int i;
 
-    GeVtx* v = ge_imm(&s_m09, GE_LINE_STRIP, w->maxPoints, 0, 0);
+    GeVtx line[6];   // 2..6 points
+    GeVtx* v = line;
     for (i = 0; i < w->maxPoints; i++, v++) {
         p = &w->Pos[idx];
         ge_xf(v, pG->Camera.v_mat, p->x, p->y, p->z);
@@ -245,6 +248,7 @@ void Esp09_3DTrans(cEsp09* pEsp, u8 r, u8 g, u8 b, u8 a)
             idx = n1;
         }
     }
+    ge_imm_line_strip(&s_m09, w->maxPoints, line, (u8)w->Width);
 }
 
 // Textured trail: for each consecutive pair of history points builds a quad perpendicular to

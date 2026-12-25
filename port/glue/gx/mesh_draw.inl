@@ -39,6 +39,9 @@ static inline __attribute__((always_inline)) int nr_setup_lighting(NrMesh *m, co
     /* characters too: texture x factor x (ambient / 2 + lights) / 128, exact in a GS dump of the r100 house (2026-12-22: floor
      * 21 = 56 x 0.75 / 2, peak 195 = 21 + 155 x 1.5 x 0.75) */
     f32 f = s * 0.5f;
+    /* a weapon in the GameCube's light (trans_lit.cpp): the sum stops at 1, so without the doubling where its scale is 1 */
+    int twice = nr_weapon_light != 1;
+    f = twice ? f : s;
     /* vertex colours only when the game's channel takes them (as material()): most scenery carries colours but is lit
      * with the material colour; with lighting on the GE ignores the stored colours (sceGuColorMaterial(0)) */
     if (__builtin_expect(!m->vc, 0)) {
@@ -105,7 +108,7 @@ static inline __attribute__((always_inline)) int nr_setup_lighting(NrMesh *m, co
             sceGuMaterial(GU_AMBIENT | GU_DIFFUSE, color);
             ge_diffuse = color;
             ge_diff_bad = 0;
-            set_double_color(1);
+            set_double_color(twice);
             set_light_bound(&m->box, pal ? 1.5f : 1.0f); /* skinned: the bind-pose box, grown for the pose */
             {
                 int ar = ambient_colors[0].r + (int)selected_extra_ambient[0],
@@ -168,7 +171,7 @@ static inline __attribute__((always_inline)) void nr_submit_skin(const NrMesh *m
             continue;
         }
         if (last_state != m->state_id[i]) {
-            nr_state_call(m->frag[NR_LEVELS * i]);
+            nr_state_call(m->frag[NR_LEVELS * i]); /* the state alone */
         }
         last_state = m->state_id[i];
         int vt = GU_TEXTURE_16BIT | (e->h->flags & 1 ? GU_NORMAL_8BIT : 0) | GU_VERTEX_16BIT | GU_INDEX_16BIT |
@@ -399,6 +402,18 @@ static NR_COLD void nr_dump_part(const NrMesh *m, u32 i, int level, f32 k)
              m->ptri[NR_LEVELS * i + level], m->ent[i]->nck, nr_occ_v != 0, model_state_blend, c[0], c[1], c[2], h[0], h[1], h[2]);
 }
 
+/* a part's state and triangles. A render target's picture goes between the two: after them it came too late, and water
+ * kept its own plain texture (r333, 2026-12-25) */
+static inline void nr_part_call(const NrMesh *m, u32 part, u32 list)
+{
+    if (__builtin_expect(target_shown >= 0, 0) && m->sfrag[part] && m->draw[list]) {
+        nr_state_call(m->sfrag[part]);
+        sceGuCallList(m->draw[list]);
+    } else {
+        nr_state_call(m->frag[list]);
+    }
+}
+
 /* Part i, nearest corner at view depth `depth`. view: its box test, 0 = not tested yet */
 static inline __attribute__((always_inline)) void nr_draw_part(NrMesh *m, u32 i, f32 depth, const BoxView *view, RigidDraw *draw)
 {
@@ -444,10 +459,10 @@ static inline __attribute__((always_inline)) void nr_draw_part(NrMesh *m, u32 i,
         part_box(m, i)->seen = geometry_stamp(level);
     }
     u32 list = NR_LEVELS * i + level;
-    if (draw->last_state == m->state_id[i]) {
+    if (draw->last_state == m->state_id[i] || __builtin_expect(target_shown == TARGET_REFRACTION, 0)) {
         sceGuCallList(m->draw[list]);
     } else {
-        nr_state_call(m->frag[list]);
+        nr_part_call(m, i, list);
     }
     draw->last_state = m->state_id[i];
     if (csh_recording) {
@@ -578,7 +593,8 @@ static int nr_submit_rigid(NrMesh *m, const f32 mv[3][4], f32 depth, f32 k)
             }
             nr_draw_part(m, i, part_depth, 0, &draw);
         }
-    } else if (m->grp && !nr_far_off && crown < 0 && !nr_nostatic && !near_pass_drawing && !nr_dumping() && draw.clip) {
+    } else if (m->grp && !nr_far_off && crown < 0 && !nr_nostatic && !near_pass_drawing && !nr_dumping() && draw.clip &&
+               target_shown < 0 /* a cell's list has its own textures */) {
         nr_draw_cells(m, mv, &draw);
     } else {
         nr_draw_visible_parts(m, m->place && nr_part_phase == 2 ? m->nsolid : 0, m->place && nr_part_phase == 1 ? m->nsolid : m->np, &draw);
@@ -586,6 +602,9 @@ static int nr_submit_rigid(NrMesh *m, const f32 mv[3][4], f32 depth, f32 k)
     return crown;
 }
 
+static void specular_draw(const NrMesh *m, const void *pal, const f32 pm[3][4], f32 depth); /* specular.inl */
+static void refraction_draw(NrMesh *m, const f32 pm[3][4], const f32 mv[3][4], f32 depth, f32 k); /* refraction.inl */
+extern int refraction_on;
 static int nr_draw_run(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4], const void *d, const void *tpl,
                        const void *atpl, u32 color, int scale, const void *pal)
 {
@@ -676,6 +695,14 @@ static int nr_draw_run(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4]
     }
     dl_matrices(m->frac);
     f32 k = power_of_two(-m->frac), depth = nr_culled_depth;
+    if (__builtin_expect(target_shown == TARGET_REFRACTION, 0)) {
+        refraction_draw(m, pm, mv, depth, k);
+        nr_culled_mesh = refraction_on == 2 ? 0 : m; /* the water itself comes next (2, test: it does not) */
+        if (scope) {
+            glue_scope_end(SCOPE_NATIVE_DRAW);
+        }
+        return 1;
+    }
     int far = depth > dl_lod_dist && projection_type == 0;
     /* scale = the PS2's colour factor x 4 (calc_src_col: 128 = 1.0); it was the GameCube's, twice that */
     f32 s = scale * 0.25f;
@@ -729,6 +756,31 @@ static int nr_draw_run(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4]
             nr_billboard_draws--;
             nr_crown_draws++;
         }
+    }
+    if (nr_weapon_light == 4 && !bb_far && model_state_blend == 0 && model_state_depth == 0) {
+        /* the GameCube's colour scale 4: the GE doubles once, so the same again on top */
+        sceGuDepthFunc(GU_EQUAL);
+        sceGuDepthMask(GU_TRUE);
+        sceGuEnable(GU_BLEND);
+        sceGuBlendFunc(GU_ADD, GU_FIX, GU_FIX, 0xFFFFFF, 0xFFFFFF);
+        if (fog_on) {
+            sceGuSendCommandi(207, 0); /* fades to black: nothing added */
+        }
+        if (pal) {
+            nr_submit_skin(m, pal, far);
+        } else {
+            nr_submit_rigid(m, mv, depth, k);
+        }
+        sceGuDepthFunc(gx_to_ge_depth_func[3]);
+        sceGuDepthMask(GU_FALSE);
+        model_state_blend = -1;
+        model_state_set_blend(0);
+        if (fog_on) {
+            sceGuSendCommandi(207, fog_color);
+        }
+    }
+    if (m->nspecular && !bb_far && nr_part_phase != 1) {
+        specular_draw(m, pal, pm, depth);
     }
     if (nr_color_material_on) {
         sceGuColorMaterial(0);
@@ -833,7 +885,7 @@ int nr_far_level(const f32 v[3][4], const f32 pm[3][4], const f32 mv[3][4], void
 int nr_run_ready(const void *mesh)
 {
     const NrMesh *m = mesh;
-    if (nr_far_off || m->skin || m->dyn || m->crown || m->bb || projection_type != 0 || nr_nostatic ||
+    if (nr_far_off || m->skin || m->dyn || m->crown || m->bb || m->nspecular || projection_type != 0 || nr_nostatic ||
         nr_light_probe || ge_probe_mode || (gx_dbg & (0x400 | 0x40000)) || nr_dumping() || !nr_switches_loaded) {
         return 0;
     }

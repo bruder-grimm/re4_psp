@@ -16,6 +16,7 @@ import math
 import os
 import struct
 import sys
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -244,10 +245,28 @@ def cam_vec3(b):
     return bytes(d)
 
 
-def bin_be(b):
-    if len(b) >= 0x40 and struct.unpack_from("<I", b, 4)[0] == 0x40:
-        return meshbin.serialise(idx_mesh(b))    # the indexed (morph head) layout
-    return meshbin.serialise(headset_cut(ps2swap.ps2_mesh(b)))
+def bin_be(b, table=True):
+    indexed = len(b) >= 0x40 and struct.unpack_from("<I", b, 4)[0] == 0x40      # the indexed (morph head) layout
+    m = idx_mesh(b) if indexed else headset_cut(ps2swap.ps2_mesh(b))
+    return meshbin.serialise(shine(m, b) if table else m)
+
+
+SHINE = {}
+
+
+def shine(m, b):
+    """The shine of the parts whose numbers the PS2 disc lost (shine.tsv, made by shinetable.py)"""
+    if not SHINE:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "shine.tsv")) as f:
+            for line in f:
+                if line[0] != "#":
+                    v = line.split("\t")
+                    SHINE.setdefault(int(v[0], 16), []).append([int(x) for x in v[1:7]])
+        SHINE.setdefault(0, [])
+    for k, tex, red, green, blue, size in SHINE.get(zlib.crc32(b), ()):
+        p = m.parts[k]
+        p.flags, p.spec_tex, p.spec_rgb, p.spec_type, p.spec_pow = p.flags | 2, tex, (red, green, blue), 0, size
+    return m
 
 
 def headset_cut(m):
@@ -920,10 +939,11 @@ def body_be(p):
     n, rel, ents = ps2swap.parse_body(p, False)
     if rel:
         raise ValueError("PS2 body with a module (rel %#x)" % rel)
-    new, drop, byofs, masks = {}, set(), {}, set()
+    new, drop, byofs, masks, bumps = {}, set(), {}, set(), set()
     for i, (tag, o) in enumerate(ents):          # alpha_tex ids of every model part become I8 masks (as ps2swap.build_body); 2026-12-04: without them a mask stayed CMPR and nr refused the colour + mask pair (why 27)
         if tag == "BIN" and o:
             try:
+                bumps |= ps2swap.part_bumps(ps2swap.entry_bytes(p, ents, rel, i))
                 masks |= {r[0][3] for r in ps2swap.ps2_parts(ps2swap.entry_bytes(p, ents, rel, i)) if r[0][3] != 255 and r[0][3] == r[0][1] + 1}
             except Exception:
                 pass                             # not a model (BIN is a generic tag)
@@ -953,7 +973,7 @@ def body_be(p):
         elif tag == "TPL" and struct.unpack_from("<I", b, 4)[0] > 0x1000:
             r = raw_tpl(i, b)                    # core.dat 14 / 15: tagged TPL, raw RGBA tables (PS2 has no TPL there)
         elif tag == "TPL":
-            r = ps2swap.gc_tpl(b, None, masks)
+            r = ps2swap.gc_tpl(b, None, masks, bumps=bumps)
         elif tag == "LIT":
             r = lit_be(b)
         elif tag == "ITM":
@@ -1075,6 +1095,43 @@ def drs_file(name):
 ACTOR = ("em", "pl", "wep")
 
 
+# The PS2's five 64x64 pictures of highlights are made for its own lookup; with the GameCube's lookup, which the port uses
+# (specular.inl), the shine lands in the wrong places at a third of the strength. The GameCube's are round dots, drawn here:
+# (x, y, brightness, radius of the full part, radius where it ends)
+HIGHLIGHTS = (
+    ((31.8, 18.7, 222, 0, 10),),
+    ((31.8, 18.5, 255, 2.8, 8.4),),
+    ((31.8, 18.8, 255, 5.4, 7.3),),
+    ((4.6, 4.0, 175, .2, 4.2), (9.4, 10.3, 175, .2, 4.2), (4.7, 53.7, 205, .2, 4.2), (11.0, 58.3, 205, .2, 4.2),
+     (51.7, 52.9, 205, .2, 4.2), (57.9, 59.5, 180, .2, 4.2)),
+    ((12, 4, 255, 1.4, 3.1), (52.5, 8.5, 255, 2, 4), (5.5, 8.5, 255, 1.2, 2.9), (28, 10, 255, 1.4, 3.1), (10, 31.5, 255, 1.3, 3),
+     (26, 33, 255, 1.4, 3.1), (33.5, 36.5, 255, 2, 4), (26.5, 56.5, 255, 2, 4)),
+)
+
+
+def highlights(body):
+    """core.dat body (big-endian): its highlight pictures (a TPL at 0x140) replaced by the GameCube's"""
+    import texconv
+    tpl = 0x140
+    magic, n, table = struct.unpack_from(">3I", body, tpl)
+    assert magic == 0x0020AF30 and n == len(HIGHLIGHTS), "core.dat: no highlight pictures"
+    body = bytearray(body)
+    for i, dots in enumerate(HIGHLIGHTS):
+        h, w, fmt, data = struct.unpack_from(">HHII", body, tpl + struct.unpack_from(">I", body, tpl + table + 8 * i)[0])
+        assert (w, h, fmt) == (64, 64, 14), "core.dat: highlight picture %d is %dx%d, format %d" % (i, w, h, fmt)
+        img = []
+        for y in range(h):
+            for x in range(w):
+                v = 0
+                for cx, cy, top, full, end in dots:
+                    k = min(max((end - math.hypot(x - cx, y - cy)) / (end - full), 0), 1)
+                    v = max(v, round(top * k * k * (3 - 2 * k)))
+                img.append((v, v, v, 255))
+        blob = texconv._cmpr_encode(img, w, h)
+        body[tpl + data:tpl + data + len(blob)] = blob
+    return body
+
+
 def core_file(name):
     """AFS core.dat -> etc/core.das (conv.hakase path, as GC): 1 KB header (body at 0x400, EOF) + BE body + core.snd as a nest"""
     NAME[0] = name
@@ -1085,6 +1142,7 @@ def core_file(name):
         body = body_be(bytes(ps2swap.afs().get(name)))
     finally:
         ps2swap.KEEP_STRIPS[0] = ps2swap.KEEP_T8[0] = False
+    body = highlights(body)
     out = bytearray(b"\xca\xb6\xbe\x20" * 8) + bytearray(0x3E0)
     struct.pack_into(">4I", out, 0x20, 0, len(body), 0, 0x400)
     struct.pack_into(">I", out, 0x40, 0xFFFFFFFF)
@@ -1160,7 +1218,9 @@ class Ps2Disc:
             ps2swap.T4.clear(); ps2swap.T4_BAD.clear(); ps2swap.T4_FX.clear()
             import texconv
             cap = None if path in ("etc/pl010a.tpl", "etc/pl050a.tpl") else texconv.GE_MAX   # 2D (menus, moji8): full size
-            return bytearray(ps2swap.gc_tpl(bytes(self.afs.get(self.map[path])), cap=cap))
+            model = self.map.get(path[:-4] + ".bin")     # an item's pictures: its model is a file of its own
+            bumps = ps2swap.part_bumps(bytes(self.afs.get(model))) if model else ()
+            return bytearray(ps2swap.gc_tpl(bytes(self.afs.get(self.map[path])), cap=cap, bumps=bumps))
         if path.endswith(".bin"):
             NAME[0] = self.map[path]
             return bytearray(bin_be(bytes(self.afs.get(self.map[path]))))

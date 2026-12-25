@@ -376,6 +376,86 @@ stay free in r100.
   They give 0 or the limit now, as the PS2's FPU does (sdkmath.c, me_pose_math.cpp).
 - The late warm filter over the whole picture is off; the warm tone baked into the textures stays.
 
+### 2026-12-25: heat haze, water refraction, line width
+- Heat haze (`port/glue/gx/haze.inl`, `EspHazeTrans` in esp_sub.cpp; `nohaze.txt` turns it off): the picture so far at half size, drawn back on the
+  original's 4 x 4 grid with the original's shifts. Colours, order and grid match a PS2 frame (r20b, GS dump): the PS2 halves the effect's colour,
+  so the slightly dark box over r20b's fountains is the original's look. Exercised: types 1, 2 and 4 (r20a, r20b, r303, r50d, explosions of core.das
+  ids 0x71 and 0x72, 0x10). Not exercised: the additive one (r311). Types 5 and 6 stand still, no effect on the disc uses them.
+- Water refraction (`refraction.inl`; `refraction.txt` "0" off, "2" the bent background alone): GameCube only, no PS2 frame reads the picture back for
+  water. `TexRenderModSet(..., refractFlag == 0, ...)` means 0 = on. Waves mark two stencil bits, the background is drawn four times by mark, moved up or
+  down, then the water over it with `Refract_ratio` as fixed opacity (its vertex colours have none). The copy has 128 rows, so a lookup below
+  the screen repeats the last row. Compared with a GameCube picture: r221. Seen working: r333 (the sea at the jet-ski), without a GameCube picture.
+  r219 refracts obj 0x27, not seen from the two arrival points. r208: the PS2 disc has only a leftover piece of the pool's water sheet, 75 m away, so the
+  pool stays as on the PS2. r403's sheet is not on the PS2 disc. Skinned models are left out (em2d's invisible insects).
+- **Flat water (r333's sea, ripple rooms in general; old fault).** Water shows a small picture with ripples that the game draws each frame (64 x 64,
+  `render_targets.inl`). Three causes:
+  1. Its memory came from the VRAM texture arena; in rooms with many textures that is full, then the water kept its plain texture. Each picture has a
+     fixed place behind the shadow maps now (8 x 8 KB, the geometry area is 1488 KB instead of 1552, 895 used).
+  2. Parts that need no clipping got the picture only after they were drawn (`nr_part_call` binds it between state and triangles).
+  3. Distant scenery cells (`nr_draw_cells`) used their own textures; a model that shows a picture is drawn part by part.
+- **Sewer grating with bright outlines (r221).** Same fault as the wire fence, with the water behind it: the grating was drawn first and its soft edges kept
+  the dry ground. The PS2 draws the water first (GS dump: 755, grating 986); `nb_back` puts water with a ripple picture before all cut-outs.
+- Opacity of ripple water on the PS2: blend mode 3 (r100, r10c, r333) is opaque; mode 0 (r20a, r20b, r213, r221) uses the picture's own alpha, which
+  is full in r20a and r20b, about 0.36 in r213 and 0.28 in r221. The port's picture has no alpha: r221 gets the GameCube's 0.19 from the refraction and looks
+  right, but with `refraction.txt` "0" its water is too solid. r213 shows no difference from its door.
+- **On the PSP (2026-12-25, merged with the rigid model runs, all effects on, standing at one spot):** r221, r333 and r20b 29.9 fps, r101 and r212 29.8; r333 and r20b held
+  it over 3600 frames. Cost with `gebusy.txt`, one run each: refraction in r333 about 1.3 ms GE, haze in r20b about 0.3 ms (480 pieces in 120 frames).
+  `gebusy.txt` makes CPU and GE take turns, so its fps are too low, and a frame below 33.3 ms in all shows GE 0: no number for r221, r101, r212.
+  r333's ripples are softer than on the PS2, the refraction lies over them.
+- Two sessions on one PSP: `lockf` without `-k` deletes `build/locks/psp.lock` at its end and lets two runs in at once. Always `lockf -k`.
+- Line width (`ge_imm_line_strip`): esp03 and esp09 set a width on the GameCube (sixths of a pixel, distance counted by the game); the PS2 and the GE have
+  1 px. Lines of 9 sixths and more are quads now. Explosion sparks reach 23 sixths = 3 px. Pistol sparks are below that and unchanged.
+- Self-shadows: none to bring back. Every shadow light (Id 4) on both discs has `SelfShadowLevel` 0 (295 PS2 files, 142 GameCube rooms), no code sets it.
+  Not looked at: lights inside event files (.evd).
+- Test ways: an effect's id is looked up in its file's list (core.das index 80 = id 0x70). A grenade by script: `ARM 1`, `R`, `R+A`.
+  GameCube pictures of any room: Dolphin with a Gecko door jump from a save state.
+
+### 2026-12-25: the shine and the light on held guns as on the GameCube (newer than the 2026-12-23 entry below)
+- Formula (GameCube, trans.cpp specularSetup / ShaderSetup): highlight picture x the part's lit colour (stops at 1) x the shine's colour, added to the part,
+  the whole x 1, 2 or 4. `specular_draw` now draws the shine under the same GE lights as the part itself, limit included, so it follows the part in every room.
+  Slots 2 and 3 make the picture's coordinates; lights 3 and 4 of a part count at the highlight's middle (`specular_light`).
+- Leather patches: one draw marks the low stencil bit from the bump picture (made in the conversion), two highlight draws use it.
+  `port/tools/shine.tsv` (made once by `shinetable.py` from both discs) holds the numbers of 36 parts the PS2 models lost; builds need the PS2 disc only.
+- Held gun: the PS2 rooms light Leon and the gun with one light, so its sides went dark and had no shine. No fixed ratio fits (r105, r106, r20f are as bright
+  on both discs, r101, r11d are not). `port/tools/gunlight.py` made `port/glue/gunlight_table.h` once from both discs: the GameCube's room-wide lights,
+  ambient and colour scale per room and light set (152 rooms, 184 sets, 31 KB source). `natLightWeapon` (trans_lit.cpp) gives them to the player's weapon alone;
+  lamps and torches stay the game's. Copies among the extra chapters' rooms use the main room's set where the PS2's set is unchanged. Relit ones (r334 r503
+  r512 r513 r514 r516 r51b r51e r51f r531..r534, single sets of others) and events: a side light at 0.3 of the strongest, the others at 0.75.
+- Colour scale 4: the GE doubles once, so its limit is 2.0. 55 of the 75 sets with x 4 never get there: the table has them as x 2 with twice the light.
+  The other 20 (21 rooms, among them r212, r217, r300, r308) draw the weapon a second time on top (mesh_draw.inl, about 450 triangles). r212's slide 111 -> 168.
+- Normals are stored 126 / 64 long: that counts for the shine's picture only, the GameCube's hardware normalises them for lights (x 1.97 made r100 1.5 x too bright).
+- Slide, GameCube / port (PPSSPP): r101 129 / 115 down, 131 / 104 up; r100 126 / 122 down, 101 / 94 up. No value was fitted to these.
+- PPSSPP, shine off against on: r212, inventory, r101 only brighter pixels, r20d the same. r111 / r504 / r51b off 33 / 40 / 34, on 33 / 40 / 35, PS2 33 / 40 / 34.
+- PSP, before the x 4 draw: aiming down and up in r101, 28.58 fps off, 28.60 on. The sky was brighter in the run with the shine (79 -> 116): not the shine's
+  state but the adaptive draw distance (60 m without, 47 m with it), whose fog covers the village's sky. PPSSPP, shine off, `worldoff.txt` "0 DISTANCE": sky
+  red 87 at the full distance, 107 at 77 m, 136 at 60 m, 149 at 47 m. So the village sky's brightness follows the GE's load; not changed here.
+- PSP, final build, r101, `gebusy.txt=1` (CPU and GE in turns), draw distance fixed at 60 m, one run each. Normal view (pitch -8): GE 16.4 ms off, 19.8 on
+  (+3.4), CPU 37.8 in both. Aiming down both are at the 30 fps cap, no cost readable. The PSP hung in another run after that: r212 (x 4) and the repeats are
+  still to do (build/link/dev_spec4).
+- Open: Ashley's belt against a GameCube picture (no save state with her).
+
+### 2026-12-23: the shine (specular) is back; not yet run on a PSP
+- `port/glue/gx/specular.inl`: parts with flag 0x13 are drawn a second time, added, with an equal depth test and one of the five
+  highlight pictures of core.das, looked up by the normal (GE shade mapping, directions in lights 2 and 3). No reconversion:
+  the PS2 files carry the GameCube's material bytes (Leon 13 of 13 parts, pistol 3 of 3, shotgun 3 of 3).
+- GameCube (trans.cpp specularSetup): uv = 0.5 +- normal x decay, x lit colour x specular colour. PS2 (GS dump of
+  2026-12-22 13:02, 9 of 9 materials fit): half that range, u mirrored
+  (0.5 - normal x: left edge u 0.6, right edge 0.35 on 7 of 8 parts), x the specular colour alone, unlit.
+- `specular.txt`: 0 off, 1 GameCube (default), 2 PS2, 3 test (bare highlights in white). stats.txt logs "specular: per frame".
+- Bug found on the way: black hair fringes in the inventory, black floor in r212. The pass left GU_BLEND off, but model blend
+  mode 0 IS alpha blending and stayed cached. It now sends mode 0 again.
+- PPSSPP, off against on: r101 (aim, combat), r204, r212, r226, r20d (Ashley), inventory: only brighter pixels, none darker.
+  r30a differs between two runs with the shine off as well, so that comparison says nothing.
+- Against the GameCube (Dolphin, save state 4, r101 at -35222 0 10837, pistol raised, same pose in the port): a soft sheen on gun
+  and gloves there too, no strong glint; the shine adds up to 21 of 255 on 90 pixels. Highlight places on the GameCube come from
+  trans.cpp, not from a picture with and without the shine.
+- Ashley's belt (333333, decay 50): from the front in r212 up to +51 of 255 beside the buckle; from behind in r20d at most +3.
+- Open: the PSP. (1) Does the GE apply the texture offset in shade mode? If not, highlights sit wrong on parts with a decay
+  other than 50. (2) CPU and GE ms, specular.txt 0 against 1.
+- Limits: none on parts without normals (baked rooms), under orthographic projection or beyond the LOD distance; no bump (0x80);
+  lights 3 and 4 do not light the shine. Ashley: the PS2 merged some GameCube parts away (feb2b2 decay 70, 60 + 78 triangles at
+  x 580..598, y 1384..1440: by position not her belt), so those have no shine.
+
 ### 2026-12-23: the data build converts only what changed
 
 `ps2build.sh` made a finished folder never again and a new one always completely; after an update people had to delete everything. Now each

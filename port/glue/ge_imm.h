@@ -47,6 +47,11 @@ enum { GE_ZW = 1, GE_FOG = 2, GE_CULL = 4, GE_NOCOL = 8, GE_NT = 16, GE_CAP = 32
 
 /* n vertices to fill (never NULL: a dropped draw gets scratch memory). tex / mask: GXTexObj (GXInitTexObj*), or 0. */
 GeVtx *ge_imm(const GeMode *m, int prim, int n, const void *tex, const void *mask);
+/* a line strip (2..64 points, untextured) as wide as GXSetLineWidth(width) made it: sixths of an EFB pixel */
+void ge_imm_line_strip(const GeMode *m, int n, const GeVtx *p, int width);
+/* heat haze (haze.inl): the picture so far drawn back on a grid of 4 x 4 points (view space, row by row; uv on the mask), each
+ * reading it move x the screen's size away; mask: alpha, or 0 */
+void ge_imm_haze(const GeMode *m, const GeVtx grid[16], const float move[16][2], const void *mask);
 /* a flat sheet much larger than the screen (water, fog): corners q[0..3] in view space with uv; uv past 0..1 repeats the
  * texture. Cut to the visible screen and into depth steps here: the GE drops triangles that reach far off screen. 0: not drawn, the texture cannot repeat (size not a power of two). */
 int ge_imm_sheet(const GeMode *m, const GeVtx *q, const void *tex);

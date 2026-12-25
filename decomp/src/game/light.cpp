@@ -919,6 +919,8 @@ int lightHitCheckBBox(cModel* pMod, cLight* pLight)
     return 1;
 }
 
+extern "C" void gunlight_set(int room, int cut);   // port/glue/gunlight.c
+
 // Switches the room lighting to camera cut `cut_no` (-1 = 0; clamped by getSafeCutNo): deletes the
 // current room lights, applies the cut's environment (fog over `hokan` frames, -1 = the cut's own)
 // and loads its lights, then reserves the spare slots (nMaxLight - nLight, at least 10) as
@@ -950,6 +952,7 @@ int cLightMgr::update(int cutNo, int hokan)
     cutNo = pLitHeader->getSafeCutNo(cutNo);
     cut = pLitHeader->getCut(cutNo);
     registCut(cut, hokan);
+    gunlight_set(roomLitCheck() ? pG->room_id : 0, cutNo);
     if (pLitHeader->nMaxLight >= nArray) {
         int max;
         pLog->err(0, 0, "cLightMgr::update() nMaxLight Over %d/%d", pLitHeader->nMaxLight, nArray);

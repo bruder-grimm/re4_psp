@@ -589,6 +589,10 @@ public:
     int IsActive();
 };
 
+// PSP: the wave speeds of a haze effect (PS2 cEsp 0x144 / 0x146, set by EspSeqSet from Vec2), kept at the end of its slot
+// (0x150 bytes), behind the work of the ids that use haze
+inline s16* EspHazeSpeed(cEsp* esp) { return (s16*) ((u8*) esp + 0x14C); }
+
 // game/esp3f.cpp: vector buffer owned by an effect (see esp3f.cpp for the class)
 class cEsp3f;
 int Esp3f_Alloc(u32 WorkSize, u32 Num, cEsp3f** ppEsp, cEffectCore* pEff_core);

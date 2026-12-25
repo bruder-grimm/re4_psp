@@ -77,6 +77,14 @@ typedef struct NrMesh {
         u16 ni;
         u8 kind; /* 0 not looked at, 1 all, 2 none, 3 some */
     } *floor;
+    /* shiny parts (specular.inl) */
+    struct NrSpecular {
+        u16 part;
+        u8 own, tex, decay; /* own: a texture of the model's own set, not one of core.das */
+        u8 bump;            /* the model's texture that shifts the highlight per pixel, 0xFF: none */
+        u32 color;
+    } *specular;
+    u16 nspecular;
     u8 *resident; /* per part and level: its vertices are in eDRAM (geometry_residency.inl) */
     u8 packet_seen;
 } NrMesh;
@@ -190,6 +198,7 @@ static void nr_flush(void)
             }
             free(m->floor);
             free(m->resident);
+            free(m->specular);
             free(m);
             m = n;
         }

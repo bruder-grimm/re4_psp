@@ -76,8 +76,8 @@ static int osd_on = 1;   /* on-screen stats (osd_draw); noosd.txt: off */
 /* T4 palettes found without levels: VRAM full / none offline (cumulative) */
 static u32 vram_tex_copies, vram_tex_bytes, vram_tex_hits, vram_tex_head, vram_tex_full_count, t4_nomip_vram,
     t4_nomip_none;
-/* The layout with 4 MB: frames and depth 1360 KB, EFFECT_MAP_BYTES 160, textures TEXTURE_BYTES, bones BONE_VRAM_BYTES,
- * geometry the rest (1552).
+/* The layout with 4 MB: frames and depth 1360 KB, EFFECT_MAP_BYTES 224, textures TEXTURE_BYTES, bones BONE_VRAM_BYTES,
+ * geometry the rest (1488).
  * Village: 624 KB of textures were not enough (55 KB more from main RAM), the 2D ring used 236 KB at most */
 #define TEXTURE_BYTES (960u * 1024u)
 /* of them the 2D ring (texture_binding.inl): effects, HUD, menus. 192 KB thrashed (device: 7 copies + 10 RAM-textured
@@ -94,7 +94,8 @@ static u32 vram_tex_arena_size = 0x200000u - RE4_FB_END; /* texture arena bytes 
     GU_PSM_8888 /* 136 KB of EFFECT_MAP_BYTES. 5650: the door's fade copies itself over and over and turned green */
 /* The render target after the depth buffer, in the low 2 MB: the GXCopyTex target, or a character's shadow map (128 KB)
  * with its softened copy (32 KB). Each is drawn and used at once, so they share it */
-#define EFFECT_MAP_BYTES 0x28000u
+#define SHARED_MAP_BYTES 0x28000u
+#define EFFECT_MAP_BYTES (SHARED_MAP_BYTES + 8 * 0x2000u) /* + the 8 render targets (render_targets.inl) */
 /* VRAM offset of the target; 0: no copies (VRAM textures off) */
 static u32 efb_copy_vram_offset;
 static int target_corner; /* the game draws a render target into the corner of the frame (render_targets.inl) */

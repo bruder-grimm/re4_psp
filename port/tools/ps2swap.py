@@ -20,6 +20,7 @@ conv.tpl uses that optional entry when unchanged, while the container remains va
 
   ps2swap.py check [NAME ...]   convert in memory, print triangle counts PS2 / GC per model (default pl00 em10 wep00)
 """
+import math
 import array, functools, os, struct, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -545,7 +546,32 @@ KEEP_STRIPS = [False]    # core.dat: 8-texel strips keep their length (the codec
 DEFAULT_CAP = [int(os.environ.get("TEX_CAP", "128"))]      # 3D models; ps2body sets GE_MAX for the menu files (ss/)
 
 
-def gc_tpl(d, gc=None, masks=frozenset(), texs=None, soft_t4=False, cap=None, transpose=True):
+def part_bumps(b):
+    """The bump pictures the parts of a PS2 model name (material flag 1)"""
+    return {r[0][2] for r in ps2_parts(b) if r[0][0] & 1 and r[0][2] != 255}
+
+
+def bump_patches(img, w, h):
+    """A PS2 bump picture (grey, 128 = flat) as the two levels port/glue/gx/specular.inl sorts by: where it leans one way or the
+    other. Its own 16 greys spent themselves on the seams and left the leather flat. None: not a bump picture"""
+    import numpy as np
+    p = np.array(img, dtype=float).reshape(h, w, -1)[..., :3]
+    if (p.max(-1) != p.min(-1)).any() or not 112 <= np.median(p) <= 144:
+        return None
+    def blur(a, r):                              # wraps around, as the texture does
+        n = math.ceil(3 * r)
+        k = np.exp(-(np.arange(-n, n + 1) / r) ** 2 / 2)
+        for axis in (0, 1):
+            a = sum(c * np.roll(a, i - n, axis) for i, c in enumerate(k / k.sum()))
+        return a
+    lean = blur(p[..., 0], 0.6)
+    lean -= blur(lean, 3)
+    spread = np.sqrt(blur(lean * lean, 6)) + 0.5
+    v = np.clip(np.rint(128 + 64 * np.clip(2 * lean / spread, -1, 1)), 64, 192).astype(int)
+    return [[c, c, c, 255] for c in v.ravel().tolist()]
+
+
+def gc_tpl(d, gc=None, masks=frozenset(), texs=None, soft_t4=False, cap=None, transpose=True, bumps=frozenset()):
     """PS2 TPL bytes -> GameCube TPL (big-endian, CMPR entries; T4 data + T4 registry where eligible).
     gc: the GameCube TPL of the same slot (wrap modes by texture index); texs: already decoded textures (ps2room.py);
     soft_t4: soft-alpha textures above SOFT_MAX go T4 with alpha (16 levels, 4 bpp) and T4 on any path (T4_FX: effect
@@ -584,6 +610,11 @@ def gc_tpl(d, gc=None, masks=frozenset(), texs=None, soft_t4=False, cap=None, tr
                 nw, nh = max(1, nw // 2), max(1, nh // 2)
             img, w, h, pal, idx = texconv._resize_rgba(img, w, h, nw, nh), nw, nh, None, None
             halved = True
+        if i in bumps and i not in masks:
+            lean = bump_patches(img, w, h)
+            if lean:
+                img, pal, idx, halved = lean, None, None, False
+                STATS["bumps"] = STATS.get("bumps", 0) + 1
         fmt = 14
         soft = sum(1 for q in img if 16 < q[3] < 240) > SOFT_SHARE * w * h
         t4shape = not (w & (w - 1) or h & (h - 1) or w < 32 or h < 8)
@@ -745,10 +776,11 @@ def swap_body(gc_body, ps2):
     for i, (tag, o) in enumerate(ge):
         if tag in ("BIN", "TPL") and o and (i >= pn or pe[i][0] != tag or not pe[i][1]):
             raise ValueError("entry %d %s has no PS2 counterpart (%d / %d entries)" % (i, tag, n, pn))
-    new, masks = {}, set()   # shortcut: one alpha_tex set per file, not per BIN-TPL pair; the same-size rule in gc_tpl guards it
+    new, masks, bumps = {}, set(), set()   # shortcut: one alpha_tex set per file, not per BIN-TPL pair; the same-size rule in gc_tpl guards it
     for i, (tag, o) in enumerate(pe):                 # alpha_tex ids of every PS2 model part: those textures become I8 masks
         if tag == "BIN" and o:
             try:
+                bumps |= part_bumps(entry_bytes(ps2, pe, 0, i))
                 masks |= {r[0][3] for r in ps2_parts(entry_bytes(ps2, pe, 0, i)) if r[0][3] != 255 and r[0][3] == r[0][1] + 1}   # gc_tpl pairs a mask with the colour right before it
             except Exception:
                 pass
@@ -770,7 +802,7 @@ def swap_body(gc_body, ps2):
             new[i] = meshbin.serialise(m)
             STATS["models"] += 1
         else:
-            new[i] = gc_tpl(p, g, masks)
+            new[i] = gc_tpl(p, g, masks, bumps=bumps)
     return build_body(gc_body, n, rel, ge, new) if new else None
 
 

@@ -45,8 +45,10 @@ void Esp08_TransShimmer(cEsp08* esp, int type);
 
 void EspGeMode(cEsp* esp, GeMode* m);
 u32 EspGeColor(cEsp* esp, GXColor col, GeMode* m);
-GXTexObj* EspGeMask(cEsp* esp, GXTexObj* tex);
+GXTexObj* EspGeMask(cEsp* esp, GXTexObj* tex, int slot = 1);
 GXTexObj* EspGeStd(cEsp* esp, GeMode* m, ESP_TEX_WK** tw, u32* c);   // esp01.cpp
+void EspHazeTrans(cEsp* esp, const GeMode* m, u32 c, GXTexObj* mask, f32 px, f32 py, f32 px1, f32 py1, f32 dist, f32 s0,
+                  f32 t0, f32 s1, f32 t1);   // esp_sub.cpp
 u32 EspGeChanCol(cEsp* esp, GXColor col);
 void EspGeTexGen(GeVtx* v, const f32 (*tm)[4], int proj, f32 x, f32 y, f32 z);
 
@@ -504,20 +506,9 @@ void Esp08_Trans(cEsp08* esp)
     ESP08_TILES()
 }
 
-// Heat-shimmer variant: the frame is copied into a texture and warped through an indirect
-// texture (esp->m_Shimmer_type selects the warp mode, type scales the distortion), tiled like Esp08_Trans.
+// Heat-shimmer variant (esp_sub.cpp EspHazeTrans), tiled like Esp08_Trans; the mask lies over the whole sheet.
 void Esp08_TransShimmer(cEsp08* esp, int u_pow)
 {
-    static Mtx Matrix1 = {
-        {0.001953125f, 0.0f, 0.0f, 0.0f},
-        {0.0f, 1.0f / 448.0f, 0.0f, 0.0f},
-        {0.0f, 0.0f, 1.0f, 0.0f},
-    };
-    static Mtx Matrix2 = {
-        {0.001953125f, 0.0f, 0.0f, 0.0f},
-        {0.0f, 0.0029762f, -0.167f, 0.0f},
-        {0.0f, 0.0f, 1.0f, 0.0f},
-    };
     ESP08_WK* w = &esp->m_Free;
     Mtx44 proj;
     Mtx inv;
@@ -558,7 +549,6 @@ void Esp08_TransShimmer(cEsp08* esp, int u_pow)
     u32 i;
     u32 j;
     int ind = 0;
-    void* buf;
 
     if (!EspGetAnmAddr(esp->m_Tex_id, &anm)) {
         pLog->err(0, 0, "ESP : TexId[%x] no data", esp->m_Tex_id);
@@ -591,8 +581,6 @@ void Esp08_TransShimmer(cEsp08* esp, int u_pow)
         PSMTXConcat(pG->Camera.v_mat, esp->parent->mat, m);
         PSMTXConcat(m, esp->m_Mat, esp->m_Mat);
     }
-    // PSP: GE state: the screen copy x the ChannelSet colour (TEV scale 1), alpha from the colour (x the mask), alpha
-    // > 1, z LEQUAL without write, no fog (GXSetFog off on the GameCube).
     GXColor col;
     GeMode gm;
     GXTexObj mtex;
@@ -617,57 +605,21 @@ void Esp08_TransShimmer(cEsp08* esp, int u_pow)
     x0 = ox * sx / anm->Width;
     y0 = oy * sy / anm->Height;
     ESP08_TEXCOORD_SET()
-    if (ESP_PARTS_SCREEN(esp)) {
-        ofs = 56.0f;
-    } else if (SysFlagChk(pG, SYS_SCISSOR_ON)) {
-        ofs = 56.0f;
-    } else {
-        ofs = 0.0f;
-    }
-    if (StaFlagChk(pG, STA_TEX_RENDER)) {
-        ofs = 0.0f;
-    }
-    GXTexObj tex;
-    buf = GetDrawTmpBufAddr(1);
-    if (buf == NULL) {
-        pLog->warn(0, 0, "Esp08() : not enough memory");
-        return;
-    }
-    GXSetTexCopySrc(0, (u32) ofs, (u32) Screen.width, (u32) (Screen.height - ofs));
-    GXSetTexCopyDst((u32) Screen.width / 2, (u32) ((f32) ((u32) Screen.height / 2) - ofs), 6, 1);
-    GXCopyTex(buf, 0);
-    GXPixModeSync();
-    GXInvalidateTexAll();
-    GXInitTexObj(&tex, buf, (u32) Screen.width / 2, (u32) ((f32) ((u32) Screen.height / 2) - ofs), 6, 0, 0, 0);
-    GXTexObj* gtex = &tex;
-    Mtx tm;
-    Mtx pm;
-    int ggen;
-    if (ESP_PARTS_SCREEN(esp)) {
-        if (StaFlagChk(pG, STA_TEX_RENDER)) {
-            PSMTXConcat(Matrix1, esp->m_Mat, tm);
-        } else {
-            PSMTXConcat(Matrix2, esp->m_Mat, tm);
+    int ggen = 0;
+    GXTexObj* gtex = NULL;
+    const f32 (*gtm)[4] = NULL;
+    if (esp->m_Tool_flg & 0x4000) {
+        gmask = EspGeMask(esp, &mtex, 0);
+        if (gmask == NULL) {
+            return;
         }
-        ggen = 1;
-    } else {
-        f32 fovy = pG->Camera.param.Fovy;
-        if (SysFlagChk(pG, SYS_SCISSOR_ON)) {
-            C_MTXLightPerspective(pm, fovy, 1.3333334f, 0.5f, -0.6666667f, 0.5f, 0.5f);
-        } else {
-            C_MTXLightPerspective(pm, fovy, 1.3333334f, 0.5f, -0.5f, 0.5f, 0.5f);
-        }
-        PSMTXConcat(pm, esp->m_Mat, tm);
-        ggen = 2;
     }
-    const f32 (*gtm)[4] = tm;
-    // TODO PSP: the indirect warp (the effect texture offsetting the copy's uvs, strength from Col_a and u_pow) has
-    // no GE equivalent; the draw samples an EFB copy and is skipped in the GE path anyway.
-    if (esp->m_Shimmer_type > 3) {
-        pLog->err(0, 0, "ESP_SHIMMER : BLUR_TYPE[%x] invalid", esp->m_Shimmer_type);
-    }
-    ESP08_MASK_SET()
-    gm.tfx = gmask != NULL ? GE_T_MODA : GE_T_MOD;
+    ds = s1 - s0;
+    dt = t1 - t0;
+#undef ESP08_QUAD
+#define ESP08_QUAD(px, py, px1, py1, ps0, pt0, ps1, pt1)                                          \
+    EspHazeTrans(esp, &gm, gc, gmask, px, py, px1, py1, 2500.0f, s0 + ds * ((px) - x0) / sx,       \
+                 t0 + dt * (y0 - (py)) / sy, s0 + ds * ((px1) - x0) / sx, t0 + dt * (y0 - (py1)) / sy);
     ESP08_TILES()
 }
 

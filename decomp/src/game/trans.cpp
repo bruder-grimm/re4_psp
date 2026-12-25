@@ -1335,14 +1335,36 @@ extern "C" void nr_model_state(int zmode, int cull, int blend);   // port/glue/g
 extern "C" void nr_model_blend(int blend);
 extern "C" f32 re4_cs_fac[2];   // the cut's PS2 colour factors, TevScaleGroup 0 / 1 (light.cpp setEnv)
 extern "C" void nr_model_done(void);
+extern "C" int nr_weapon_light;   // port/glue/gx/mesh_draw.inl
+int LightWeaponScale(cModel* pMod);   // trans_lit.cpp
+extern "C" void nr_refraction_mix(int opacity);
+extern "C" int nr_refraction(int pow);   // port/glue/gx/refraction.inl
+// PSP: water that refracts on the GameCube (shaderSetup: RefractShaderSetup): the background, bent, before the water's own draw.
+// Returns the opacity the water itself has over it (0..255)
+static u32 refractBackground(cModel* m, cModelInfo* info, const Mtx pm, const Mtx mv, int cull, const void* pal)
+{
+    if (m->Shader_type != 2 || m->Refract_ratio == 0xFF || (info->be_flag & 4) || pal || StaFlagChk(pG, STA_THERMO_GRAPH)
+        || StaFlagChk(pG, STA_PROC_SHD_TEX) || !nr_refraction(m->Refract_pow)) {
+        return 0xFF;
+    }
+    nr_model_state(1, cull, 0);
+    nr_draw(pG->Camera.v_mat, pm, mv, info->model_addr, info->tpl_addr, info->pAddTpl, 0xFFFFFFFF, 4, 0);
+    nr_refraction(0);
+    nr_model_state(m->z_mode, cull, -1);
+    return m->Refract_ratio;
+}
+extern "C" u32 nr_specular_color;   // port/glue/gx/specular.inl: cModelInfo color2 when set
+extern "C" const f32 (*nr_specular_mat)[4];   // the matrix the GameCube looks the highlights up with (updateMatrices)
 static int NatModelRender(cModel* m)
 {
     nr_enabled();   // the per-120-frame log
     CameraCurrentProjection();
     int g = m->TevScaleGroup;
     int scale = (int) ((g == 0 || g == 1 ? re4_cs_fac[g] : g == 5 ? 1.0f : g == 6 ? 2.0f : 0.5f) * 4.0f);   // PS2 calc_src_col
+    nr_weapon_light = LightWeaponScale(m);
     // PSP: GE state, no GX setters
-    nr_model_state(m->z_mode, DbgFlagChk(pG, DBG_BACK_CLIP) ? 1 : m->CullMode == 0 ? 1 : m->CullMode == 1 ? 2 : 0, -1);
+    int cull = DbgFlagChk(pG, DBG_BACK_CLIP) ? 1 : m->CullMode == 0 ? 1 : m->CullMode == 1 ? 2 : 0;
+    nr_model_state(m->z_mode, cull, -1);
     int drawn = 0, lit = 0, sk;
     nr_set_texchg(m->pTexChg ? m->pTexChg->tbl : 0, m->pTexChg ? m->pTexChg->num : 0);
     nr_pvs_cur = 0;
@@ -1391,8 +1413,12 @@ static int NatModelRender(cModel* m)
         }
         GXColor c = (info->be_flag & 0x20) ? *(GXColor*) info->color : *(GXColor*) m->pModelInfo->color;
         u32 rgba = c.r | (u32) c.g << 8 | (u32) c.b << 16 | (u32) c.a << 24;
+        u32 mix = refractBackground(m, info, pm, mv, cull, sk ? pal : 0);
         nr_model_blend(info->blend_mode <= 5 ? info->blend_mode : 0);   // PSP: 5 = multiply (shadow decals)
+        if (mix != 0xFF) nr_refraction_mix(mix);
         nr_show_target(targetNo(info));
+        nr_specular_mat = m->mat;
+        nr_specular_color = info->color2[3] ? 0xFF000000 | info->color2[0] | info->color2[1] << 8 | info->color2[2] << 16 : 0;
         drawn += nr_draw(pG->Camera.v_mat, pm, mv, d, info->tpl_addr, info->pAddTpl, rgba, scale, dyn ? 0 : pal);
         nr_show_target(-1);
         }
@@ -1613,7 +1639,7 @@ int ModelBatchAdd(void* pm_)
         q->mesh = nr_cull_take(&q->depth);
         nb_ni++;
         r->ni++;
-        if (plain && info->color[3] == 0xFF && targetNo(info) < 0 && (r->run = (u8) nr_run_ready(q->mesh)) == 1) {
+        if (plain && info->color[3] == 0xFF && targetNo(info) < 0 && m->Shader_type != 2 && !LightWeaponScale(m) && (r->run = (u8) nr_run_ready(q->mesh)) == 1) {
             break;
         }
         if (r->lit == -2 && !(re4_r2off & 0x8000)) {   // the lights later, all models in one loop (nb_lights_all)
@@ -1750,6 +1776,8 @@ static int nb_class(const NbMod* r)   // 0 solid, 1 cut-out, 2 stays in its plac
 }
 static f32 nb_back(const NbMod* r)
 {
+    // water first, as on the PS2 (r221): a grating drawn before it keeps the dry ground in its soft edges
+    if (targetNo(nb_i[r->i0].info) >= 0) return 1e9f;
     f32 d = nb_i[r->i0].depth;
     return d < 0.0f ? 1e6f - d : d;
 }
@@ -1861,6 +1889,7 @@ static void nb_draw(int e)
         nb_proj = 1;
     }
     int scale = nb_scale(m);
+    nr_weapon_light = LightWeaponScale(m);
     int cull = DbgFlagChk(pG, DBG_BACK_CLIP) ? 1 : m->CullMode == 0 ? 1 : m->CullMode == 1 ? 2 : 0;
     nr_set_texchg(m->pTexChg ? m->pTexChg->tbl : 0, m->pTexChg ? m->pTexChg->num : 0);
     nr_pvs_cur = 0;
@@ -1885,11 +1914,15 @@ static void nb_draw(int e)
         }
         GXColor c = (info->be_flag & 0x20) ? *(GXColor*) info->color : *(GXColor*) m->pModelInfo->color;
         u32 rgba = c.r | (u32) c.g << 8 | (u32) c.b << 16 | (u32) c.a << 24;
-        nr_model_blend(info->blend_mode <= 5 ? info->blend_mode : 0);   // PSP: 5 = multiply (shadow decals)
         nr_cull_put(q->mesh, q->depth);
         nr_near_shadow = q->shadow;
         const u32* pal = q->sk ? (const u32*) info->pNrmBuf[pG->DblBufIdx] : 0;
+        u32 mix = refractBackground(m, info, q->pm, q->mv, cull, pal);
+        nr_model_blend(info->blend_mode <= 5 ? info->blend_mode : 0);   // PSP: 5 = multiply (shadow decals)
+        if (mix != 0xFF) nr_refraction_mix(mix);
         nr_show_target(targetNo(info));
+        nr_specular_mat = m->mat;
+        nr_specular_color = info->color2[3] ? 0xFF000000 | info->color2[0] | info->color2[1] << 8 | info->color2[2] << 16 : 0;
         nr_draw(pG->Camera.v_mat, q->pm, q->mv, d, info->tpl_addr, info->pAddTpl, rgba, scale, pal);
         nr_show_target(-1);
     }

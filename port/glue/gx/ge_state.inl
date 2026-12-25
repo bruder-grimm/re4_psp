@@ -70,6 +70,8 @@ static NR_COLD void apply_view_slow(void) /* projection / viewport changed: rare
         for (int k = 0; k < 4; k++) {
             r2[k] = 2 * p2[k] + proj[3][k]; /* GX z [-w, 0] -> GE [-w, w] */
         }
+        ge_depth_row[0] = r2[2];
+        ge_depth_row[1] = r2[3];
         m.x.x = proj[0][0];
         m.x.y = proj[1][0];
         m.x.z = r2[0];
@@ -89,6 +91,8 @@ static NR_COLD void apply_view_slow(void) /* projection / viewport changed: rare
         sceGuSetMatrix(GU_PROJECTION, &m);
         if (zmode != ge_depth_range_mode) {
             ge_depth_range_mode = zmode;
+            ge_depth_center = zmode ? 0.5f * NEAR_PASS_DEPTH : 32767.5f; /* close part (2): models only */
+            ge_depth_scale = -ge_depth_center;
             if (!zmode) {
                 sceGuDepthRange(65535, 0);
             } else if (zmode == 1) {
@@ -129,6 +133,8 @@ static NR_COLD void apply_view_slow(void) /* projection / viewport changed: rare
         f32 sy2 = (f32)SCR_H / (efb_height - 111); /* the band's rows 56..efb_height-55 onto the 272 */
         viewport_half_width = vp[2] * sx * 0.5f;
         viewport_half_height = vp[3] * (lb ? sy2 : sy) * 0.5f;
+        viewport_center_x = (vp[0] + vp[2] / 2) * sx;
+        viewport_center_y = lb ? (vp[1] + vp[3] / 2 - 56) * sy2 : (vp[1] + vp[3] / 2) * sy;
         if (lb) {
             sceGuViewport(2048 - SCR_W / 2 + (int)((vp[0] + vp[2] / 2) * sx),
                           2048 - SCR_H / 2 + (int)((vp[1] + vp[3] / 2 - 56) * sy2), (int)(vp[2] * sx),
@@ -383,8 +389,10 @@ void nr_model_blend(int blend)
         ge_ext_gen += add;
     }
 }
+int nr_weapon_light; /* the model is a weapon in the GameCube's light (trans_lit.cpp), 1 x its colour scale; 0 = no */
 void nr_model_done(void)
 {
+    nr_weapon_light = 0;
     nr_state_native = 0;
     state_shadow_valid = 0;
 }

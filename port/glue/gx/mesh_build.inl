@@ -327,6 +327,7 @@ static void nr_group_parts(NrMesh *m)
     free(key);
 }
 
+static void specular_collect(NrMesh *m, const u8 *first); /* specular.inl */
 /* per part: rigid a near and a far fragment (texture state + draw), skinned the texture state */
 static int nr_build_fragments(NrMesh *m)
 {
@@ -428,6 +429,7 @@ static int nr_build_fragments(NrMesh *m)
             }
         }
     }
+    specular_collect(m, *(const u8 *const *)(d + 0x1C));
     if (!m->skin && (m->pbox = memalign(64, np * sizeof *m->pbox))) {
         for (u32 i = 0; i < np; i++) {
             struct NrPBox *b = &m->pbox[i];

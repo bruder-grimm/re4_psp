@@ -97,6 +97,7 @@ static u32 skin_packet_copies, skin_packet_us; /* us: making them, builds and co
 extern u32 *ge_command_lists[2]; /* os.c re4_bufs_init */ /* commands (vertices: vpool) */
 static int current_list, frame_open, swap_pending, clear_pending = 1, gu_ready;
 static int efb_copies; /* copy_make */
+static int haze_off;   /* nohaze.txt */
 /* id_sys.cpp IdShimmerTrans: the copy over the codec's portraits */
 int glue_codec_copy;
 /* the draw buffer (VRAM offset): sceGuSwapBuffers' return, gu_init's 0 first */
@@ -110,6 +111,8 @@ static int efb_width = 640, efb_height = 448;
 static f32 position_matrices[10][3][4] __attribute__((aligned(16)));
 static int current_position_matrix;
 static f32 proj[4][4];
+static f32 ge_depth_row[2], ge_depth_center = 32767.5f, ge_depth_scale = -32767.5f; /* view z to the GE's depth (haze.inl) */
+static f32 viewport_center_x = 240, viewport_center_y = 136;
 static f32 viewport_half_width = 240, viewport_half_height = 136; /* debug (dl_probe): the GE viewport's half size */
 static int projection_type;                                       /* 0 perspective, 1 orthographic */
 static f32 vp[6] = {0, 0, 640, 448, 0, 1};
@@ -150,6 +153,7 @@ static u8 channel_material_source[4] = {1, 1, 1, 1}, channel_lighting_on[4], cha
 
 /* drawing */
 #include "gx/immediate_draw.inl"
+#include "gx/haze.inl"
 #include "gx/model_renderer.inl"
 #include "gx/mesh_build.inl"
 #include "gx/billboards.inl"
@@ -165,6 +169,8 @@ static u8 channel_material_source[4] = {1, 1, 1, 1}, channel_lighting_on[4], cha
 #include "gx/water_ripples.inl"
 #include "gx/scenery_lights.inl"
 #include "gx/mesh_draw.inl"
+#include "gx/specular.inl"
+#include "gx/refraction.inl"
 #include "gx/foot_shadows.inl"
 #include "gx/sun_shadows.inl"
 #include "gx/frame_trace.inl"

@@ -63,6 +63,7 @@ static void gu_init(void)
             glue_log("gx: efbcopy: EFB copies on\n");
         }
     }
+    haze_off = glue_switch_present("nohaze.txt");
     {
         if (glue_switch_present("noefbcopy.txt")) {
             efb_copy_vram_offset = 0;

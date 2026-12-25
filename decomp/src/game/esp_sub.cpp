@@ -35,6 +35,7 @@ static void loadEffectNormalMatrix(Mtx model)
 #endif
 }
 
+GXTexObj* EspGeMask(cEsp* esp, GXTexObj* tex, int slot = 1);
 void EspCommonTransShimmer(cEsp* esp, int type, u32 blur);
 void EspCommonTransNega(cEsp* esp, u32 type);
 int EspEstSetSelect(int owner, int id, int no, cEsp** out, int bNoSuspend);
@@ -161,7 +162,7 @@ GXTexObj* EspGeTex(int id, int ptn, ESP_TEX_WK** out)
 }
 
 // PSP: the mask texture of Tool_flg 0x4000 (TEV stage 1 on the GameCube: alpha from the mask) in *tex; NULL without one
-GXTexObj* EspGeMask(cEsp* esp, GXTexObj* tex)
+GXTexObj* EspGeMask(cEsp* esp, GXTexObj* tex, int slot)   // slot: ge_imm_tlut's, 1 beside a texture
 {
     if (!(esp->m_Tool_flg & 0x4000)) {
         return NULL;
@@ -178,7 +179,7 @@ GXTexObj* EspGeMask(cEsp* esp, GXTexObj* tex)
         GXTlutObj tlut;
         GXInitTexObjCI(tex, th->data, th->width, th->height, th->format, 0, 0, 0, 1);
         GXInitTlutObj(&tlut, td->CLUTHeader->data, td->CLUTHeader->format, td->CLUTHeader->numEntries);
-        ge_imm_tlut(&tlut, 1);
+        ge_imm_tlut(&tlut, slot);
     } else {
         GXInitTexObj(tex, th->data, th->width, th->height, th->format, 0, 0, 0);
         // PSP: the header's texture key for the glue (conv.py tex_stamp)
@@ -725,35 +726,68 @@ void EspBatchDraw()
     espEmit(&esp_b[esp_bcur++]);
 }
 
-// Heat shimmer sprite: the frame is copied into a texture and drawn back through an indirect
-// texture (blur 1..3 select the warp mode; type scales the distortion).
+// PSP: heat haze after the PS2 (EspTexSetShimmer 0x1b7db8, the point's move 0x1f2588, the grid 0x1f2ab8 / 0x1f2f40): the picture
+// behind the rectangle (px, py)-(px1, py1) of the sprite is drawn back on 4 x 4 points that read it a little off:
+// type 1 jitter, 2 jitter with an offset, 3 waves by row and column, 4 waves in a checkerboard, 5 / 6 a growing zoom in /
+// out, 7 a growing shift. dist: the PS2's divisor (view depth, at least 1500; 2500 for sheets and screen sprites).
+// s0..t1: the rectangle on the mask.
+void EspHazeTrans(cEsp* esp, const GeMode* m, u32 c, GXTexObj* mask, f32 px, f32 py, f32 px1, f32 py1, f32 dist, f32 s0,
+                  f32 t0, f32 s1, f32 t1)
+{
+    GeVtx v[16];
+    f32 move[16][2];
+    int type = esp->m_Shimmer_type;
+    f32 pow = (esp->m_Shimmer_pow / 32.0f + 1.0f) * (esp->m_Col_a / 255.0f) * 40.0f / dist;
+    f32 jitter = pow * 0.1f;
+    f32 life = esp->m_Life_time;
+    const s16* speed = EspHazeSpeed(esp);
+    f32 wx = sinf(life * speed[1] * 0.1f * (3.1415927f / 180.0f)) * pow * 0.5f;
+    f32 wy = sinf(life * speed[0] * 0.1f * (3.1415927f / 180.0f)) * pow * 0.5f;
+
+    for (int i = 0; i < 16; i++) {
+        int row = i >> 2, col = i & 3;
+        f32 a = col / 3.0f, b = row / 3.0f;
+        ge_xf(&v[i], esp->m_Mat, px + (px1 - px) * a, py + (py1 - py) * b, 1.0f);
+        v[i].u = s0 + (s1 - s0) * a;
+        v[i].v = t0 + (t1 - t0) * b;
+        v[i].c = c;
+        f32 dx = 0.0f, dy = 0.0f;
+        switch (type) {
+        case 1:
+            dx = fRand1_1() * jitter;
+            dy = fRand1_1() * jitter;
+            break;
+        case 2:
+            dx = -0.5f * pow + (col & 1 ? -jitter : jitter) * fRand0_1();
+            dy = -0.5f * pow;
+            break;
+        case 3:
+            dx = row & 1 ? -wx : wx;
+            dy = col & 1 ? -wy : wy;
+            break;
+        case 4:
+            dx = (row + col) & 1 ? -wx : wx;
+            dy = (row + col) & 1 ? -wy : wy;
+            break;
+        case 7:
+            dx = speed[0] * 0.5f * jitter * life;
+            dy = speed[1] * 0.5f * jitter * life;
+            break;
+        }
+        move[i][0] = dx;
+        move[i][1] = dy;
+    }
+    // shortcut: types 5 and 6 (zoom) stand still, no effect on the disc has them
+    ge_imm_haze(m, v, move, mask);
+}
+
+// Heat shimmer sprite (see EspHazeTrans)
 void EspCommonTransShimmer(cEsp* esp, int u_pow, u32 Blur_type)
 {
-    static Mtx Matrix1 = {
-        {0.001953125f, 0.0f, 0.0f, 0.0f},
-        {0.0f, 1.0f / 448.0f, 0.0f, 0.0f},
-        {0.0f, 0.0f, 1.0f, 0.0f},
-    };
-    static Mtx Matrix2 = {
-        {0.001953125f, 0.0f, 0.0f, 0.0f},
-        {0.0f, 0.0029762f, -0.167f, 0.0f},
-        {0.0f, 0.0f, 1.0f, 0.0f},
-    };
     u32 EspGeChanCol(cEsp* esp, GXColor col);   // esp01.cpp
-    void EspGeTexGen(GeVtx* v, const f32 (*tm)[4], int proj, f32 x, f32 y, f32 z);
-    Mtx44 proj;
     cAnm* anm;
     GXColor col;
-    f32 sx;
-    f32 sy;
-    f32 ox;
-    f32 oy;
-    f32 x0;
-    f32 y0;
-    f32 z;
-    f32 ofs;
-    int copyOk;
-    void* buf;
+    f32 dist = 2500.0f;
 
     if (!esp->ChannelCol(&col)) {
         return;
@@ -764,12 +798,14 @@ void EspCommonTransShimmer(cEsp* esp, int u_pow, u32 Blur_type)
     }
     CameraCurrentProjection();
     if (ESP_PARTS_SCREEN(esp)) {
+        Mtx44 proj;
+
         PSMTXIdentity(esp->m_Mat);
         low_RotMatrix(esp->m_Mat, &esp->m_Ang);
         TransMatrix(esp->m_Mat, &esp->m_Pos);
         C_MTXOrtho(proj, 0.0f, 448.0f, 0.0f, 512.0f, 0.0f, -100.0f);
         GXSetProjection(proj, 1);
-    } else if (!(esp->m_Tool_flg & 1)) {
+    } else if (!(esp->m_Tool_flg & 0x80001)) {
         Vec p;
         Mtx m;
 
@@ -785,91 +821,36 @@ void EspCommonTransShimmer(cEsp* esp, int u_pow, u32 Blur_type)
 
         PSMTXIdentity(esp->m_Mat);
         low_RotMatrix(esp->m_Mat, &esp->m_Ang);
+        if (esp->m_Tool_flg & 0x80000) {   // upright, turned to the camera (as in espPrep)
+            PSMTXRotRad(m, 'y', EspGetCameraPan() * (3.1415927f / 180.0f));
+            PSMTXConcat(m, esp->m_Mat, esp->m_Mat);
+        }
         TransMatrix(esp->m_Mat, &esp->m_Pos);
         PSMTXConcat(pG->Camera.v_mat, esp->parent->mat, m);
         PSMTXConcat(m, esp->m_Mat, esp->m_Mat);
     }
-    // PSP: GE state: the screen copy x the ChannelSet colour (TEV scale 1), alpha from the colour (x the mask), alpha >
-    // 1, z LEQUAL without write, no fog (GXSetFog off on the GameCube)
+    if (!ESP_PARTS_SCREEN(esp)) {
+        dist = -esp->m_Mat[2][3];
+        dist = dist < 1500.0f ? 1500.0f : dist;
+    }
     GeMode m;
     EspGeMode(esp, &m);
-    m.aref = 1;
-    m.fl = 0;
-    sx = esp->m_Size_base_x * esp->m_Size_mul;
-    sy = esp->m_Size_base_y * esp->m_Size_mul;
-    ox = -anm->Cx;
-    oy = (f32) anm->Cy;
-    z = 1.0f;
-    if (ox == 0.0f) {
-        ox = -anm->Width * 0.5f;
-    }
-    if (oy == 0.0f) {
-        oy = anm->Height * 0.5f;
-    }
-    x0 = ox * sx / anm->Width;
-    y0 = oy * sy / anm->Height;
-    GXTexObj tex;
-    copyOk = 1;
-    if (esp->m_Tool_flg & 0x1000) {
-        if (GetDrawTmpBufType() == 2) {
-            copyOk = 0;
-        }
-        buf = GetDrawTmpBufAddr(2);
-    } else {
-        buf = GetDrawTmpBufAddr(1);
-    }
-    ofs = 56.0f;
-    if (StaFlagChk(pG, STA_TEX_RENDER)) {
-        ofs = 0.0f;
-    }
-    if (copyOk) {
-        if (buf == NULL) {
-            pLog->warn(0, 0, "Esp0d() : not enough memory");
-            return;
-        }
-        GXSetTexCopySrc(0, (u32) ofs, (u32) Screen.width, (u32) (Screen.height - ofs));
-        GXSetTexCopyDst((u32) Screen.width / 2, (u32) ((f32) ((u32) Screen.height / 2) - ofs), 6, 1);
-        GXCopyTex(buf, 0);
-        GXPixModeSync();
-        GXInvalidateTexAll();
-    }
-    GXInitTexObj(&tex, buf, (u32) Screen.width / 2, (u32) ((f32) ((u32) Screen.height / 2) - ofs), 6, 0, 0, 0);
-    g_Get_tex_obj = tex;
-    Mtx tm;
-    Mtx pm;
-    if (ESP_PARTS_SCREEN(esp)) {
-        if (StaFlagChk(pG, STA_TEX_RENDER)) {
-            PSMTXConcat(Matrix1, esp->m_Mat, tm);
-        } else {
-            PSMTXConcat(Matrix2, esp->m_Mat, tm);
-        }
-    } else {
-        C_MTXLightPerspective(pm, pG->Camera.param.Fovy, 1.3333334f, 0.5f, -0.6666667f, 0.5f, 0.5f);
-        PSMTXConcat(pm, esp->m_Mat, tm);
-    }
-    // TODO PSP: the indirect warp (the sprite texture offsetting the copy's uvs; strength from Col_a, u_pow and the
-    // camera distance, mode Blur_type) has no GE equivalent; the draw samples an EFB copy and is skipped in the GE
-    // path anyway.
-    if (Blur_type - 1 > 2) {
-        pLog->err(0, 0, "ESP_SHIMMER : BLUR_TYPE[%x] invalid", Blur_type);
-    }
+    f32 sx = esp->m_Size_base_x * esp->m_Size_mul;
+    f32 sy = esp->m_Size_base_y * esp->m_Size_mul;
+    f32 ox = anm->Cx == 0 ? -0.5f : (f32) -anm->Cx / anm->Width;
+    f32 oy = anm->Cy == 0 ? 0.5f : (f32) anm->Cy / anm->Height;
+    f32 x0 = ox * sx, y0 = oy * sy;
+    f32 s0, s1, t0, t1, z = 1.0f, zero = 0.0f;
+    ESP_TEXCOORD_SET()
     GXTexObj mtex;
-    GXTexObj* mask = EspGeMask(esp, &mtex);   // PSP: shares the copy's uvs (TODO: its own uvs are lost)
+    GXTexObj* mask = EspGeMask(esp, &mtex, 0);
+    if (mask == NULL && (esp->m_Tool_flg & 0x4000)) {
+        return;
+    }
     if (mask != NULL && (esp->m_Tool_flg & 0x20000)) {
         col.a = col.a > 63 ? 255 : col.a * 4;
     }
-    m.tfx = mask != NULL ? GE_T_MODA : GE_T_MOD;
-    u32 c = EspGeChanCol(esp, col);
-    int proj3d = !ESP_PARTS_SCREEN(esp);
-    static const f32 q[4][2] = { { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f } };
-    GeVtx* v = ge_imm(&m, GE_QUADS, 4, &tex, mask);
-    for (int i = 0; i < 4; i++, v++) {
-        f32 px = x0 + sx * q[i][0];
-        f32 py = y0 - sy * q[i][1];
-        ge_xf(v, esp->m_Mat, px, py, z);
-        EspGeTexGen(v, tm, proj3d, px, py, z);
-        v->c = c;
-    }
+    EspHazeTrans(esp, &m, EspGeChanCol(esp, col), mask, x0, y0, x0 + sx, y0 - sy, dist, s0, t0, s1, t1);
 }
 
 // Frame-buffer sprite: the frame is copied into a texture and drawn on the sprite quad,
@@ -1475,6 +1456,12 @@ int EspSeqSet(cEspSeqTbl* pSeq, cEffectCore* pCore, u32* pRand_seed, cModel* pMo
         e->m_Del_near = pSeq->Del_near * 10;
         if (e->m_Shimmer_type != 0) {
             e->m_Flg |= 4;
+            // PS2 0x1f08b8: tenths of a degree per frame, type 7: -10..10
+            f32 lim = e->m_Shimmer_type == 7 ? 10.0f : 360.0f;
+            f32 scale = e->m_Shimmer_type == 7 ? 1.0f : 10.0f;
+            f32 vx = pSeq->Vec2.x, vy = pSeq->Vec2.y;
+            EspHazeSpeed(e)[0] = (s16) ((vx < -lim ? -lim : vx > lim ? lim : vx) * scale);
+            EspHazeSpeed(e)[1] = (s16) ((vy < -lim ? -lim : vy > lim ? lim : vy) * scale);
         }
         switch (e->m_Parts_no) {
         case 0xFF:

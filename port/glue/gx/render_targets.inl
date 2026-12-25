@@ -4,12 +4,13 @@
  * blend table gets it in place of its own texture, as on the PS2 (TexBlend, 0x25ca40). */
 #define TARGET_SIZE 64
 #define TARGET_BYTES (TARGET_SIZE * TARGET_SIZE * 2u)
-static const u8 *vram_tex(const u8 *src, u32 size);
 static struct {
     const u8 *texels; /* in VRAM; 0: none, the model keeps its texture */
     int clamp;
 } render_targets[8];          /* TexRender.cpp g_RndMgr */
 static int target_shown = -1; /* the target the next model shows */
+#define TARGET_REFRACTION 100 /* the model is drawn with refraction.inl's pictures */
+static void refraction_bind(void);
 
 /* the game draws into the corner from here on: it is not part of the letterboxed picture */
 void glue_render_target_begin(void)
@@ -22,14 +23,16 @@ void glue_render_target_end(void)
     target_corner = 0;
     vp_dirty = 1;
 }
-/* The corner GXSetTexCopySrc named becomes target `no`. buffer: the game's own memory for it, only the key of the VRAM
- * copy */
+/* The corner GXSetTexCopySrc named becomes target `no`, at its own place behind the screen copy: taken from the texture arena
+ * it found that full in rooms with many textures, and the water stayed flat (r333, 2026-12-25). buffer: the game's memory for
+ * it, not used */
 void glue_render_target_copy(u32 no, const void *buffer, int clamp)
 {
-    const u8 *texels = frame_open ? vram_tex(buffer, TARGET_BYTES) : buffer;
+    (void)buffer;
+    const u8 *texels = frame_open && efb_copy_vram_offset ? (const u8 *)(0x04000000u + RE4_FB_END + SHARED_MAP_BYTES + no * TARGET_BYTES) : 0;
     render_targets[no].clamp = clamp;
-    render_targets[no].texels = texels == buffer ? 0 : texels;
-    if (texels == buffer) {
+    render_targets[no].texels = texels;
+    if (!texels) {
         return;
     }
     imm_batch_flush();
@@ -61,6 +64,10 @@ void nr_show_target(int no) { target_shown = no >= 0 && render_targets[no].texel
 /* after a part's state list (nr_state_call) */
 static NR_COLD void target_bind(void)
 {
+    if (target_shown == TARGET_REFRACTION) {
+        refraction_bind();
+        return;
+    }
     int wrap = render_targets[target_shown].clamp ? GU_CLAMP : GU_REPEAT; /* the GE has no mirroring */
     ge_tex_mode(GU_PSM_5650, 0, 0);
     sceGuTexImage(0, TARGET_SIZE, TARGET_SIZE, TARGET_SIZE, render_targets[target_shown].texels);

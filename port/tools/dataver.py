@@ -37,6 +37,8 @@ CHANGES = [
     ("conv", "st?/*,em/*", "the corners that cut big triangles cover the crack to the neighbour part (dots along seams, r308's ceiling)"),
     ("conv", "ss/eng/chap*,ss/eng/result*,ss/eng/title*,ss/eng/omk_*,ss/eng/ss_item*,ss/eng/ss_pzzl*,ss/eng/ss_cap*,ss/eng/ss_shop*",
      "title, results and menus with all 256 colours"),
+    ("conv", "etc/core.das", "the GameCube's pictures of highlights (shine on jackets, gloves, weapons)"),
+    ("conv", "em/*,ss/item/*,ss/cmn/itm*,ss/eng/ss_pzzl.dat", "bump pictures as the shine sorts by; the shine of parts whose numbers the PS2 disc lost (shine.tsv)"),
 ]
 LIST = ".converted"                              # OUT/.converted: "version path" for every file conv.py finished, last line wins
 

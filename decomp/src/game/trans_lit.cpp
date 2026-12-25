@@ -10,6 +10,9 @@
 #include "db_log.h"
 #include "math_sub.h"
 #include "main_mem.h"
+#include "player.h"
+#include "pl_wep.h"
+#include "../../../port/glue/gunlight.h"
 
 void LightSetInit();
 void LightSetModel(cModel* m);
@@ -151,6 +154,92 @@ static void natLightBaked(cModel* pMod, const u8* bk, NatLight* lo, u32* pmask, 
 
 int LightFlicker(const Vec* pos);   // light.cpp
 
+// PSP port: the player's weapon in the GameCube's light. The PS2 rooms light Leon and his gun with one light, and the sides of
+// the guns went dark. The GameCube's room-wide lights come from a table (port/glue/gunlight.c), the lamps and torches of the
+// place stay the game's own. A set without GameCube data (relit rooms of the extra chapters, events): a grey light from the
+// camera's right at 0.3 of the strongest's power, the others at 0.75: the medians of the 94 rooms with lights on both discs.
+// shortcut: one rule for them, no nearer to the GameCube than chance, but no black gun; a room's own numbers where one looks wrong.
+extern "C" const GunLightSet* gunlight_get(void);
+extern "C" f32 re4_cs_fac[2];   // light.cpp setEnv: the PS2 colour factor
+static const u32 GUN_ZONE = 50000;   // as gunlight.py ZONE
+static bool natLightIsWeapon(cModel* pMod)
+{
+    cPlWep* wep = pPL ? pPL->Wep : 0;
+    return wep && (pMod == wep->m_pWep || pMod == wep->m_pWepHand) && !StaFlagChk(pG, STA_SUB_SCRN) && !StaFlagChk(pG, STA_THERMO_GRAPH);
+}
+
+// 0 = not a weapon in the GameCube's light, else its colour scale: 1, 2 or 4
+int LightWeaponScale(cModel* pMod)
+{
+    const GunLightSet* set = gunlight_get();
+    return set && natLightIsWeapon(pMod) ? 1 << (set->scale & 3) : 0;
+}
+
+// a parallel light into a free slot; towards the light: towards the light, in the world or (camera) x right, y up, z back
+static u32 natLightAdd(NatLight* lo, u32 mask, f32 x, f32 y, f32 z, bool camera, const u8* rgb, f32 power)
+{
+    if ((mask & 0xF) == 0xF) {
+        return mask;
+    }
+    int n = __builtin_ctz(~mask);
+    NatLight* o = &lo[n];
+    Vec q = {x, y, z};
+    if (camera) {
+        f32 (*v)[4] = pG->Camera.v_mat;
+        q.x = v[0][0] * x + v[1][0] * y + v[2][0] * z;
+        q.y = v[0][1] * x + v[1][1] * y + v[2][1] * z;
+        q.z = v[0][2] * x + v[1][2] * y + v[2][2] * z;
+    }
+    o->pos[0] = obj_pos.x + q.x * 1e5f; o->pos[1] = obj_pos.y + q.y * 1e5f; o->pos[2] = obj_pos.z + q.z * 1e5f;
+    o->dir[0] = o->dir[1] = 0.0f; o->dir[2] = 1.0f;
+    o->a[0] = power; o->a[1] = o->a[2] = 0.0f;
+    o->k[0] = 1.0f; o->k[1] = o->k[2] = 0.0f;
+    o->r = rgb[0]; o->g = rgb[1]; o->b = rgb[2];
+    return mask | 1 << n;
+}
+
+// `ambient`: the room's, replaced by the GameCube's
+static u32 natLightWeapon(const GunLightSet* set, NatLight* lo, u32 mask, GXColor* ambient)
+{
+    if (set) {
+        // GX: texture x min(1, ambient + lights) x 1, 2 or 4. Its normals are stored twice as long as 1, which counts for the
+        // shine's picture alone: the hardware normalises them for lights.
+        // Here: texture x factor x (ambient + 2 x lights), and x 4 is x 2 drawn twice (mesh_draw.inl)
+        f32 s = (set->scale ? 2.0f : 1.0f) / re4_cs_fac[0];
+        u8* c = &ambient->r;
+        for (int i = 0; i < 3; i++) {
+            f32 a = set->ambient[i] * s;
+            c[i] = a > 255.0f ? 255 : (u8) a;
+        }
+        for (int i = 0; i < set->n; i++) {
+            const GunLight* g = &set->l[i];
+            mask = natLightAdd(lo, mask, g->dir[0] / 127.0f, g->dir[1] / 127.0f, g->dir[2] / 127.0f, g->camera, g->rgb, g->power / 256.0f * 0.5f * s);
+        }
+        return mask;
+    }
+    const NatLight* best = 0;
+    f32 top = 0.0f;
+    for (int i = 0; i < 4; i++) {
+        if (!(mask & (1 << i))) {
+            continue;
+        }
+        NatLight* o = &lo[i];
+        f32 x = o->pos[0] - obj_pos.x, y = o->pos[1] - obj_pos.y, z = o->pos[2] - obj_pos.z;
+        f32 d2 = x * x + y * y + z * z, k = o->k[0] + o->k[1] * sqrtf(d2) + o->k[2] * d2;
+        f32 p = k > 0.0f ? o->a[0] / k : 0.0f;
+        if (o->a[1] == 0.0f && p * (o->r + o->g + o->b) > top) {   // no spots: they may point elsewhere
+            top = p * (o->r + o->g + o->b);
+            best = o;
+        }
+        o->a[0] *= 0.75f; o->a[1] *= 0.75f; o->a[2] *= 0.75f;
+    }
+    if (!best) {
+        return mask;
+    }
+    u8 grey = (best->r + best->g + best->b) / 3, rgb[3] = {grey, grey, grey};
+    return natLightAdd(lo, mask, 1.0f, 0.0f, 0.0f, true, rgb, 0.3f * top / (best->r + best->g + best->b));
+}
+
 static void natLightCompute(cModel* pMod, u32* pmask, GXColor* pamb, GXColor* pmat, int* pself)
 {
     NatLight* lo = glue_nat_lights();
@@ -201,10 +290,15 @@ static void natLightCompute(cModel* pMod, u32* pmask, GXColor* pamb, GXColor* pm
     obj_pos = pMod->pList->world;
     obj_size = pMod->LightInfo.Size.x > pMod->LightInfo.Size.y ? pMod->LightInfo.Size.x : pMod->LightInfo.Size.y;
     obj_flag = pMod->LightInfo.getType() == 2 ? 0 : 1;
+    bool weapon = natLightIsWeapon(pMod);
+    const GunLightSet* gun = weapon ? gunlight_get() : 0;
     for (int i = 0; i < n; i++) {
         cLight* l = list[i];
         if (l == NULL) {
             continue;
+        }
+        if (gun && l->Type == 5 && (l->Radius == 0.0f || l->Radius >= GUN_ZONE)) {
+            continue;   // the GameCube's come instead
         }
         if (l->Type == 7) {
             lightSetLocalAmb(l, &amb);
@@ -295,6 +389,10 @@ static void natLightCompute(cModel* pMod, u32* pmask, GXColor* pamb, GXColor* pm
         }
         }
     }
+    GXColor gunAmb;
+    if (weapon) {
+        mask = natLightWeapon(gun, lo, mask, &gunAmb);
+    }
     if (mask == 0) {   // lightObjBlack in slot 0
         memclr_asm(&lo[0], sizeof(NatLight));
         lo[0].dir[2] = lo[0].a[0] = lo[0].k[0] = 1.0f;
@@ -307,6 +405,9 @@ static void natLightCompute(cModel* pMod, u32* pmask, GXColor* pamb, GXColor* pm
     }
     cLightEnv* env = LightMgr.getEnvPtr();
     GXColor* e = (pMod->LightInfo.EnableMask & 0x10) ? &env->AmbientScr : (pMod->LightInfo.EnableMask & 8) ? &env->AmbientEsp : &env->AmbientEm;
+    if (gun) {
+        e = &gunAmb;
+    }
     amb.r = MAX(e->r, amb.r);
     amb.g = MAX(e->g, amb.g);
     amb.b = MAX(e->b, amb.b);
