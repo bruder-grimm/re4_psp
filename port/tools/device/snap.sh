@@ -6,6 +6,7 @@ cd "$(dirname "$0")/../../.."
 N=${1:?pass a new snapshot name}
 [[ "$N" =~ ^[a-zA-Z0-9_-]+$ ]] || { echo "invalid snapshot name: $N" >&2; exit 1; }
 D="build/link/dev_$N"
+for f in re4.prx re4.elf stub/re4stub.prx stub/EBOOT.PBP; do [ -s build/link/$f ] || { echo "build/link/$f is missing: the last link failed" >&2; exit 1; }; done
 mkdir "$D"
 cp build/edram4.prx build/mefw.prx build/link/re4.prx build/link/re4.elf build/link/stub/re4stub.prx build/link/stub/EBOOT.PBP build/link/stub/PARAM.SFO "$D/"
 cp -P build/run/snap_tpl/disc "$D/"

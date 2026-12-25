@@ -11,6 +11,7 @@ import rooms
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 PSPSH = os.path.expanduser("~/pspdev/bin/pspsh")
 rooms.ROOMINFO = os.path.join(ROOT, "build/disc_r2/debug/roominfo.dat")
+STUCK = os.path.join(ROOT, "build/run/psp_stuck")
 SETTLE = 330          # frames after the menu's START: room loaded, camera behind Leon
 
 
@@ -31,11 +32,19 @@ def script(code):
     lines.append("%d START %d" % (start, rooms.HOLD))
     f = (start + SETTLE) // 60 * 60
     shots = tuple(f + int(x) for x in os.environ.get("QS_SHOTS", "45,75").split(","))   # default: odd second off, even second on
-    lines += ["%d SHOT" % s for s in shots]
+    lines += ["%d SHOT" % s for s in shots] + ["%d QUIT" % (shots[-1] + 60)]
     return "\n".join(lines) + "\n", shots
 
 
+def hung(snap, room, why):
+    """no reset now: spot.sh and this script refuse to start until the PSP was power-cycled"""
+    open(STUCK, "w").write("quickshot %s: %s" % (room, why))
+    sys.exit("%s: %s (log: %s/log.txt). Power-cycle the PSP, then delete %s" % (room, why, snap, STUCK))
+
+
 def run(snap, room, sun, sw=()):
+    if os.path.exists(STUCK):
+        sys.exit("the last run hung: power-cycle the PSP, then delete " + STUCK)
     code = int(room[1:], 16)
     text, shots = script(code)
     open(os.path.join(snap, "input.txt"), "w").write(text)
@@ -58,10 +67,12 @@ def run(snap, room, sun, sw=()):
     while not all(os.path.exists(w) and os.path.getsize(w) > 300000 for w in want):
         time.sleep(0.5)
         if time.time() - t0 > 150:
-            psh("reset")
-            sys.exit("%s: no shots after 150 s (log: %s/log.txt)" % (room, snap))
-    time.sleep(1.0)
-    psh("reset")
+            hung(snap, room, "no shots after 150 s")
+    # the game leaves by itself: a reset of the running game leaves the Media Engine running and froze the PSP (2026-12-22)
+    while b"me: worker exit" not in open(os.path.join(snap, "log.txt"), "rb").read():
+        time.sleep(0.5)
+        if time.time() - t0 > 240:
+            hung(snap, room, "the game did not leave")
     out = []
     for w, tag in zip(want, ("off", "on")):
         png = os.path.join(ROOT, "build/run/qs_%s_%s.png" % (room, tag))

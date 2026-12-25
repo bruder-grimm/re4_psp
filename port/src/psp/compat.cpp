@@ -44,6 +44,69 @@ extern "C" void re4_test_teleport(float x, float y, float z, float ry)
     Vec a = {0.0f, ry, 0.0f};
     pPL->setPos(&p);
     pPL->setAng(&a);
+    pG->pl_life = pG->pl_life_max;  // a tour of places survives the enemies
+}
+// route.txt (test, port/tools/device/route.py): "FIRST_READ", then a line "x y z" per point. Leon runs from point to
+// point with the stick, as a player does, with full life; stuck for 3 s: the run ends there (putting him on the next
+// point took him through walls, 2026-12-23).
+#include <stdlib.h>
+#include <math.h>
+extern "C" int glue_switch_text(const char *name, char *text, int size);
+extern "C" unsigned re4_test_walk(unsigned read_no)
+{
+    static float route[160][3];
+    static int points = -1, at;
+    static unsigned first, still;
+    static Vec before;
+    if (points < 0) {
+        static char text[4096];
+        points = 0;
+        if (glue_switch_text("route.txt", text, sizeof text)) {
+            char *p = text;
+            first = strtoul(p, &p, 10);
+            for (; points < 160; points++) {
+                char *q = p;
+                for (int i = 0; i < 3; i++) {
+                    route[points][i] = (float)strtod(q, &q);
+                }
+                if (q == p) {
+                    break;
+                }
+                p = q;
+            }
+            glue_log("pad: route of %d points from read %u\n", points, first);
+        }
+    }
+    if (points == 0 || read_no < first || pPL == 0) {
+        return 0;
+    }
+    pG->pl_life = pG->pl_life_max;
+    if (at >= points) {  // there: he stands
+        return 0;
+    }
+    const float *to = route[at];
+    float dx = to[0] - pPL->pos.x, dz = to[2] - pPL->pos.z;
+    if (dx * dx + dz * dz < 700.0f * 700.0f) {
+        if (++at == points) {
+            glue_log("pad: route done at read %u\n", read_no);
+        }
+        return 0;
+    }
+    float mx = pPL->pos.x - before.x, mz = pPL->pos.z - before.z;
+    still = mx * mx + mz * mz < 20.0f * 20.0f ? still + 1 : 0;
+    before = pPL->pos;
+    float turn = atan2f(dx, dz) - pPL->ang.y;
+    turn = atan2f(sinf(turn), cosf(turn));
+    if (still > 90) {
+        glue_log("pad: route: stuck at %.0f %.0f %.0f before point %d, ends here\n", before.x, before.y, before.z, at);
+        at = points;
+        return 0;
+    }
+    unsigned keys = turn > 0.12f ? 0x40000 : turn < -0.12f ? 0x80000 : 0;  // stick left / right
+    if (fabsf(turn) < 0.9f) {
+        keys |= 0x10000 | 0x200;  // stick up + B: run
+    }
+    return keys;
 }
 // "<read no> ROOM 101 x y z rot" in input.txt (room tour): the door jump the room scripts use
 #include "sce_at.h"
@@ -57,9 +120,60 @@ extern "C" void *malloc(__SIZE_TYPE__);
 // Without it the tour carried Ashley, lost life and story flags from room to room; the PS2 sweep loads a state per
 // room.
 static u8 *s_fresh;
+extern "C" int glue_switch_text(const char *name, char *text, int size);
+// title.txt "X" (test): the title offers what a finished game unlocks (extra modes, characters)
+extern "C" void re4_test_unlock()
+{
+    char t[4];
+    if (glue_switch_text("title.txt", t, sizeof t) && t[0] == 'X') {
+        ExtFlagOn(pSys, EXT_HARD_MODE);
+        for (int i = EXT_GET_ADA; i <= EXT_GET_OMAKE_ETC_GAME; i++) {
+            ExtFlagOn(pSys, i);
+        }
+    }
+}
+// omake.txt "CHARACTER STAGE" (test): New Game starts an extra mode as its menu does. pG->pl_type (0 Leon, 2 Ada, 3
+// HUNK, 4 Krauser, 5 Wesker) and Mercenaries stage 0-3; stage 9 = Assignment Ada
+extern "C" void re4_test_omake(signed char *stage)
+{
+    char t[8];
+    if (!glue_switch_text("omake.txt", t, sizeof t)) {
+        return;
+    }
+    pG->pl_type = t[0] - '0';
+    pG->pl_costume = pG->pl_type == 0;
+    if (t[2] == '9') {
+        SysFlagOn(pG, SYS_OMAKE_ADA_GAME);
+    } else {
+        SysFlagOn(pG, SYS_OMAKE_ETC_GAME);
+        *stage = t[2] - '0';
+    }
+}
 // "ROOM ... MASK": save flags (word 0) the room starts with, e.g. its intro event seen
 static unsigned s_room, s_rsf;
 // SceSys.pDoorFunc: gameDoordemo calls it once the old room is stopped (a load in r207's running event broke the jump)
+void PlSelect(int type);
+// keys.txt: every key item of the story is in the bag after a test jump (doors and locks opened the way a player does)
+// "all", or the numbers (hex) of the doors to take
+extern "C" int re4_test_keys(int door)
+{
+    static char text[64];
+    static int on = -1;
+    if (on < 0) {
+        on = glue_switch_text("keys.txt", text, sizeof text) != 0;
+    }
+    if (on && door >= 0 && text[0] != 'a') {
+        for (char *p = text, *q;; p = q) {
+            int n = strtol(p, &q, 16);
+            if (q == p || n == door) {
+                return q != p;
+            }
+        }
+    }
+    return on;
+}
+int re4_test_story =
+    -1;  // scenetest.txt 12:N: this flag of the story is set again, with Ashley there, after a test jump's fresh game
 static void re4_test_fresh(void *)
 {
     if (s_fresh == 0) {
@@ -67,6 +181,31 @@ static void re4_test_fresh(void *)
     }
     memcpy(pSaveData, s_fresh, ((SAVE_DATA_HEAD *)s_fresh)->size);
     GameSave.load(pSaveData);
+    if (s_room == 0x20d ||
+        s_room == 0x20e) {  // Ashley's own section: with Leon there its cranks and lanterns do not exist
+        PlSelect(1);
+    }
+    if (re4_test_keys(-1)) {
+        static const u8 key[] = {0x1D, 0x1E, 0x1F, 0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x6E, 0x6F, 0x74, 0x7A,
+                                 0x7B, 0x80, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x8B, 0x8C, 0x8D,
+                                 0x92, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7, 0xC3, 0xC4, 0xC5};
+        static char text[64];
+        glue_switch_text("keys.txt", text, sizeof text);
+        if (strchr(text, '+')) {  // "... / +": as if the story had unlocked every door
+            pG->Key_flg[0] = pG->Key_flg[1] = ~0u;
+        }
+        char *p = strchr(text, '/'), *q;  // "DOOR ... / ITEM ...": only these items
+        for (unsigned i = 0; p == 0 && i < sizeof key; i++) {
+            ItemMgr.get((ITEM_ID)key[i], 1);
+        }
+        for (int id; p && (id = strtol(p + 1, &q, 16)) != 0; p = q) {
+            ItemMgr.get((ITEM_ID)id, 1);
+        }
+    }
+    if (re4_test_story >= 0) {
+        ScfFlagOn(pG, re4_test_story);
+        StaFlagOn(pG, STA_SUB_ASHLEY);
+    }
     if (s_rsf && RoomData.getRoomSavePtr(s_room)) {
         RsfFlags(s_room)[0] |= s_rsf;
     }
@@ -133,15 +272,28 @@ extern "C" void re4_test_save()
         TaskExec(2, (TaskFunc)re4_save_task, 0);
     }
 }
-// "<read no> ARM id" in input.txt (test): get 10 of a weapon item and equip it, as closing the inventory does (sscrn.cpp)
+// "<read no> ARM id [part]" in input.txt (test): get 10 of a weapon item and equip it, as closing the inventory does
+// (sscrn.cpp)
 #include "item.h"
-static unsigned s_arm;
+#include "sscrn.h"
+#include "puzzle.h"
+static unsigned s_arm, s_part;
 static void re4_arm_task()
 {
     if (ItemMgr.search(s_arm) == 0) {
-        ItemMgr.get((ITEM_ID)s_arm, 10);
+        if (!PutInCase((ITEM_ID)s_arm, 10, (s8)SubScreenWk.board_size)) {
+            ItemMgr.get((ITEM_ID)s_arm, 10);  // no room in the case
+        }
     }
     cItem *item = ItemMgr.search(s_arm);
+    if (s_part && item) {
+        if (!ItemMgr.search(s_part)) {
+            if (!PutInCase((ITEM_ID)s_part, 1, (s8)SubScreenWk.board_size)) {
+                ItemMgr.get((ITEM_ID)s_part, 1);
+            }
+        }
+        glue_log("pad: part %02x on %02x: %d\n", s_part, s_arm, ItemMgr.partsCombine(item, ItemMgr.search(s_part)));
+    }
     int armed = item && ItemMgr.arm(item);
     int no = WeaponId2WeaponNo(ItemMgr.weaponId()), type = WeaponId2WeaponType(ItemMgr.weaponId());
     glue_log("pad: arm item %02x: %d, weapon %d type %d\n", s_arm, armed, no, type);
@@ -152,9 +304,10 @@ static void re4_arm_task()
     }
     TaskExit();
 }
-extern "C" void re4_test_arm(unsigned item)
+extern "C" void re4_test_arm(unsigned item, unsigned part)
 {
     s_arm = item;
+    s_part = part;
     if (pPL != 0 && TaskStatus(2) == 0) {
         TaskExec(2, (TaskFunc)re4_arm_task, 0);
     }
@@ -174,7 +327,7 @@ extern "C" void re4_test_aim()
     cEm *best = 0;
     float bd = 1e30f;
     for (cEm *e = EmMgr.getActiveWork(); e; e = EmMgr.getNext(e)) {
-        if (e->id == 0 || e->hp <= 0) {
+        if (e->id < 0x10 || e->id > 0x3F || e->hp <= 0) {  // enemies, no crates
             continue;
         }
         float dx = e->pos.x - pPL->pos.x, dz = e->pos.z - pPL->pos.z, d = dx * dx + dz * dz;
