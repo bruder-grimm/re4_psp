@@ -25,8 +25,12 @@ if $P -n -e meminfo 2>/dev/null | grep -qE '^2 .* 53477376 '; then
 fi
 rm -f "$D/log.txt"
 [ -n "$HOLD" ] && $P -n -e "ldstart host0:/holdmem.prx" >/dev/null && sleep 1   # HOLD=1: only the memory a start from the menu has
-$P -n -e "ldstart host0:/link/$(basename "$D")/re4stub.prx" >/dev/null
-sleep 3
+start() { rm -f "$D/boot.txt"; $P -n -e "ldstart host0:/link/$(basename "$D")/re4stub.prx" >/dev/null; sleep 3; }
+refused() { grep -aq "memory too small" "$D/boot.txt" 2>/dev/null; }   # the stub left by itself, no game ran: not a hang
+start
+# the reset was not through yet, the old game still had its memory (2026-12-25, taken for a hang twice)
+if refused; then sleep 10; up 75 && start; fi
+refused && { rm -f "$D/input.txt" "${S[@]}"; echo "$T: not started, $(grep -a '^free' "$D/boot.txt")"; exit 7; }
 for _ in $(seq 19); do grep -aqE "me: worker (loop|ping|boot -)" "$D/log.txt" 2>/dev/null && break; sleep 1; done
 grep -aqE "me: worker (loop|ping|boot -)" "$D/log.txt" 2>/dev/null || { rm -f "$D/input.txt" "${S[@]}"; echo "$T at start, $(date)" > $STUCK; echo "$T: hung at Starting...: $(tail -1 "$D/log.txt" | cut -c1-120)"; exit 3; }
 if [ -n "$SAMP" ]; then
