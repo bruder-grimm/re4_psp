@@ -4,15 +4,18 @@
 
 ## How to update
 
-- **You already play release 4ff86d6 (25 December):** do not convert again. Copy `EBOOT.PBP` and `re4.prx` from `prebuilt/link/stub` in this
+- **You already play release 03e24f0:** the game is the same, there is nothing to update. New in this zip is only the save converter.
+- **You play release 4ff86d6 (25 December):** do not convert again. Copy `EBOOT.PBP` and `re4.prx` from `prebuilt/link/stub` in this
   zip to `PSP/GAME/RE4PSP` on the memory stick, over the old ones.
 - **Any other release, or a conversion that stopped with `FAILED: conv ps2`:** convert your disc with this zip, then copy the result over the
   old one on the memory stick. You need no files from an older release. All steps: [README](https://github.com/bruder-grimm/re4_psp#readme).
 
-Your saves stay in both cases.
+Your saves stay in every case.
 
 ## New in this hotfix
 
+- **GameCube saves:** `port/tools/gcsave.py` converts them for the PSP, and PSP saves back to `.gci` files. How:
+  [README](https://github.com/bruder-grimm/re4_psp#use-gamecube-saves).
 - **Merchant:** the "Tune up" button is visible again. A blank plate covered it in every save.
 - **"Save failed" although the save was there:** the game writes three times per save, and one failed write was enough for the message. It
   now tries again first. Why a write fails is not known yet.
@@ -21,7 +24,7 @@ Your saves stay in both cases.
   version. Easy has fewer enemies and some shorter ways.
 - **Picture:** light shafts no longer vanish while you walk or turn. The close-up of the bottle caps looks as on the PS2.
 
-This hotfix was tested in the PPSSPP emulator, not on a PSP. No difficulty was played through. If something is wrong, please
+The game was tested in the PPSSPP emulator, not on a PSP. No difficulty was played through. If something is wrong, please
 [report it](https://github.com/bruder-grimm/re4_psp#report-a-problem).
 
 # Since 23 December 2026

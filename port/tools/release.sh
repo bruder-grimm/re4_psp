@@ -26,7 +26,7 @@ python3 - $R <<'PY'
 import os, re, shutil, sys
 dirs = ["port/tools", "decomp/tools/motion"]
 text = "".join(open(f).read() for f in ("build.sh", "port/tools/ps2build.sh", "port/tools/package.sh"))
-todo, done = set(re.findall(r"([a-z0-9_]+)\.py", text)) - {"build", "link"} | {"ps2iso"}, set()
+todo, done = set(re.findall(r"([a-z0-9_]+)\.py", text)) - {"build", "link"} | {"ps2iso", "gcsave"}, set()
 while todo:
     name = todo.pop()
     done.add(name)

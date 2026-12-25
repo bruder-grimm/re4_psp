@@ -59,6 +59,19 @@ saving work. **The game has not been played from start to end**, so expect place
 need nothing from the old release. Optional, to save time: move the old release's `build` folder into the new one before step 3; then
 only changed files are converted.
 
+### Use GameCube saves
+
+`port/tools/gcsave.py` converts saves between the GameCube version (`.gci` files, as Dolphin uses them) and the PSP. Copy
+`PSP/GAME/RE4PSP/save.bin` from the memory stick to the computer first and keep a backup. Then, in the unpacked folder:
+
+```sh
+python3 port/tools/gcsave.py save.bin FILE.gci                  # GameCube to PSP: into the next free slot; then copy save.bin back
+python3 port/tools/gcsave.py --export save.bin FOLDER MINE.gci  # PSP to GameCube: every slot as a .gci file in FOLDER
+```
+
+`MINE.gci` is any RE4 save of your own GameCube game: the files are then for its region. Without it they are for the USA version. Unlocked
+extras are not converted. Tested with the USA game in Dolphin and with saves of the European one.
+
 ### If something goes wrong
 
 - **`missing: ...`:** install what it names (step 1), then run `build.sh` again.
