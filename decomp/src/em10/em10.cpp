@@ -5938,7 +5938,7 @@ static void em10_R1_R300TakeAshley(cEm10* em)
     em10HandSet(em, 0);
 }
 
-// R1 == 0x67: room 30F Ganado jumping off the bulldozer (room archive motion 0x39, airborne flags
+// R1 == 0x67: room 30F Ganado jumping off the bulldozer (room archive motion 0x1E, airborne flags
 // 0x10080000): lands on the floor found below with SE 8/5 and the landing motion 0x25, dust effect
 // 0x31 / 0x17, then walks with a 15-frame attack delay.
 static void em10_R1_R30FBullJump(cEm10* em)
@@ -5949,7 +5949,7 @@ static void em10_R1_R30FBullJump(cEm10* em)
 
     switch (em->r_no_2) {
     case 0:
-        MotionSetCore(em, &em->Motion, PL_ARC_PTR((PlArc*) pG->pRoom, 0x39), PL_ARC_PTR((PlArc*) pG->pRoom, 0x3A), 3, 1, 0);
+        MotionSetCore(em, &em->Motion, PL_ARC_PTR((PlArc*) pG->pRoom, 0x1E), PL_ARC_PTR((PlArc*) pG->pRoom, 0x1F), 3, 1, 0);   // PS2 room data (em10.rel 0xd998); GC 0x39 / 0x3A = the route table here: endless loop in VecRadLimit
         em10CallVoiceSe2(em, w->Se_tbl[17], 8);
         em->r_no_2++;
     case 1:

@@ -158,6 +158,7 @@ extern "C" void re4_test_omake(signed char *stage)
 static unsigned s_room, s_rsf;
 // SceSys.pDoorFunc: gameDoordemo calls it once the old room is stopped (a load in r207's running event broke the jump)
 void PlSelect(int type);
+int PlSetCostume();
 // keys.txt: every key item of the story is in the bag after a test jump (doors and locks opened the way a player does)
 // "all", or the numbers (hex) of the doors to take
 extern "C" int re4_test_keys(int door)
@@ -206,10 +207,15 @@ static void re4_test_fresh(void *)
         for (int id; p && (id = strtol(p + 1, &q, 16)) != 0; p = q) {
             ItemMgr.get((ITEM_ID)id, 1);
         }
+        PlSetCostume();  // "/ FE": the armor is worn
     }
     if (re4_test_story >= 0) {
         ScfFlagOn(pG, re4_test_story);
         StaFlagOn(pG, STA_SUB_ASHLEY);
+    }
+    char nodeath[4];
+    if (glue_switch_text("nodeath.txt", nodeath, sizeof nodeath)) {  // Leon cannot die (hits)
+        DbgFlagOn(pG, DBG_NO_DEATH);
     }
     if (s_rsf && RoomData.getRoomSavePtr(s_room)) {
         RsfFlags(s_room)[0] |= s_rsf;
