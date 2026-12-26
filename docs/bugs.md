@@ -4,6 +4,7 @@ The single list of open defects. A line goes away only after a check on a real P
 
 ## Picture
 
+- Leon's armor was see-through, with holes in everything behind it (user, 2026-12-26). Fixed in the converter, solid in PPSSPP (`em/pl09`, `st1/r100` converted again); PSP check open.
 - r31c: a dark rectangle flickered at the fort. Fixed 2026-12-23 (PPSSPP): every drawing area not starting at the top left corner reached too
   far, into the picture on display. It may also explain other one-frame artifacts and r208's flicker. On the PSP r31c runs at 29.9 fps with it;
   the picture there still to be looked at.
@@ -71,6 +72,8 @@ Ganados 29.6 (2 %), r103 29.8 (1 %), r107 29.9 (0.5 %), r208 with enemies 29.0 (
 
 ## Game, sound, memory
 
+- r30f froze on the bulldozer at the second truck (user, 2026-12-26): enemies jumping off it played the room's route table as a motion. Fixed in the code,
+  the ride goes on in PPSSPP; PSP check open.
 - Not played from start to end in one go. Each door was taken by itself (PPSSPP), cutscenes and prompts one by one.
 - The PSP restarted by itself once at the start of r332's scene r332s20 (2026-12-23). Not repeated in the next run. Cause unknown.
 - The PSP crashed after the intro's movies (r120). Fixed 2026-12-23; PSP: three movies, then control in r100, clean exit.

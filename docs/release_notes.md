@@ -1,18 +1,25 @@
 # What is new
 
-**Hotfix of 25 December 2026.** The changes since release 4ff86d6 come first, everything since 23 December follows below.
+**Second hotfix of 26 December 2026.** Its two fixes come first, then the hotfix of 25 December, then everything since 23 December.
 
 ## How to update
 
-- **You already play release 03e24f0:** the game is the same, there is nothing to update. New in this zip is only the save converter.
-- **You play release 4ff86d6 (25 December):** do not convert again. Copy `EBOOT.PBP` and `re4.prx` from `prebuilt/link/stub` in this
-  zip to `PSP/GAME/RE4PSP` on the memory stick, over the old ones.
-- **Any other release, or a conversion that stopped with `FAILED: conv ps2`:** convert your disc with this zip, then copy the result over the
-  old one on the memory stick. You need no files from an older release. All steps: [README](https://github.com/bruder-grimm/re4_psp#readme).
+- **To get both fixes:** convert your disc with this zip, then copy the result over the old one on the memory stick. To save time, move the
+  `build` folder of your last release into this one first: then only changed files are converted. You can also start without it. All steps:
+  [README](https://github.com/bruder-grimm/re4_psp#readme).
+- **You play release 6a0a6c7, 03e24f0 or 4ff86d6 and only want the freeze fixed:** do not convert. Copy `EBOOT.PBP` and `re4.prx` from
+  `prebuilt/link/stub` in this zip to `PSP/GAME/RE4PSP` on the memory stick, over the old ones. The armor stays see-through.
 
 Your saves stay in every case.
 
-## New in this hotfix
+## New on 26 December
+
+- **Bulldozer ride (r30f):** the game no longer freezes at the second truck, when enemies jump off the bulldozer.
+- **Body armor:** Leon's armor is solid again. It was see-through and made holes in everything behind it.
+
+Both were tested in the PPSSPP emulator, not on a PSP. For the test of the whole ride, Leon could not die and the trucks broke by themselves.
+
+## New on 25 December
 
 - **GameCube saves:** `port/tools/gcsave.py` converts them for the PSP, and PSP saves back to `.gci` files. How:
   [README](https://github.com/bruder-grimm/re4_psp#use-gamecube-saves).
@@ -24,7 +31,7 @@ Your saves stay in every case.
   version. Easy has fewer enemies and some shorter ways.
 - **Picture:** light shafts no longer vanish while you walk or turn. The close-up of the bottle caps looks as on the PS2.
 
-The game was tested in the PPSSPP emulator, not on a PSP. No difficulty was played through. If something is wrong, please
+The hotfix of 25 December was tested in the PPSSPP emulator, not on a PSP. No difficulty was played through. If something is wrong, please
 [report it](https://github.com/bruder-grimm/re4_psp#report-a-problem).
 
 # Since 23 December 2026
