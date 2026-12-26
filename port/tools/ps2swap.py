@@ -620,8 +620,11 @@ def gc_tpl(d, gc=None, masks=frozenset(), texs=None, soft_t4=False, cap=None, tr
         t4shape = not (w & (w - 1) or h & (h - 1) or w < 32 or h < 8)
         # 2026-12-06: masks are one set per file, so a colour texture at a mask's index in another TPL became I8 too (alpha
         # = brightness): the village women drew see-through (em15 tpl 473 tex 1, chroma 7). PS2 masks are pure grey (chroma 0).
+        # 2026-12-26: a grey picture with full alpha at another TPL's mask number is a picture (Leon's armor pl09 tpl 5 drew see-through);
+        # only an even grey (glass, one opacity for all of it) is a mask without alpha
+        grey = [q[0] for q in img] if i in masks and min(q[3] for q in img) == 255 else [0]
         if i in masks and i > 0 and texs[i - 1][:2] == texs[i][:2] and w % 8 == 0 and h % 4 == 0 and gcmask(i) and \
-                sum(max(q[:3]) - min(q[:3]) for q in img) < 0.5 * len(img):
+                max(grey) - min(grey) <= 16 and sum(max(q[:3]) - min(q[:3]) for q in img) < 0.5 * len(img):
             # an alpha_tex mask: GX I8 after its colour, so conv.tpl pairs them into one DXT3 (Leon's hair cards, 2026-11-20)
             # 2026-12-24: a real mask also carries the alpha the PS2 draws with (the same as its colour picture's). Its strands reach further
             # than the RGB, which left a hole in Leon's nape. Solid alpha: no such mask, or a cloth picture under another model's mask number (em10)

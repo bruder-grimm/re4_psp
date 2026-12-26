@@ -39,6 +39,7 @@ CHANGES = [
      "title, results and menus with all 256 colours"),
     ("conv", "etc/core.das", "the GameCube's pictures of highlights (shine on jackets, gloves, weapons)"),
     ("conv", "em/*,ss/item/*,ss/cmn/itm*,ss/eng/ss_pzzl.dat", "bump pictures as the shine sorts by; the shine of parts whose numbers the PS2 disc lost (shine.tsv)"),
+    ("conv", "em/pl09.*,st1/r100.das", "Leon's armor and one r100 picture are solid again (taken for a transparency mask)"),
 ]
 LIST = ".converted"                              # OUT/.converted: "version path" for every file conv.py finished, last line wins
 
